@@ -348,6 +348,7 @@ state: object [
 	control?: shift?: alt?: none
 	quit?: none   ;; Used by `catch/quit` to indicate that a quit is requested.
 	wait-list: [] ;; List of ports to add to 'wait
+	private-scripts: [] ;; Contexts of the `Type: private` scripts being evaluated (innermost last)
 ]
 
 modules: #[

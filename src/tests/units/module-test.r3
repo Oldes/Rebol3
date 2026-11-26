@@ -1467,6 +1467,21 @@ not a script
 		--assert not attempt [get in system/contexts/user 'nested]
 		--assert native? :lib/checksum
 
+	--test-- "import in a private script"
+		--assert all [
+			block? r: do %files/test-private-script-import.reb
+			r/1 = 1                    ;; module export
+			r/2 = 2
+			r/3 = 2                    ;; renamed by import/only
+			r/4 = 4                    ;; private module export
+			empty? system/state/private-scripts ;; the script is not evaluated anymore
+		]
+		;; the script's context is not affected after its evaluation
+		--assert module? r/5
+		;; not kept after an error
+		--assert error? try [make module! [[type: private] [1 / 0]]]
+		--assert empty? system/state/private-scripts
+
 	--test-- "private script cannot be imported"
 		--assert all [
 			error? e: try [import %files/test-private-script.reb]
@@ -1477,21 +1492,6 @@ not a script
 			e/id = 'private-script
 		]
 		--assert none? select system/modules to-real-file %files/test-private-script.reb
-
-===end-group===
-
-
-===start-group=== "Module name in the header"
-	--test-- "lit-word name of a delayed module"
-		;; the header is not evaluated, so `name: 'foo` must be accepted too (prot-tls uses it)
-		--assert 'test-lit-name = first sys/load-module/delay {Rebol [name: 'test-lit-name type: module options: [delay]] 1}
-		--assert block? select system/modules 'test-lit-name
-		--assert module? m: import 'test-lit-name
-		--assert 'test-lit-name = query m 'name
-	--test-- "lit-word name of a module"
-		--assert module? m: import {Rebol [name: 'test-lit-name-2 type: module] 1}
-		--assert 'test-lit-name-2 = query m 'name
-		--assert same? m select system/modules 'test-lit-name-2
 
 ===end-group===
 

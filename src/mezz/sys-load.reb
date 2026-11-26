@@ -2113,6 +2113,24 @@ import: function [
 		]
 	]
 
+	; Private scripts being evaluated have their own context. Only words,
+	; which they use and which are not set yet, are set (no new words).
+	;
+	unless no-user [
+		foreach target system/state/private-scripts [
+			either only [
+				import-words target either private? [module][lib] pairs
+			][
+				if all [
+					block? exports: query module 'exports
+					not empty? exports
+				][
+					resolve/only target either private? [module][lib] exports
+				]
+			]
+		]
+	]
+
 	module
 	; module! returned
 ]

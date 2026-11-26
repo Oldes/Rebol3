@@ -51,7 +51,7 @@ do*: func [
 	mark [word!]
 	"Variable updated with new block position"
 
-	/local body file spec current-path header saved-script is-module result
+	/local body file spec current-path header saved-script is-module result count
 ][
 	; This code is only called for urls, files, and strings.
 	; DO of functions, blocks, paths, and other do-able types is done in the
@@ -163,10 +163,15 @@ do*: func [
 					do-needs/no-user header
 				]
 
+				count: length? system/state/private-scripts
+
 				set/any 'result catch/quit [
 					make-module*/result spec 'result
 					:result
 				]
+
+				clear skip system/state/private-scripts count
+				; in case of QUIT
 
 				if mark [
 					set mark tail body
@@ -215,7 +220,7 @@ make-module*: func [
 	var [word!]
 	"Variable set to the result"
 
-	/local body context mixins hidden words
+	/local body context mixins hidden words value count
 ][
 	set [spec body mixins] spec
 
@@ -388,10 +393,28 @@ make-module*: func [
 		spec context
 	]
 
-	either result [
-		set/any var do body
-	][
-		do body
+	count: length? system/state/private-scripts
+
+	if 'private = spec/type [
+		append system/state/private-scripts context
+		; IMPORT done while the script is evaluated sets its words too
+	]
+
+	set/any 'value try [
+		either result [
+			set/any var do body
+		][
+			do body
+		]
+
+		'done
+	]
+
+	clear skip system/state/private-scripts count
+	; DO* clears it too, as QUIT is not caught here
+
+	if error? :value [
+		do :value
 	]
 
 	if find spec/options 'extension [
