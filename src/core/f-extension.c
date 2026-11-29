@@ -538,6 +538,12 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	// make command! [[arg-spec] handle cmd-index]
 	VAL_FUNC_BODY(value) = Copy_Block_Len(VAL_SERIES(def), 1, 2);
 
+	// Refinements and their arguments each take a slot. The frame has
+	// MAX_RXI_ARGS of them; checked once here, so neither dispatcher
+	// has to - Do_Commands never did, and overflowed frm.args.
+	if (SERIES_TAIL(VAL_FUNC_ARGS(value)) - 1 > MAX_RXI_ARGS)
+		Trap1(RE_BAD_FUNC_DEF, def);
+
 	// Check for valid command arg datatypes:
 	args++; // skip self
 	n = 1;
@@ -582,7 +588,7 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 
 	// Copy args to command frame (array of args):
 	RXA_COUNT(&frm) = argc = SERIES_TAIL(VAL_FUNC_ARGS(value))-1; // not self
-	if (argc > MAX_RXI_ARGS) Trap0(RE_BAD_COMMAND);
+	//if (argc > MAX_RXI_ARGS) Trap0(RE_BAD_COMMAND); // the argument count is now guaranteed by Make_Command
 	val = DS_ARG(1);
 	for (n = 1; n <= argc; n++, val++) {
 		RXA_TYPE(&frm, n) = Reb_To_RXT[VAL_TYPE(val)];

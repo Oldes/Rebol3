@@ -152,6 +152,13 @@ mezzanine: [
 		]
 	]
 
+	;; The command frame has 15 slots; every argument, refinement and
+	;; refinement argument takes one. Built here because `command` is in
+	;; scope only while the module body evaluates.
+	c15:  try [command [a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15]]
+	c16:  try [command [a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16]]
+	c16r: try [command [a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 /r a15]]
+
 	xtest: does [
 		foreach blk [
 			[x: hob1 #{0102}]
@@ -420,6 +427,14 @@ mezzanine: [
 			[e: try [xnocmd]  all [error? e  e/id = 'bad-command]]
 			;; ...also when run by DO-COMMANDS.
 			[e: try [do-commands [xnocmd]]  all [error? e  e/id = 'bad-command]]
+
+			;; --- command frame limit --------------------------------------
+			;; 15 slots fit...
+			[command? :c15]
+			;; ...16 do not, and are refused when made, not when called...
+			[all [error? :c16  c16/id = 'bad-func-def]]
+			;; ...also when a refinement takes the 16th slot.
+			[all [error? :c16r  c16r/id = 'bad-func-def]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
