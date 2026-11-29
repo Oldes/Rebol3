@@ -125,17 +125,51 @@ x*/	static void Grow_Ext_List(void)
 
 /***********************************************************************
 **
-x*/	REBFLG Is_Valid_RXT(REBCNT type)
+x*/	static REBFLG Is_Valid_Vector_RXI(RXIARG *arg)
 /*
-**		TRUE when an extension supplied type code maps to a Rebol type.
-**		Rejects RXT_END (0 - the value of a forgotten RXA_TYPE), codes
-**		past the table and the unused holes, all of which map to REB_END.
+**		The element type must match the series: numeric types by width,
+**		struct elements by the field list kept in the series link.
 **
 ***********************************************************************/
 {
-	return type < RXT_MAX && RXT_To_Reb[type] != REB_END;
+	REBSER *ser  = arg->vector.series;
+	REBCNT  type = arg->vector.info & VECT_INFO_TYPE_MASK;
+	REBSER *fields;
+
+	if (!ser || SERIES_FREED(ser)) return FALSE;
+	if (type < VT_MAX) {
+		// No getters/setters exist for these - the jump tables hold NULL.
+		if (type == VTSF08 || type == VTSF16) return FALSE;
+		return SERIES_WIDE(ser) == VECT_WIDE(type);
+	}
+	if (!VECT_IS_STRUCT(type)) return FALSE;
+	// A numeric vector's link is NULL (see Make_Series), so relabeling
+	// one as a vector of structs is caught here.
+	fields = ser->series;
+	return fields
+		&& IS_BARE_SERIES(ser)
+		&& FIELDS_INFO(fields)->size == SERIES_WIDE(ser)
+		&& !FIELDS_NEED_MARK(fields);
 }
 
+
+/***********************************************************************
+**
+x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
+/*
+**		TRUE when an extension supplied value can be converted safely.
+**		The type code must map to a Rebol type (RXT_END, the value of a
+**		forgotten RXA_TYPE, and the unused slots do not), and values the
+**		core would trust blindly are checked as well.
+**
+***********************************************************************/
+{
+	if (type >= RXT_MAX || RXT_To_Reb[type] == REB_END) return FALSE;
+	switch (RXT_Eval_Class[type]) {
+	case RXE_VECTOR: return Is_Valid_Vector_RXI(arg);
+	}
+	return TRUE;
+}
 
 /***********************************************************************
 **
@@ -232,7 +266,7 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 /*
 ***********************************************************************/
 {
-	if (!Is_Valid_RXT(type)) {
+	if (!Is_Valid_RXI(&arg, type)) {
 		SET_NONE(val);
 		return;
 	}
@@ -656,7 +690,7 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	val = DS_RETURN;
 	switch (n) {
 	case RXR_VALUE:
-		if (!Is_Valid_RXT(RXA_TYPE(&frm, 1))) {
+		if (!Is_Valid_RXI(&frm.args[1], RXA_TYPE(&frm, 1))) {
 			DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
 			Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
 		}
@@ -787,7 +821,7 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		val = DS_RETURN;
 		switch (n) {
 		case RXR_VALUE:
-			if (!Is_Valid_RXT(RXA_TYPE(&frm, 1))) {
+			if (!Is_Valid_RXI(&frm.args[1], RXA_TYPE(&frm, 1))) {
 				DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
 				Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
 			}

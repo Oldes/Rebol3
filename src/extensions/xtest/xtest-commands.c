@@ -263,6 +263,14 @@ COMMAND cmd_xtest_vec1(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+// Relabels a vector's element type, as a careless extension might: same
+// width is a legal reinterpretation, anything else must be refused.
+COMMAND cmd_xtest_xvec(RXIFRM *frm, void *ctx) {
+	REBCNT info = RXA_VECTOR_INFO(frm, 1);
+	RXA_VECTOR_INFO(frm, 1) = (info & ~0xFFu) | ((REBCNT)RXA_INT64(frm, 2) & 0xFFu);
+	return RXR_VALUE;
+}
+
 
 //== blocks ===================================================================
 

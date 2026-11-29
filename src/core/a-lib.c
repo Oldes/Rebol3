@@ -48,7 +48,7 @@
 #endif
 
 extern const REBYTE Reb_To_RXT[REB_MAX];
-extern REBFLG Is_Valid_RXT(REBCNT type); // f-extension.c
+extern REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type);
 extern RXIARG Value_To_RXI(REBVAL *val); // f-extension.c
 extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.c
 extern void RXI_To_Block(RXIFRM *frm, REBVAL *out); // f-extension.c
@@ -657,7 +657,7 @@ RL_API int RL_Make_Vector(RXIARG *out, REBCNT type, REBINT cols, REBINT rows)
 **		if the total element count cannot be allocated.
 **	Arguments:
 **		out:  RXIARG to receive the vector (series, index and info)
-**		type: element type, one of the VT* values (VTSI08..VTSF64)
+**		type: element type, one of VTSI08..VTUI64, VTSF32 or VTSF64
 **		cols: number of columns (0 makes an empty vector)
 **		rows: number of rows; 1 for an unshaped (plain) vector
 **	Notes:
@@ -678,7 +678,7 @@ RL_API int RL_Make_Vector(RXIARG *out, REBCNT type, REBINT cols, REBINT rows)
 {
 	// Arguments come from third-party C -- validate before they reach the
 	// jump tables, where a bad type would be called as a function pointer.
-	if (type >= VT_MAX) return 0;
+	if (type >= VT_MAX || type == VTSF08 || type == VTSF16) return 0;
 	if (cols < 0 || rows < 1) return 0;
 	if ((REBCNT)rows > VECT_INFO_ROWS_MAX) return 0;   // must survive the shift
 
@@ -1072,7 +1072,7 @@ RL_API int RL_Set_Field(REBSER *obj, u32 word, RXIARG val, int type)
 **		type - datatype of value
 */
 {
-	if (!Is_Valid_RXT(type)) return 0;
+	if (!Is_Valid_RXI(&val, type)) return 0;
 	if (!(word = Find_Word_Index(obj, word, FALSE))) return 0;
 	if (VAL_PROTECTED(FRM_WORDS(obj)+word)) return 0; //	Trap1(RE_LOCKED_WORD, word);
 	RXI_To_Value(FRM_VALUES(obj)+word, val, type);
@@ -1687,7 +1687,7 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	REBVAL value;
 	REBCNT start, len;
 
-	if (!dst || !BYTE_SIZE(dst) || !Is_Valid_RXT(type)) return -1;
+	if (!dst || !BYTE_SIZE(dst) || !Is_Valid_RXI(&val, type)) return -1;
 
 	RXI_To_Value(&value, val, type);
 	Reset_Mold(&mo);

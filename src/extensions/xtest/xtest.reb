@@ -110,6 +110,7 @@ commands: [
 	xdev-emit:   ["arm the device to produce N read events" count [integer!]]
 	xbad:        ["return the integer arg with the given raw RXT type code" code [integer!]]
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
+	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -441,6 +442,22 @@ mezzanine: [
 			[e: try [load-extension/dispatch #{} hndl1]  all [error? e  e/id = 'invalid-arg]]
 			;; ...including a real C function of another signature.
 			[error? try [load-extension/dispatch #{} system/codecs/text]]
+
+			;; --- vectors coming back from an extension --------------------
+			;; Unchanged, or reinterpreted at the same width, is fine...
+			[v: make vector! [uint8! [1 2 3]]  same? v xvec v 4]
+			[[1 2 3] = to block! xvec v 0]              ;; int8! view of the same bytes
+			;; ...a wider element type would read past the data...
+			[error? try [xvec v 3]]                      ;; int64! over 3 bytes
+			;; ...float8!/float16! have no accessors at all...
+			[error? try [xvec v 8]]
+			[error? try [xvec v 9]]
+			;; ...a numeric vector is not a vector of structs...
+			[error? try [xvec v 12]]
+			;; ...and codes past VTSTRUCT mean nothing.
+			[error? try [xvec v 13]]
+			;; A real vector of structs passes through untouched.
+			[same? uv xvec uv 12]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
