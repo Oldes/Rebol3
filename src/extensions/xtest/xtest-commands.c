@@ -478,6 +478,14 @@ COMMAND cmd_xtest_strua(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+// Moves a struct view and swaps its spec, as a careless extension might.
+COMMAND cmd_xtest_xstrux(RXIFRM *frm, void *ctx) {
+	RXA_STRUCT_OFFSET(frm, 1) = (REBCNT)RXA_INT64(frm, 2);
+	if (RXA_REF(frm, 3)) RXA_STRUCT_ID(frm, 1) = RXA_STRUCT_ID(frm, 4);
+	if (RXA_REF(frm, 5)) RXA_STRUCT_ID(frm, 1) = (REBCNT)RXA_INT64(frm, 6);
+	return RXR_VALUE;
+}
+
 //== handle callbacks =========================================================
 
 int XTestContext_free(void *hndl) {

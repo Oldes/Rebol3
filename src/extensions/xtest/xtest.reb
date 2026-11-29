@@ -111,6 +111,7 @@ commands: [
 	xbad:        ["return the integer arg with the given raw RXT type code" code [integer!]]
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
+	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -138,6 +139,8 @@ mezzanine: [
 	v: make struct! [a [int32! [4]] b [uint8!]]
 	w: make struct! [n [word! [2]]]
 	r: make struct! [v [rebval! [3]]]
+	;; Plain data larger than `p` - a spec holding values must not be put on it.
+	big: make struct! [b [uint8! [64]]]
 	z: dev-id: dev-polls: port: evt: none
 
 	;; The Rebol-facing half of the port lives here, in the extension's own
@@ -458,6 +461,19 @@ mezzanine: [
 			[error? try [xvec v 13]]
 			;; A real vector of structs passes through untouched.
 			[same? uv xvec uv 12]
+
+			;; --- structs coming back from an extension --------------------
+			;; Unchanged it is the same value...
+			[same? s xstrux s 0]
+			;; ...a view past its data is refused...
+			[error? try [xstrux s 1]]
+			;; ...so is an unknown specification (it used to become none)...
+			[error? try [xstrux/id s 0 12345]]
+			;; ...and a spec holding Rebol values on plain data, which the GC
+			;; would otherwise mark byte by byte.
+			[error? try [xstrux/as big 0 p]]
+			;; A value-holding struct on its own data passes through.
+			[same? p xstrux p 0]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

@@ -155,6 +155,34 @@ x*/	static REBFLG Is_Valid_Vector_RXI(RXIARG *arg)
 
 /***********************************************************************
 **
+x*/	static REBFLG Is_Valid_Struct_RXI(RXIARG *arg)
+/*
+**		The view must fit into its data, and a spec holding Rebol values
+**		must sit on data whose root field list holds values too - the GC
+**		marks them from that root, so any other data would be marked as
+**		values byte by byte.
+**
+***********************************************************************/
+{
+	REBSER *data = arg->structure.series;
+	REBSER *root;
+	RXISTRU info;
+
+	if (!data || SERIES_FREED(data)) return FALSE;
+	if (!RL_Struct_Info(arg, &info)) return FALSE;   // known spec, view fits
+	if (info.flags & STRUCT_FLAG_MARK) {
+		root = data->series;   // NULL for plain data (see Make_Series)
+		if (!root
+			|| !FIELDS_NEED_MARK(root)
+			|| FIELDS_INFO(root)->size != SERIES_TAIL(data) * SERIES_WIDE(data)
+		) return FALSE;
+	}
+	return TRUE;
+}
+
+
+/***********************************************************************
+**
 x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 /*
 **		TRUE when an extension supplied value can be converted safely.
@@ -167,6 +195,7 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 	if (type >= RXT_MAX || RXT_To_Reb[type] == REB_END) return FALSE;
 	switch (RXT_Eval_Class[type]) {
 	case RXE_VECTOR: return Is_Valid_Vector_RXI(arg);
+	case RXE_STRUCT: return Is_Valid_Struct_RXI(arg);
 	}
 	return TRUE;
 }
