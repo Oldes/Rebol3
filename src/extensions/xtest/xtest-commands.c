@@ -103,6 +103,17 @@ COMMAND cmd_xtest_echo(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+//== invalid return types =====================================================
+
+// Hands back whatever type code it is given, as a careless extension would:
+// 0 is RXT_END (a forgotten RXA_TYPE), unused slots map to no Rebol type,
+// and codes past RXT_MAX are outside the tables altogether.
+COMMAND cmd_xtest_xbad(RXIFRM *frm, void *ctx) {
+	REBCNT code = (REBCNT)RXA_INT64(frm, 1);
+	RXA_TYPE(frm, 1) = (REBYTE)code;
+	return RXR_VALUE;
+}
+
 
 //== words and objects ========================================================
 

@@ -71,6 +71,37 @@ extern const REBDOF Func_Dispatch[];
 REBEXT Ext_List[64];
 REBCNT Ext_Next = 0;
 
+/***********************************************************************
+**
+x*/	REBFLG Is_Valid_RXT(REBCNT type)
+/*
+**		TRUE when an extension supplied type code maps to a Rebol type.
+**		Rejects RXT_END (0 - the value of a forgotten RXA_TYPE), codes
+**		past the table and the unused holes, all of which map to REB_END.
+**
+***********************************************************************/
+{
+	return type < RXT_MAX && RXT_To_Reb[type] != REB_END;
+}
+
+
+/***********************************************************************
+**
+x*/	static void Trap_Command_Fail(REBVAL *out, const REBYTE *msg)
+/*
+***********************************************************************/
+{
+	if (msg) {
+		REBLEN len = LEN_BYTES(msg);
+		VAL_SET(out, REB_STRING);
+		VAL_SERIES(out) = Make_Binary(len);
+		VAL_INDEX(out) = 0;
+		VAL_TAIL(out) = len;
+		COPY_MEM(VAL_BIN_HEAD(out), msg, len);
+	}
+	else SET_NONE(out);
+	Trap1(RE_COMMAND_FAIL, out);
+}
 
 /***********************************************************************
 **
@@ -149,6 +180,10 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 /*
 ***********************************************************************/
 {
+	if (!Is_Valid_RXT(type)) {
+		SET_NONE(val);
+		return;
+	}
 	VAL_SET(val, RXT_To_Reb[type]);
 	switch (RXT_Eval_Class[type]) {
 	case RXE_64:
@@ -559,6 +594,10 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	val = DS_RETURN;
 	switch (n) {
 	case RXR_VALUE:
+		if (!Is_Valid_RXT(RXA_TYPE(&frm, 1))) {
+			DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
+			Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
+		}
 		RXI_To_Value(val, frm.args[1], RXA_TYPE(&frm, 1));
 		break;
 	case RXR_BLOCK:
@@ -578,21 +617,7 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		break;
 	case RXR_BAD_ARGS:
 	case RXR_ERROR:
-		{
-			const REBYTE* errmsg = frm.args[1].series;
-			if(errmsg != NULL) {
-				REBLEN len = LEN_BYTES(errmsg);
-				VAL_SET(val, REB_STRING);		
-				VAL_SERIES(val) = Make_Binary(len);
-				VAL_INDEX(val) = 0;
-				VAL_TAIL(val) = len;
-				COPY_MEM(VAL_BIN_HEAD(val), errmsg, len);
-			}
-			else {
-				SET_NONE(val);
-			}
-			Trap1(RE_COMMAND_FAIL, val);
-		}
+		Trap_Command_Fail(val, (const REBYTE *)frm.args[1].series);
 		break;
 	default:
 		SET_UNSET(val);
@@ -697,6 +722,10 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		val = DS_RETURN;
 		switch (n) {
 		case RXR_VALUE:
+			if (!Is_Valid_RXT(RXA_TYPE(&frm, 1))) {
+				DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
+				Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
+			}
 			RXI_To_Value(val, frm.args[1], RXA_TYPE(&frm, 1));
 			break;
 		case RXR_BLOCK:

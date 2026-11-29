@@ -48,6 +48,7 @@
 #endif
 
 extern const REBYTE Reb_To_RXT[REB_MAX];
+extern REBFLG Is_Valid_RXT(REBCNT type); // f-extension.c
 extern RXIARG Value_To_RXI(REBVAL *val); // f-extension.c
 extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.c
 extern void RXI_To_Block(RXIFRM *frm, REBVAL *out); // f-extension.c
@@ -1070,7 +1071,7 @@ RL_API int RL_Set_Field(REBSER *obj, u32 word, RXIARG val, int type)
 **		type - datatype of value
 */
 {
-	//REBVAL value = {0};
+	if (!Is_Valid_RXT(type)) return 0;
 	if (!(word = Find_Word_Index(obj, word, FALSE))) return 0;
 	if (VAL_PROTECTED(FRM_WORDS(obj)+word)) return 0; //	Trap1(RE_LOCKED_WORD, word);
 	RXI_To_Value(FRM_VALUES(obj)+word, val, type);
@@ -1685,7 +1686,7 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	REBVAL value;
 	REBCNT start, len;
 
-	if (!dst || !BYTE_SIZE(dst)) return -1;
+	if (!dst || !BYTE_SIZE(dst) || !Is_Valid_RXT(type)) return -1;
 
 	RXI_To_Value(&value, val, type);
 	Reset_Mold(&mo);

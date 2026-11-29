@@ -108,6 +108,7 @@ commands: [
 	xdev-read:   ["read from the test device" port [port!]]
 	xdev-forbid: ["try to drive a built-in device; returns the result code"]
 	xdev-emit:   ["arm the device to produce N read events" count [integer!]]
+	xbad:        ["return the integer arg with the given raw RXT type code" code [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -394,6 +395,19 @@ mezzanine: [
 				close port
 				evt
 			]
+
+			;; --- invalid return type codes --------------------------------
+			;; A valid code still works - 5 is RXT_INTEGER.
+			[5 = xbad 5]
+			;; RXT_END, the type of a forgotten RXA_TYPE, must not leak out
+			;; as an END value...
+			[error? try [xbad 0]]
+			;; ...nor an unused slot, nor a code past the tables.
+			[e: try [xbad 8]  all [error? e  e/id = 'bad-return-type  e/arg1 = 8]]
+			[error? try [xbad 200]]
+			;; DO-COMMANDS returns through its own path and must refuse too.
+			[error? try [do-commands [xbad 8]]]
+			[error? try [do-commands [xbad 0]]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

@@ -51,6 +51,9 @@
 //#define INSPECT_SERIES
 
 #include "sys-core.h"
+#ifdef DEBUG
+#include <stdio.h>
+#endif
 
 #define POOL_MAP
 
