@@ -436,15 +436,11 @@ mezzanine: [
 			;; ...also when a refinement takes the 16th slot.
 			[all [error? :c16r  c16r/id = 'bad-func-def]]
 
-			;; --- extension table growth -----------------------------------
-			;; Every LOAD-EXTENSION takes a table slot. The table used to be
-			;; a fixed array of 64 with no bound check - now it grows.
-			[h: hndl1  loop 100 [t: load-extension/dispatch #{} h]  object? t]
-			;; Commands of extensions loaded before the table moved still work...
-			[42 = xarg1 42]
-			;; ...and a command can be made for a slot past the old limit.
-			;; (Not called - its dispatcher is a dummy handle.)
-			[command? make command! reduce [[] t 0]]
+			;; --- LOAD-EXTENSION/dispatch ----------------------------------
+			;; Boot only - after it, any handle would be called as a C function.
+			[e: try [load-extension/dispatch #{} hndl1]  all [error? e  e/id = 'invalid-arg]]
+			;; ...including a real C function of another signature.
+			[error? try [load-extension/dispatch #{} system/codecs/text]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

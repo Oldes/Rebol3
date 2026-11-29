@@ -1131,7 +1131,10 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 	// No longer needs protecting:
 	SET_NONE(ROOT_BOOT);
 	Boot_Block = NULL;
-	PG_Boot_Phase = BOOT_MEZZ;
+	// Core boot done. sys/start (RL_Start -> Init_Mezz) still has to run:
+	// it loads the boot extensions AND evaluates the user script, so no
+	// phase can tell those two apart - see Boot_Exts_Pending in f-extension.c.
+	PG_Boot_Phase = BOOT_DONE;
 	DS_RESET;
 
 	DOUT("Boot done");

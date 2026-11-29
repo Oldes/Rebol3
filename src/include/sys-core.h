@@ -144,12 +144,13 @@ typedef struct reb_cmp_loop {
 ***********************************************************************/
 
 enum Boot_Phases {
-	BOOT_START = 0,
-	BOOT_STARTED,
-	BOOT_LOADED,
-	BOOT_ERRORS,
-	BOOT_MEZZ,
-	BOOT_DONE
+	BOOT_START = 0,		// Init_Core entered, nothing initialized yet
+	BOOT_STARTED,		// memory, root/task contexts and raw print are ready
+	BOOT_LOADED,		// boot block decoded; boot strings (RS_*) available
+	BOOT_ERRORS,		// error objects exist - Trap*() may be used from here
+	BOOT_MEZZ,			// base and sys mezzanines evaluated
+	BOOT_DONE			// Init_Core finished. NOT the end of startup: sys/start
+						// (boot extensions, user script, --do) runs after this
 };
 
 enum Boot_Levels {

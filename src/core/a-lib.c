@@ -245,6 +245,7 @@ extern int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result);
 	Set_Binary(value, Copy_Bytes(source, UNKNOWN)); // UTF-8
 	value = Append_Value(ser);
 	SET_HANDLE(value, call, SYM_EXTENSION, HANDLE_FUNCTION);
+	Count_Boot_Ext();
 
 	return Extension_Lib();
 }

@@ -74,6 +74,21 @@ REBCNT  Ext_Size = 0;
 REBCNT  Ext_Next = 0;
 
 
+// Embedded extensions registered by RL_Extend and not loaded yet.
+// LOAD-BOOT-EXTS uses /dispatch once for each of them, before any user
+// code runs; at zero the refinement is closed for good. (A boot phase
+// cannot tell this apart: sys/start also evaluates the user script.)
+static REBCNT Boot_Exts_Pending = 0;
+
+/***********************************************************************
+**
+*/	void Count_Boot_Ext(void)
+/*
+***********************************************************************/
+{
+	Boot_Exts_Pending++;
+}
+
 /***********************************************************************
 **
 x*/	static void Grow_Ext_List(void)
@@ -92,7 +107,6 @@ x*/	static void Grow_Ext_List(void)
 	Ext_Size = size;
 }
 
-
 /***********************************************************************
 **
 */	void Dispose_Extensions(void)
@@ -104,7 +118,10 @@ x*/	static void Grow_Ext_List(void)
 	if (Ext_List) Free_Mem(Ext_List, Ext_Size * sizeof(REBEXT));
 	Ext_List = NULL;
 	Ext_Size = Ext_Next = 0;
+	Boot_Exts_Pending = 0;
 }
+
+
 
 /***********************************************************************
 **
@@ -515,7 +532,10 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		call = OS_Find_Function(dll, cs_cast(BOOT_STR(RS_EXTENSION, 2))); // zero is allowed
 	}
 	else {
-		// Hosted extension:
+		// Hosted extension - only those registered by RL_Extend, once each.
+		// Any other handle! would be called as an RXICAL.
+		if (!Boot_Exts_Pending) Trap_Arg(D_ARG(3));
+		Boot_Exts_Pending--;
 		src = VAL_SERIES(val);
 		call = (RXICAL)VAL_HANDLE(D_ARG(3));
 		dll = 0;
