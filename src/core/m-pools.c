@@ -593,7 +593,11 @@ FORCE_INLINE
 #ifdef CHAFF
 	memset((REBYTE *)node, 0xff, length);
 #endif
-	series->tail = series->size = 0;
+	series->tail = 0;
+	// Clear the whole link union, not just its 32-bit `size` member: a
+	// vector of structs keeps a field list pointer there, and the check of
+	// a vector coming from an extension relies on it being NULL otherwise.
+	series->all = 0;
 	SERIES_REST(series) = length / wide; //FIXME: This is based on the assumption that length is multiple of wide
 	series->data = (REBYTE *)node;
 	series->sizes = wide; // also clears bias
