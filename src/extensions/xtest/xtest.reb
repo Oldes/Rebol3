@@ -109,6 +109,7 @@ commands: [
 	xdev-forbid: ["try to drive a built-in device; returns the result code"]
 	xdev-emit:   ["arm the device to produce N read events" count [integer!]]
 	xbad:        ["return the integer arg with the given raw RXT type code" code [integer!]]
+	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -414,6 +415,11 @@ mezzanine: [
 			[h: hndl1  e: try [do-commands [hob2 h]]  all [error? e  e/arg1 = "Invalid XTest handle!"]]
 			;; The same command called directly must fail the same way.
 			[e: try [hob2 h]  all [error? e  e/arg1 = "Invalid XTest handle!"]]
+			;; --- unknown command ------------------------------------------
+			;; RXR_NO_COMMAND must be an error, not a silent unset...
+			[e: try [xnocmd]  all [error? e  e/id = 'bad-command]]
+			;; ...also when run by DO-COMMANDS.
+			[e: try [do-commands [xnocmd]]  all [error? e  e/id = 'bad-command]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

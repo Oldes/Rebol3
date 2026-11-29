@@ -113,6 +113,10 @@ COMMAND cmd_xtest_xbad(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = (REBYTE)code;
 	return RXR_VALUE;
 }
+// What the generated dispatcher returns for an index past CMD_XTEST_MAX.
+COMMAND cmd_xtest_xnocmd(RXIFRM *frm, void *ctx) {
+	return RXR_NO_COMMAND;
+}
 
 
 //== words and objects ========================================================
