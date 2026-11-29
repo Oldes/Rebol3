@@ -743,7 +743,10 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		case RXR_FALSE:
 			SET_FALSE(val);
 			break;
+		case RXR_BAD_ARGS:
 		case RXR_ERROR:
+			Trap_Command_Fail(val, (const REBYTE *)frm.args[1].series);
+			break;
 		default:
 			SET_UNSET(val);
 		}

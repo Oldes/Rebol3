@@ -408,6 +408,12 @@ mezzanine: [
 			;; DO-COMMANDS returns through its own path and must refuse too.
 			[error? try [do-commands [xbad 8]]]
 			[error? try [do-commands [xbad 0]]]
+			;; --- errors from commands run by DO-COMMANDS ------------------
+			;; A command's RXR_ERROR must surface as an error carrying its
+			;; message, not be swallowed into unset.
+			[h: hndl1  e: try [do-commands [hob2 h]]  all [error? e  e/arg1 = "Invalid XTest handle!"]]
+			;; The same command called directly must fail the same way.
+			[e: try [hob2 h]  all [error? e  e/arg1 = "Invalid XTest handle!"]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
