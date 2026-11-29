@@ -196,6 +196,11 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 	switch (RXT_Eval_Class[type]) {
 	case RXE_VECTOR: return Is_Valid_Vector_RXI(arg);
 	case RXE_STRUCT: return Is_Valid_Struct_RXI(arg);
+	// The length byte decides how many tuple bytes are read and molded.
+	case RXE_TUPLE:  return arg->tuple_len <= MAX_TUPLE;
+	// Every symbol lookup indexes the word table with it.
+	case RXE_SYM:    return arg->int32a > 0
+	                     && (REBCNT)arg->int32a < SERIES_TAIL(PG_Word_Table.series);
 	}
 	return TRUE;
 }

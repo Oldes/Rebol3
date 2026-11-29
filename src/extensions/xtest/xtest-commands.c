@@ -103,6 +103,16 @@ COMMAND cmd_xtest_echo(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xtup(RXIFRM *frm, void *ctx) {
+	RXA_TUPLE_LEN(frm, 1) = (REBYTE)RXA_INT64(frm, 2);
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xsym(RXIFRM *frm, void *ctx) {
+	if (RXA_TYPE(frm, 2) == RXT_INTEGER) RXA_WORD(frm, 1) = (i32)RXA_INT64(frm, 2);
+	return RXR_VALUE;
+}
+
 //== invalid return types =====================================================
 
 // Hands back whatever type code it is given, as a careless extension would:

@@ -112,6 +112,8 @@ commands: [
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
+	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
+	xsym:        ["return the word with its symbol id replaced" w [word!] sym [integer! none!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -474,6 +476,18 @@ mezzanine: [
 			[error? try [xstrux/as big 0 p]]
 			;; A value-holding struct on its own data passes through.
 			[same? p xstrux p 0]
+
+			;; --- tuples and words coming back from an extension -----------
+			;; A shorter length is a legal tuple...
+			[1.2.3.4 = xtup 1.2.3.4.5 4]
+			;; ...a length past the 12 tuple bytes is not.
+			[error? try [xtup 1.2.3 13]]
+			[error? try [xtup 1.2.3 255]]
+			;; An unchanged word round-trips...
+			['system = xsym 'system none]
+			;; ...a symbol id outside the word table is refused.
+			[error? try [xsym 'system 0]]
+			[error? try [xsym 'system 2000000000]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
