@@ -114,6 +114,8 @@ commands: [
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
 	xsym:        ["return the word with its symbol id replaced" w [word!] sym [integer! none!]]
+	xhnd:        ["return the handle with its type replaced" hnd [handle!] /type sym [word!]]
+	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -488,6 +490,20 @@ mezzanine: [
 			;; ...a symbol id outside the word table is refused.
 			[error? try [xsym 'system 0]]
 			[error? try [xsym 'system 2000000000]]
+
+			;; --- handles coming back from an extension --------------------
+			;; Unchanged, a context handle is the same value...
+			[x: hob1 #{01}  same? x xhnd x]
+			;; ...but not when it claims another handle type...
+			[error? try [xhnd/type x 'foo]]
+			;; ...a released handle is still a valid reference...
+			[release x  handle? xhnd x]
+			;; ...while a hob freed by the GC must not come back. A new hob
+			;; is born marked (USE_HOB), so it survives one collection - the
+			;; second one frees it. (Nothing else may hold this handle, and no
+			;; handle may be made between RECYCLE and the call, or its node
+			;; could be reused.)
+			[t: hob1 #{01}  xkeep t  t: none  recycle recycle  error? try [xkeep none]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

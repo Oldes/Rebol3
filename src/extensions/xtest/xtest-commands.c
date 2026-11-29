@@ -359,6 +359,25 @@ COMMAND cmd_xtest_hob2(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xhnd(RXIFRM *frm, void *ctx) {
+	if (RXA_REF(frm, 2)) RXA_HANDLE_TYPE(frm, 1) = RXA_WORD(frm, 3);
+	return RXR_VALUE;
+}
+
+// Keeps a raw handle across calls, as an extension caching a pointer would -
+// once Rebol drops the handle, the cached copy is stale.
+static RXIARG Xtest_Kept;
+
+COMMAND cmd_xtest_xkeep(RXIFRM *frm, void *ctx) {
+	if (RXA_TYPE(frm, 1) == RXT_HANDLE) {
+		Xtest_Kept = RXA_ARG(frm, 1);
+		return RXR_UNSET;
+	}
+	RXA_ARG(frm, 1)  = Xtest_Kept;
+	RXA_TYPE(frm, 1) = RXT_HANDLE;
+	return RXR_VALUE;
+}
+
 
 //== strings and paths ========================================================
 

@@ -183,6 +183,28 @@ x*/	static REBFLG Is_Valid_Struct_RXI(RXIARG *arg)
 
 /***********************************************************************
 **
+x*/	static REBFLG Is_Valid_Handle_RXI(RXIARG *arg)
+/*
+**		A context handle must refer to a hob which is still allocated
+**		(used, or released but still referenced), of the declared type.
+**		A freed hob is back in the pool: the GC would mark a free node
+**		and follow its stale series. Other handles carry an opaque
+**		pointer or index, which cannot be checked.
+**
+***********************************************************************/
+{
+	REBHOB *hob;
+
+	if (!(arg->handle.flags & HANDLE_CONTEXT)) return TRUE;
+	hob = arg->handle.hob;
+	return hob
+		&& IS_ALLOCATED_HOB(hob)
+		&& hob->sym == arg->handle.type;
+}
+
+
+/***********************************************************************
+**
 x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 /*
 **		TRUE when an extension supplied value can be converted safely.
@@ -196,6 +218,7 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 	switch (RXT_Eval_Class[type]) {
 	case RXE_VECTOR: return Is_Valid_Vector_RXI(arg);
 	case RXE_STRUCT: return Is_Valid_Struct_RXI(arg);
+	case RXE_HANDLE: return Is_Valid_Handle_RXI(arg);
 	// The length byte decides how many tuple bytes are read and molded.
 	case RXE_TUPLE:  return arg->tuple_len <= MAX_TUPLE;
 	// Every symbol lookup indexes the word table with it.
@@ -319,7 +342,9 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 	case RXE_HANDLE:
 		VAL_HANDLE(val) = arg.addr;
 		VAL_HANDLE_TYPE(val) = arg.handle.type;
-		VAL_HANDLE_FLAGS(val) = arg.handle.flags;
+		// RETURN_HANDLE passes hob->flags, which include the context's
+		// bookkeeping (USED, MARKED) - a value keeps only what it IS.
+		VAL_HANDLE_FLAGS(val) = arg.handle.flags & HANDLE_VALUE_FLAGS;
 		break;
 	case RXE_32:
 		VAL_I32(val) = arg.int32a;
