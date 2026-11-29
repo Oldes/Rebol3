@@ -420,6 +420,15 @@ build-extension: function [
 	cmd-dispatch: copy ""
 
 	foreach [cmd cmd-spec] commands [
+		;; Every argument, refinement and refinement argument takes one of
+		;; the MAX_RXI_ARGS (15) slots of the command frame.
+		slots: 0
+		foreach v cmd-spec [if any-word? v [slots: slots + 1]]
+		if slots > 15 [
+			cause-error 'user 'message ajoin [
+				"Command `" cmd "` needs " slots " argument slots; at most 15 fit the frame"
+			]
+		]
 		append reb-code ajoin [lf cmd ": command "]
 		new-line/all cmd-spec false
 		append/only reb-code mold cmd-spec
