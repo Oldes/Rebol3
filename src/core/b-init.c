@@ -1192,6 +1192,7 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
+		Dispose_Extensions();
 		Free_Mem(PG_Boot_Strs, RS_MAX * sizeof(REBYTE*));
 	}
 	Dispose_StdIO();

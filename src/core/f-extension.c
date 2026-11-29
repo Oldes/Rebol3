@@ -66,10 +66,45 @@ typedef struct reb_ext {
 
 extern const REBDOF Func_Dispatch[];
 
-// !!!! The list below should not be hardcoded, but until someone
-// needs a lot of extensions, it will do fine.
-REBEXT Ext_List[64];
-REBCNT Ext_Next = 0;
+// Grows as extensions are loaded. Entries are always reached by index
+// (kept in the extension object's lib-base handle), never through a
+// pointer held across a call - so moving the list on growth is safe.
+REBEXT *Ext_List = NULL;
+REBCNT  Ext_Size = 0;
+REBCNT  Ext_Next = 0;
+
+
+/***********************************************************************
+**
+x*/	static void Grow_Ext_List(void)
+/*
+***********************************************************************/
+{
+	REBCNT  size = Ext_Size ? Ext_Size * 2 : 16;
+	REBEXT *list = Make_Mem(size * sizeof(REBEXT));
+
+	if (!list) Trap0(RE_NO_MEMORY);
+	if (Ext_List) {
+		COPY_MEM(list, Ext_List, Ext_Next * sizeof(REBEXT));
+		Free_Mem(Ext_List, Ext_Size * sizeof(REBEXT));
+	}
+	Ext_List = list;
+	Ext_Size = size;
+}
+
+
+/***********************************************************************
+**
+*/	void Dispose_Extensions(void)
+/*
+**		Frees the extension table. Libraries are not closed here.
+**
+***********************************************************************/
+{
+	if (Ext_List) Free_Mem(Ext_List, Ext_Size * sizeof(REBEXT));
+	Ext_List = NULL;
+	Ext_Size = Ext_Next = 0;
+}
 
 /***********************************************************************
 **
@@ -433,6 +468,8 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	REBSER *src;
 //	int Remove_after_first_run;
 
+	if (Ext_Next >= Ext_Size) Grow_Ext_List();
+
 	if (!D_REF(2)) { // No /dispatch, use the DLL file:
 		
 		if (!IS_FILE(val)) Trap_Arg(val);
@@ -518,7 +555,6 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	REBVAL *args = BLK_HEAD(VAL_FUNC_ARGS(value));
 	REBCNT n;
 	REBVAL *val = VAL_BLK_SKIP(def, 1);
-	REBEXT *ext;
 
 	if (
 		VAL_LEN(def) != 3
@@ -531,8 +567,8 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 
 	val = VAL_OBJ_VALUE(val, 1);
 	if (
-		!(ext = &Ext_List[VAL_HANDLE_I32(val)])
-		|| !(ext->call)
+		(REBCNT)VAL_HANDLE_I32(val) >= Ext_Next
+		|| !Ext_List[VAL_HANDLE_I32(val)].call
 	) Trap1(RE_BAD_EXTENSION, def);
 
 	// make command! [[arg-spec] handle cmd-index]
