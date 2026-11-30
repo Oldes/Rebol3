@@ -623,8 +623,9 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 			Trap1(RE_BAD_EXTENSION, val);
 		}
 
-		// Obtain info string as UTF8:
-		if (!(code = info(0, Extension_Lib()))) {
+		// Obtain info string as UTF8. `opts` carries the size of our table,
+		// so the extension can refuse a host older than its headers:
+		if (!(code = info((REBINT)(RXI_OPT_LIB_SIZE | ((u32)sizeof(RL_LIB) << 16)), Extension_Lib()))) {
 			OS_Close_Library(dll);
 			Trap1(RE_EXTENSION_INIT, val);
 		}

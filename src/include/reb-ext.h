@@ -48,6 +48,12 @@
 
 */
 
+// RX_Init's `opts`: when RXI_OPT_LIB_SIZE is set, the upper 16 bits hold the
+// size of the host's function table (sizeof(RL_LIB) as the host sees it).
+// Hosts before this pass 0, so a missing flag means "size unknown".
+#define RXI_OPT_LIB_SIZE      0x0001
+#define RXI_LIB_SIZE(opts)    (((opts) & RXI_OPT_LIB_SIZE) ? ((u32)(opts) >> 16) : 0)
+
 // Value structure (for passing args to and from):
 // o: originaly (before 64bit) it was designed to fit to 8bytes
 // o: but tuple was still allowed to have 10 bytes, so one could not receive

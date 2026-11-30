@@ -263,6 +263,10 @@ int Gui_Init(void) {
 
 RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
 	REBYTE ver[8];
+	// Unknown size (an older host) or a shorter table: refuse, rather
+	// than call past the end of the host's table.
+	if (!RL_LIB_OK(opts)) return 0;
+	
 	RL = lib;
 	RL_VERSION(ver);
 

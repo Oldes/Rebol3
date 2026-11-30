@@ -28,6 +28,18 @@
 #ifndef REB_EXT_COMMON_H
 #define REB_EXT_COMMON_H
 
+/***********************************************************************
+**  Host function table
+**
+**  The table is append-only: a host older than the headers an extension
+**  was built with has a shorter one. RX_Init gets its size in `opts`
+**  (0 from hosts which do not pass it) and should refuse such a host,
+**  rather than call past the end of its table.
+***********************************************************************/
+
+#define RL_LIB_OK(opts)  (RXI_LIB_SIZE(opts) >= sizeof(RL_LIB))
+
+
 // Return type of every command function. The dispatch table requires
 // them all to share this signature; see the generated commands table.
 #define COMMAND int
