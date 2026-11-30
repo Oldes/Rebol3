@@ -1172,6 +1172,7 @@ enum Handle_Flags {
 	HANDLE_CONTEXT_USED   = 1 << 4,  // --//--
 	HANDLE_CONTEXT_LOCKED = 1 << 5,  // so Rebol will not GC the handle if C side still depends on it
 	HANDLE_CONTEXT_RELEASED = 1 << 6, // released explicitly; the HOB stays allocated until GC finds it unreferenced
+	HANDLE_CONTEXT_INLINE   = 1 << 7, // data (up to a pointer in size) is stored in the hob's data slot itself
 };
 
 /***********************************************************************
@@ -1197,8 +1198,8 @@ typedef struct Reb_Handle_Spec {
 
 typedef struct Reb_Handle_Context {
 	union {
-		REBYTE *data; // Pointer to raw data
-		void *handle; // Unspecified pointer (external handle)
+		REBYTE *data;   // Allocated data - reach it only through HOB_DATA(hob)!
+		void   *handle; // Inline value of a context up to pointer size (e.g. a foreign pointer)
 	};
 	REBCNT  sym;      // Index of the word's symbol. Used as a handle's type!
 	REBFLG  flags:16; // Handle_Flags (HANDLE_CONTEXT_MARKED and HANDLE_CONTEXT_USED)
@@ -1217,6 +1218,12 @@ typedef struct Reb_Handle {
 	REBFLG  flags;  // Handle_Flags
 } REBHAN;
 
+// The handle's data, wherever it lives. Data up to pointer size is stored in
+// the slot itself (no allocation; `handle` is that value), larger data in an
+// allocated block. The member is named data_ so that any direct use fails to
+// compile instead of misreading an inline value as a pointer.
+#define HOB_DATA(h)  (((h)->flags & HANDLE_CONTEXT_INLINE) ? (REBYTE*)&(h)->data : (h)->data)
+
 #define VAL_HANDLE(v)		((v)->data.handle.code)
 #define VAL_HANDLE_DATA(v)  ((v)->data.handle.data)
 #define VAL_HANDLE_CTX(v)   ((v)->data.handle.ctx)
@@ -1225,7 +1232,7 @@ typedef struct Reb_Handle {
 #define VAL_HANDLE_SYM(v)   ((v)->data.handle.sym)
 #define VAL_HANDLE_FLAGS(v) ((v)->data.handle.flags)
 #define VAL_HANDLE_CONTEXT_FLAGS(v) (VAL_HANDLE_CTX(v)->flags)
-#define VAL_HANDLE_CONTEXT_DATA(v)  (VAL_HANDLE_CTX(v)->data)
+#define VAL_HANDLE_CONTEXT_DATA(v)  HOB_DATA(VAL_HANDLE_CTX(v))
 #define VAL_HANDLE_NAME(v)  VAL_SYM_NAME(BLK_SKIP(PG_Word_Table.series, VAL_HANDLE_SYM(v)))  // used in MOLD as an info about handle's type
 
 #define HANDLE_SET_FLAG(v, f) (VAL_HANDLE_FLAGS(v) |=  (f))

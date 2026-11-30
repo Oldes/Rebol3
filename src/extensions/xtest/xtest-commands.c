@@ -307,7 +307,7 @@ COMMAND cmd_xtest_hob1(RXIFRM *frm, void *ctx) {
 	XTEST  *data;
 
 	if (hob == NULL) RETURN_ERROR(ERR_NO_HANDLE);
-	data = (XTEST*)hob->data;
+	data = (XTEST*)HOB_DATA(hob);
 
 	if (SERIES_REST(bin) < 1) {
 		RL_EXPAND_SERIES(bin, SERIES_TAIL(bin), 1);
@@ -339,7 +339,7 @@ COMMAND cmd_xtest_hob2(RXIFRM *frm, void *ctx) {
 
 	if (!ARG_Is_XTest(1)) RETURN_ERROR(ERR_INVALID_HANDLE);
 	{
-		XTEST *data = (XTEST*)hob->data;
+		XTEST *data = (XTEST*)HOB_DATA(hob);
 		REBSER *bin;
 		REBCNT type;
 
@@ -523,7 +523,7 @@ int XTestContext_free(void *hndl) {
 
 	if (!hndl) return 0;
 	hob  = (REBHOB*)hndl;
-	data = (XTEST*)hob->data;
+	data = (XTEST*)HOB_DATA(hob);
 	if (!data) return 0;
 
 	debug_print("releasing XTest handle: %p id: %u flags: %i\n", (void*)data, data->id, data->flags);
@@ -533,7 +533,7 @@ int XTestContext_free(void *hndl) {
 }
 
 int XTestContext_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
-	XTEST *xtest = (XTEST*)hob->data;
+	XTEST *xtest = (XTEST*)HOB_DATA(hob);
 	word = RL_FIND_WORD(Xtest_arg_words, word);
 	switch (word) {
 	case W_XTEST_ARG_ID:
@@ -556,7 +556,7 @@ int XTestContext_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
 }
 
 int XTestContext_set_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
-	XTEST *xtest = (XTEST*)hob->data;
+	XTEST *xtest = (XTEST*)HOB_DATA(hob);
 	word = RL_FIND_WORD(Xtest_arg_words, word);
 	switch (word) {
 	case W_XTEST_ARG_ID:
@@ -577,10 +577,10 @@ int XTestContext_mold(REBHOB *hob, REBSER *str) {
 	int len;
 	XTEST *xtest;
 
-	if (!str || !hob || !(xtest = (XTEST*)hob->data)) return 0;
+	if (!str || !hob || !(xtest = (XTEST*)HOB_DATA(hob))) return 0;
 
 	SERIES_TAIL(str) = 0;
-	APPEND_STRING(str, "0#%lx id: %u", (unsigned long)(uintptr_t)hob->data, xtest->id);
+	APPEND_STRING(str, "0#%lx id: %u", (unsigned long)(uintptr_t)HOB_DATA(hob), xtest->id);
 	return len;
 }
 

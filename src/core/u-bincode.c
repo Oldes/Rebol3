@@ -306,7 +306,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 **
 ***********************************************************************/
 {
-	BINCODE_CTX *bc = (BINCODE_CTX*)hob->data;
+	BINCODE_CTX *bc = (BINCODE_CTX*)HOB_DATA(hob);
 	switch (word) {
 	case SYM_BUFFER:
 	case SYM_BUFFER_WRITE:
@@ -337,7 +337,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 **
 ***********************************************************************/
 {
-	BINCODE_CTX *bc = (BINCODE_CTX*)hob->data;
+	BINCODE_CTX *bc = (BINCODE_CTX*)HOB_DATA(hob);
 	switch (word) {
 	case SYM_BUFFER:
 	case SYM_BUFFER_WRITE:
@@ -375,12 +375,12 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 	BINCODE_CTX *bc;
 	char buf[128];
 
-	if (!str || !hob || !(bc = (BINCODE_CTX*)hob->data)) return 0;
+	if (!str || !hob || !(bc = (BINCODE_CTX*)HOB_DATA(hob))) return 0;
 
 	SERIES_TAIL(str) = 0;
 	// unsigned long long, because long is only 32-bit on 64-bit Windows
 	snprintf(buf, sizeof(buf), "0#%llx r: %u w: %u len: %u",
-		(unsigned long long)(REBUPT)hob->data, bc->r_index, bc->w_index,
+		(unsigned long long)(REBUPT)HOB_DATA(hob), bc->r_index, bc->w_index,
 		hob->series ? SERIES_TAIL(hob->series) : 0);
 	Append_Bytes(str, buf);
 	if (bc->r_mask || bc->w_mask) {
@@ -494,7 +494,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 		MAKE_HANDLE(&hnd, SYM_BINCODE);
 		hob = VAL_HANDLE_CTX(&hnd);
 		if (!hob) Trap0(RE_NO_MEMORY);
-		bc = (BINCODE_CTX*)hob->data;
+		bc = (BINCODE_CTX*)HOB_DATA(hob);
 		CLEARS(bc);
 		hob->series = bin;
 		*val_ctx = hnd; // the handle (and so the buffer) is referenced from now
@@ -504,7 +504,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 	}
 	else if (IS_HANDLE(val_ctx) && IS_CONTEXT_HANDLE(val_ctx) && IS_VALID_CONTEXT_HANDLE(val_ctx, SYM_BINCODE)) {
 		hob = VAL_HANDLE_CTX(val_ctx);
-		bc = (BINCODE_CTX*)hob->data;
+		bc = (BINCODE_CTX*)HOB_DATA(hob);
 		bin = hob->series;
 		existing = TRUE;
 	}

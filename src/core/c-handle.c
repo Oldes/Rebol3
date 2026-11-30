@@ -133,19 +133,25 @@
 
 	//printf("Requested HOB for %s (%u) of size %u\n", SYMBOL_TO_NAME(sym), sym, size);
 	hob = (REBHOB*)Make_Node(HOB_POOL);
-	// Allocate new memory only if the requested size is greater than the pointer size.
-	//if (size > sizeof(void *)) {
-		hob->data = Make_Managed_CMem(1, size);
-		if (!hob->data) Trap0(RE_NO_MEMORY);
-	//}
-	hob->index = idx;
-	hob->flags = HANDLE_CONTEXT;
-	hob->sym   = sym;
+	hob->index  = idx;
+	hob->sym    = sym;
 	// The node comes from the pool uncleared, so it may still point to the
 	// series of a previously freed handle, which GC would keep marking.
 	hob->series = NULL;
+	if (size > sizeof(void*)) {
+		hob->data = Make_Managed_CMem(1, size);
+		if (!hob->data) {
+			Free_Node(HOB_POOL, (REBNOD*)hob);  // not yet a live hob
+			Trap0(RE_NO_MEMORY);
+		}
+		hob->flags = HANDLE_CONTEXT;
+	}
+	else {
+		// Fits the slot - no allocation. Zeroed like an allocated block.
+		hob->data = NULL;
+		hob->flags = HANDLE_CONTEXT | HANDLE_CONTEXT_INLINE;
+	}
 	USE_HOB(hob);
-	//printf("HOB %p made mem: %p\n", hob, hob->data);
 	return hob;
 }
 

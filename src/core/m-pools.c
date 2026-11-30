@@ -774,7 +774,7 @@ clear_header:
 {
 	REBHSP spec;
 
-	if (!IS_USED_HOB(hob) || hob->data == NULL) return FALSE;
+	if (!IS_USED_HOB(hob)) return FALSE;
 
 	spec = PG_Handles[hob->index];
 	//printf("HOB %p free mem: %p %i\n", hob, hob->data, spec.flags);
@@ -786,18 +786,15 @@ clear_header:
 			// If extension marks the hob, do not free it now.
 			if (IS_MARK_HOB(hob)) return FALSE;
 		}
-		else {
-			spec.free(hob->data);
-		}
+		// For an inline hob this is the stored value itself (typically a
+		// foreign pointer), so an empty one is skipped.
+		else if (hob->data) spec.free(hob->data);
 	}
-	if (hob->data) {
+	if (!(hob->flags & HANDLE_CONTEXT_INLINE) && hob->data) {
 		CLEAR(hob->data, spec.size);
-		// Free memory only if the requested size was greater than the pointer size.
-		if (spec.size > sizeof(void*)) {
-			Free_Managed_CMem(hob->data);
-		}
-		hob->data = NULL;
+		Free_Managed_CMem(hob->data);
 	}
+	hob->data = NULL;
 	hob->series = NULL; // nothing is kept alive by a released handle
 	UNUSE_HOB(hob);
 	return TRUE;
