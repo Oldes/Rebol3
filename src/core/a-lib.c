@@ -48,7 +48,8 @@
 #endif
 
 extern const REBYTE Reb_To_RXT[REB_MAX];
-extern REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type);
+extern REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type); // f-extension.c
+extern REBFLG Is_Live_Event_Handle(REBEVT *evt); // f-extension.c
 extern RXIARG Value_To_RXI(REBVAL *val); // f-extension.c
 extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.c
 extern void RXI_To_Block(RXIFRM *frm, REBVAL *out); // f-extension.c
@@ -531,14 +532,18 @@ extern int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result);
 **
 ***********************************************************************/
 {
-	REBVAL *event = Append_Event();		// sets signal
+	REBVAL *event;
 
+	// An event about a dead handle has no recipient - it is dropped, not
+	// queued (and still reported as handled, so no one retries it).
+	if (!Is_Live_Event_Handle(evt)) return 1;
+
+	event = Append_Event();				// sets signal
 	if (event) {						// null if no room left in series
 		VAL_SET(event, REB_EVENT);		// (has more space, if we need it)
 		event->data.event = *evt;
 		return 1;
 	}
-
 	return 0;
 }
 
@@ -557,15 +562,16 @@ extern int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result);
 **           it will be replaced with this one
 **
 ***********************************************************************/
-
 {
-	REBVAL *event = Find_Event(evt->model, evt->type, evt->ser);
+	REBVAL *event;
 
+	if (!Is_Live_Event_Handle(evt)) return 1;   // dropped, see RL_Event
+
+	event = Find_Event(evt->model, evt->type, evt->ser);
 	if (event) {
 		event->data.event = *evt;
 		return 1;
 	}
-	
 	return RL_Event(evt) - 1;
 }
 

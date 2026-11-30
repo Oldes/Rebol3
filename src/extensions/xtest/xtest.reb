@@ -116,6 +116,7 @@ commands: [
 	xsym:        ["return the word with its symbol id replaced" w [word!] sym [integer! none!]]
 	xhnd:        ["return the handle with its type replaced" hnd [handle!] /type sym [word!]]
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
+	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -504,6 +505,16 @@ mezzanine: [
 			;; handle may be made between RECYCLE and the call, or its node
 			;; could be reused.)
 			[t: hob1 #{01}  xkeep t  t: none  recycle recycle  error? try [xkeep none]]
+
+			;; --- events queued by an extension ----------------------------
+			;; An event about a released handle has no recipient: it must be
+			;; dropped, not queued with a stale context in it.
+			[
+				x: hob1 #{01}  release x
+				n: length? system/ports/system
+				xpost (-1 + index? find system/catalog/event-types 'click) x
+				n = length? system/ports/system
+			]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

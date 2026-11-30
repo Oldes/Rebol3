@@ -323,9 +323,9 @@ COMMAND cmd_xtest_hob1(RXIFRM *frm, void *ctx) {
 		data->flags = 0;
 	}
 
-	printf("data=> id: %u flags: %i\n", data->id, data->flags);
+	//printf("data=> id: %u flags: %i\n", data->id, data->flags);
 	data->id = 1;
-	printf("data=> id: %u flags: %i\n", data->id, data->flags);
+	//printf("data=> id: %u flags: %i\n", data->id, data->flags);
 
 	RXA_HANDLE(frm, 1) = hob;
 	RXA_HANDLE_TYPE(frm, 1) = hob->sym;
@@ -707,6 +707,17 @@ COMMAND cmd_xtest_evt4(RXIFRM *frm, void *ctx) {
 	RXA_HANDLE_TYPE(frm, 1)  = hob->sym;
 	RXA_HANDLE_FLAGS(frm, 1) = hob->flags;
 	RXA_TYPE(frm, 1) = RXT_HANDLE;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xpost(RXIFRM *frm, void *ctx) {
+	REBEVT evt;
+	CLEARS(&evt);
+	evt.type  = (u8)RXA_INT32(frm, 1);
+	evt.model = EVM_HANDLE;
+	evt.hob   = RXA_HANDLE_CONTEXT(frm, 2);
+	RXA_INT64(frm, 1) = RL_EVENT(&evt);
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
 	return RXR_VALUE;
 }
 
