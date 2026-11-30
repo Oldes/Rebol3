@@ -118,13 +118,15 @@ commands: [
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
 	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
+	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set"]
+	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: x: y: t: none
+	a: b: c: d: e: g: h: x: y: t: dst: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -521,13 +523,24 @@ mezzanine: [
 			["1 2" = xform [1 2]]
 			["[1 2]" = xform/mold [1 2]]
 			;; The flags combine: mold and append at once.
-			[s: copy "x: "  "x: [1 2]" = xform/mold/append [1 2] s]
+			[dst: copy "x: "  "x: [1 2]" = xform/mold/append [1 2] dst]
 			;; A cut ends with dots, an exact fit does not...
 			["abc..." = xform/limit "abcdef" 3]
 			["abc" = xform/limit "abc" 3]
 			;; ...and a cut never splits a UTF-8 sequence (ž is 2 bytes).
 			["ž..." = xform/limit "žluť" 2]
 			["..." = xform/limit "žluť" 1]
+
+			;; --- structs of another layout --------------------------------
+			;; A spec from an older extension (no `mold`) is accepted...
+			[xreg "xt-reg-old" 0]
+			[xreg "xt-reg-same" 1]
+			;; ...so is a newer one, as long as nothing unknown is set...
+			[xreg "xt-reg-new" 2]
+			;; ...but not when the extension relies on a field we lack.
+			[not xreg "xt-reg-newer" 3]
+			;; RL_Struct_Info writes no more than the caller has room for.
+			[xinfo s]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

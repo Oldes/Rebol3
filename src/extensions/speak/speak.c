@@ -53,7 +53,7 @@ int Speak_Init(void) {
 	spec.get_path = VoiceHandle_get_path;
 	spec.set_path = VoiceHandle_set_path;
 	spec.mold     = VoiceHandle_mold;
-	Handle_VoiceHandle = RL_REGISTER_HANDLE_SPEC(cb_cast("voice-handle"), &spec);
+	Handle_VoiceHandle = RL_REGISTER_HANDLE_SPEC(cb_cast("voice-handle"), &spec, sizeof(spec));
 	return TRUE;
 }
 

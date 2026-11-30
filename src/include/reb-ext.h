@@ -205,7 +205,7 @@ typedef struct rxi_struct_info {
 #define RXA_STRUCT_SPEC(f,n)    (RL_STRUCT_SPEC(RXA_STRUCT_ID(f,n)))
 // Resolve a struct argument in one lookup. Returns FALSE for an unknown spec
 // id or a view which does not fit into its data series - ALWAYS check it.
-#define RXA_STRUCT_INFO(f,n,i)  (RL_STRUCT_INFO(&RXA_ARG(f,n), (i)))
+#define RXA_STRUCT_INFO(f,n,i)  (RL_STRUCT_INFO(&RXA_ARG(f,n), (i), sizeof(RXISTRU)))
 
 #define RXA_VECTOR_SERIES(f,n)  (RXA_ARG(f,n).vector.series)
 #define RXA_VECTOR_INDEX(f,n)   (RXA_ARG(f,n).vector.index)

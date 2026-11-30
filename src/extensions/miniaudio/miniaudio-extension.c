@@ -53,28 +53,28 @@ int Miniaudio_Init(void) {
 	spec.free      = MAEngine_free;
 	spec.get_path  = MAEngine_get_path;
 	spec.set_path  = MAEngine_set_path;
-	Handle_MAEngine = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-engine"), &spec);
+	Handle_MAEngine = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-engine"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_sound);
 	spec.flags     = HANDLE_REQUIRES_HOB_ON_FREE;
 	spec.free      = MASound_free;
 	spec.get_path  = MASound_get_path;
 	spec.set_path  = MASound_set_path;
-	Handle_MASound = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-sound"), &spec);
+	Handle_MASound = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-sound"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(MAListener);
 	spec.flags     = HANDLE_REQUIRES_HOB_ON_FREE;
 	spec.free      = MAListener_free;
 	spec.get_path  = MAListener_get_path;
 	spec.set_path  = MAListener_set_path;
-	Handle_MAListener = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-listener"), &spec);
+	Handle_MAListener = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-listener"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_audio_buffer);
 	spec.flags     = HANDLE_REQUIRES_HOB_ON_FREE;
 	spec.free      = MABuffer_free;
 	spec.get_path  = MABuffer_get_path;
 	spec.set_path  = MABuffer_set_path;
-	Handle_MABuffer = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-buffer"), &spec);
+	Handle_MABuffer = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-buffer"), &spec, sizeof(spec));
 
 	// The ring buffer owns its memory and keeps no series, so the free
 	// callback gets the data pointer rather than the HOB.
@@ -83,35 +83,35 @@ int Miniaudio_Init(void) {
 	spec.free      = MAStream_free;
 	spec.get_path  = MAStream_get_path;
 	spec.set_path  = MAStream_set_path;
-	Handle_MAStream = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-stream"), &spec);
+	Handle_MAStream = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-stream"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_noise);
 	spec.flags     = 0;
 	spec.free      = MANoise_free;
 	spec.get_path  = MANoise_get_path;
 	spec.set_path  = MANoise_set_path;
-	Handle_MANoise = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-noise"), &spec);
+	Handle_MANoise = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-noise"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_waveform);
 	spec.flags     = 0;
 	spec.free      = MAWaveform_free;
 	spec.get_path  = MAWaveform_get_path;
 	spec.set_path  = MAWaveform_set_path;
-	Handle_MAWaveform = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-waveform"), &spec);
+	Handle_MAWaveform = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-waveform"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_delay_node);
 	spec.flags     = 0;
 	spec.free      = MADelay_free;
 	spec.get_path  = MADelay_get_path;
 	spec.set_path  = MADelay_set_path;
-	Handle_MADelay = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-delay"), &spec);
+	Handle_MADelay = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-delay"), &spec, sizeof(spec));
 
 	spec.size      = sizeof(ma_sound_group);
 	spec.flags     = HANDLE_REQUIRES_HOB_ON_FREE;
 	spec.free      = MAGroup_free;
 	spec.get_path  = MAGroup_get_path;
 	spec.set_path  = MAGroup_set_path;
-	Handle_MAGroup = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-group"), &spec);
+	Handle_MAGroup = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-group"), &spec, sizeof(spec));
 
 	// A failure here is not fatal - the module still loads and the commands
 	// which need the context report a proper Rebol error instead.

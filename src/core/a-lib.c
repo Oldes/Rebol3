@@ -1257,14 +1257,15 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 
 /***********************************************************************
 **
-*/	RL_API REBCNT RL_Register_Handle_Spec(const REBYTE *name, REBHSP *spec)
+*/	RL_API REBCNT RL_Register_Handle_Spec(const REBYTE *name, REBHSP *spec, u32 spec_size)
 /*
 **	Stores handle's specification (required data size and optional callbacks).
 **  It's an extended version of old RL_Register_Handle function.
 **
 **	Returns:
 **		symbol id of the word (whether found or new)
-**		or NOT_FOUND if handle with give ID is already registered.
+**		or NOT_FOUND if handle with give ID is already registered,
+**		or when spec has fields this core does not know (see below).
 **	Arguments:
 **		name      - handle's name as a c-string (length is being detected)
 **		spec      - Handle's specification:
@@ -1273,18 +1274,36 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 **                  * release function
 **                  * get path accessor
 **                  * set path accessor
+**                  * mold function
+**		spec_size - sizeof(REBHSP) as the caller sees it
+**	Notes:
+**		A spec from an older extension is shorter: the missing fields are
+**		taken as unset. One from a newer extension is longer: it is refused
+**		when any field this core does not know is set, because the extension
+**		would rely on something which is silently ignored.
 **
 ***********************************************************************/
 {
+	REBHSP known;
 	REBCNT sym;
 	REBCNT len;
 	REBCNT idx;
+	REBCNT n;
+
+	if (!spec) return NOT_FOUND;
+	if (spec_size > sizeof(REBHSP)) {
+		const REBYTE *extra = (const REBYTE *)spec + sizeof(REBHSP);
+		for (n = 0; n < spec_size - sizeof(REBHSP); n++)
+			if (extra[n]) return NOT_FOUND;
+	}
+	CLEARS(&known);
+	COPY_MEM(&known, spec, MIN(spec_size, (u32)sizeof(REBHSP)));
 
 	// Convert C-string to Rebol word
 	len = LEN_BYTES(name);
 	sym = Scan_Word(name, len);
 	if (!sym) return NOT_FOUND; //TODO: use different value if word is invalid?
-	idx = Register_Handle_Spec(sym, spec);
+	idx = Register_Handle_Spec(sym, &known);
 	return (idx == NOT_FOUND) ? NOT_FOUND : sym;
 }
 
@@ -1423,24 +1442,7 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 	return Register_Compress_Method(sym, encoder, decoder);
 }
 
-/***********************************************************************
-**
-*/	RL_API REBFLG RL_Struct_Info(RXIARG *arg, RXISTRU *out)
-/*
-**	Resolve a struct argument into a directly usable description.
-**
-**	A struct value is a view into a shared data series, so its size and
-**	flags live in the specification, not in the series. This performs the
-**	spec lookup once and validates that the view fits into the data.
-**
-**	Returns:
-**		TRUE when the argument describes a usable struct, else FALSE
-**		(no data series, unknown spec id, or the view runs past the data).
-**	Arguments:
-**		arg - struct argument as received in a command frame
-**		out - filled with data pointer, size, count, id, flags, field list
-*/
-{
+static REBFLG Struct_Info(RXIARG *arg, RXISTRU *out) {
 	REBSER *data;
 	REBSER *spec;
 	REBSTI *info;
@@ -1469,37 +1471,38 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 	out->fields = spec->series;
 	return TRUE;
 }
-
 /***********************************************************************
 **
-*/	RL_API REBFLG RL_Make_Struct(RXIARG *out, REBCNT id, RXISTRU *info)
+*/	RL_API REBFLG RL_Struct_Info(RXIARG *arg, RXISTRU *out, u32 out_size)
 /*
-**	Create a new struct value of an already registered specification.
+**	Resolve a struct argument into a directly usable description.
 **
-**	The specification must already exist in system/catalog/structs, where
-**	Prepare_Struct interns it when Rebol code evaluates `make struct!
-**	[...]` - so an extension instantiates a shape its own module declared
-**	rather than defining one in C. The data series is allocated zeroed and
-**	is owned by the struct.
-**
-**	The zeroing is required, not incidental: a zeroed `rebval!` field reads
-**	as END, which get_scalar reports as none and Mark_Struct_Fields skips.
-**	Uninitialized bytes there would be marked by the GC as garbage values.
-**
-**	Like RL_Make_String and RL_Make_Block, the result is protected from the
-**	GC only as a recently allocated series. Store it into a command frame
-**	argument and return it; do not hold it across a large number of other
-**	allocations.
+**	A struct value is a view into a shared data series, so its size and
+**	flags live in the specification, not in the series. This performs the
+**	spec lookup once and validates that the view fits into the data.
 **
 **	Returns:
-**		TRUE when the struct was created, else FALSE (unknown spec id or
-**		a zero-sized specification).
+**		TRUE when the argument describes a usable struct, else FALSE
+**		(no data series, unknown spec id, or the view runs past the data).
 **	Arguments:
-**		out  - command frame argument which receives the new struct
-**		id   - spec id (hash of the specification block)
-**		info - filled like RL_Struct_Info; may be NULL
-*/
+**		arg - struct argument as received in a command frame
+**		out - filled with data pointer, size, count, id, flags, field list
+**		out_size - sizeof(RXISTRU) as the caller sees it; no more than
+**		           that is written
+**
+***********************************************************************/
 {
+	RXISTRU info;
+	REBFLG  ok;
+
+	if (!out) return FALSE;
+	ok = Struct_Info(arg, &info);   // clears info on failure too
+	COPY_MEM(out, &info, MIN(out_size, (u32)sizeof(RXISTRU)));
+	return ok;
+}
+
+
+static REBFLG Make_Struct(RXIARG *out, REBCNT id, RXISTRU *info) {
 	REBSER *spec;
 	REBSER *fields;
 	REBSER *data;
@@ -1541,6 +1544,45 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 	}
 	return TRUE;
 }
+/***********************************************************************
+**
+*/	RL_API REBFLG RL_Make_Struct(RXIARG *out, REBCNT id, RXISTRU *info, u32 info_size)
+/*
+**	Create a new struct value of an already registered specification.
+**
+**	The specification must already exist in system/catalog/structs, where
+**	Prepare_Struct interns it when Rebol code evaluates `make struct!
+**	[...]` - so an extension instantiates a shape its own module declared
+**	rather than defining one in C. The data series is allocated zeroed and
+**	is owned by the struct.
+**
+**	The zeroing is required, not incidental: a zeroed `rebval!` field reads
+**	as END, which get_scalar reports as none and Mark_Struct_Fields skips.
+**	Uninitialized bytes there would be marked by the GC as garbage values.
+**
+**	Like RL_Make_String and RL_Make_Block, the result is protected from the
+**	GC only as a recently allocated series. Store it into a command frame
+**	argument and return it; do not hold it across a large number of other
+**	allocations.
+**
+**	Returns:
+**		TRUE when the struct was created, else FALSE (unknown spec id or
+**		a zero-sized specification).
+**	Arguments:
+**		out  - command frame argument which receives the new struct
+**		id   - spec id (hash of the specification block)
+**		info - filled like RL_Struct_Info; may be NULL
+**		info_size - sizeof(RXISTRU) as the caller sees it (ignored when
+**		            info is NULL)
+**
+***********************************************************************/
+{
+	RXISTRU full;
+	REBFLG  ok = Make_Struct(out, id, &full);  // fills full, or clears it
+	if (info) COPY_MEM(info, &full, MIN(info_size, (u32)sizeof(RXISTRU)));
+	return ok;
+}
+
 
 /***********************************************************************
 **

@@ -64,7 +64,7 @@ int Blend2d_Init(void) {
 	spec.get_path = BLImage_get_path;
 	spec.set_path = BL_set_path_readonly;
 	spec.mold     = BLImage_mold;
-	Handle_BLImage = RL_REGISTER_HANDLE_SPEC(cb_cast("BLImage"), &spec);
+	Handle_BLImage = RL_REGISTER_HANDLE_SPEC(cb_cast("BLImage"), &spec, sizeof(spec));
 
 	CLEARS(&spec);
 	spec.size     = sizeof(BLPathCore);
@@ -72,7 +72,7 @@ int Blend2d_Init(void) {
 	spec.get_path = BLPath_get_path;
 	spec.set_path = BL_set_path_readonly;
 	spec.mold     = BLPath_mold;
-	Handle_BLPath = RL_REGISTER_HANDLE_SPEC(cb_cast("BLPath"), &spec);
+	Handle_BLPath = RL_REGISTER_HANDLE_SPEC(cb_cast("BLPath"), &spec, sizeof(spec));
 
 	CLEARS(&spec);
 	spec.size     = sizeof(BLFontFaceCore);
@@ -80,7 +80,7 @@ int Blend2d_Init(void) {
 	spec.get_path = BLFontFace_get_path;
 	spec.set_path = BL_set_path_readonly;
 	spec.mold     = BLFontFace_mold;
-	Handle_BLFontFace = RL_REGISTER_HANDLE_SPEC(cb_cast("BLFontFace"), &spec);
+	Handle_BLFontFace = RL_REGISTER_HANDLE_SPEC(cb_cast("BLFontFace"), &spec, sizeof(spec));
 
 	return TRUE;
 }

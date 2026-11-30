@@ -211,7 +211,7 @@ int Gui_Init(void) {
 	spec.set_path = GuiWindow_set_path;
 	spec.mold     = GuiWindow_mold;
 
-	Handle_GuiWindow = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-WINDOW"), &spec);
+	Handle_GuiWindow = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-WINDOW"), &spec, sizeof(spec));
 	if (Handle_GuiWindow == 0) return FALSE;
 
 	spec.size     = sizeof(GUIWIDGET);
@@ -221,7 +221,7 @@ int Gui_Init(void) {
 	spec.set_path = GuiWidget_set_path;
 	spec.mold     = GuiWidget_mold;
 
-	Handle_GuiWidget = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-WIDGET"), &spec);
+	Handle_GuiWidget = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-WIDGET"), &spec, sizeof(spec));
 	if (Handle_GuiWidget == 0) return FALSE;
 
 	// A drop is read-only - it describes something which already happened -
@@ -234,7 +234,7 @@ int Gui_Init(void) {
 	spec.set_path = NULL;
 	spec.mold     = GuiDrop_mold;
 
-	Handle_GuiDrop = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-DROP"), &spec);
+	Handle_GuiDrop = RL_REGISTER_HANDLE_SPEC(cb_cast("GUI-DROP"), &spec, sizeof(spec));
 	if (Handle_GuiDrop == 0) return FALSE;
 
 	// The menu dialect's separator. Every other word it knows comes from a

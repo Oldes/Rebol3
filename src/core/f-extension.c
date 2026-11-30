@@ -169,7 +169,7 @@ x*/	static REBFLG Is_Valid_Struct_RXI(RXIARG *arg)
 	RXISTRU info;
 
 	if (!data || SERIES_FREED(data)) return FALSE;
-	if (!RL_Struct_Info(arg, &info)) return FALSE;   // known spec, view fits
+	if (!RL_Struct_Info(arg, &info, sizeof(info))) return FALSE; // known spec, view fits
 	if (info.flags & STRUCT_FLAG_MARK) {
 		root = data->series;   // NULL for plain data (see Make_Series)
 		if (!root

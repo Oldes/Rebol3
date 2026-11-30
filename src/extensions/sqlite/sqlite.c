@@ -55,14 +55,14 @@ int Sqlite_Init(void) {
 	spec.free     = SQLiteDBHandle_free;
 	spec.get_path = SQLiteDB_get_path;
 	spec.set_path = SQLiteDB_set_path;
-	Handle_SQLiteDB = RL_REGISTER_HANDLE_SPEC((REBYTE*)"sqlite-db", &spec);
+	Handle_SQLiteDB = RL_REGISTER_HANDLE_SPEC((REBYTE*)"sqlite-db", &spec, sizeof(spec));
 
 	CLEARS(&spec);
 	spec.size     = sizeof(SQLITE_STMT);
 	spec.free     = SQLiteSTMTHandle_free;
 	spec.get_path = SQLiteSTMT_get_path;
 	// no settable fields on a statement
-	Handle_SQLiteSTMT = RL_REGISTER_HANDLE_SPEC((REBYTE*)"sqlite-stmt", &spec);
+	Handle_SQLiteSTMT = RL_REGISTER_HANDLE_SPEC((REBYTE*)"sqlite-stmt", &spec, sizeof(spec));
 	sqlite3_initialize();
 	return TRUE;
 }

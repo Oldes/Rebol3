@@ -126,7 +126,7 @@ int Xtest_Init(void) {
 	spec.get_path = XTestContext_get_path;
 	spec.set_path = XTestContext_set_path;
 	spec.mold     = XTestContext_mold;
-	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec);
+	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
 
 	// DEFINE_DEV leaves flags zeroed, so ask for polling before registering.
 	SET_FLAG(Dev_XTest.flags, RDO_AUTO_POLL);

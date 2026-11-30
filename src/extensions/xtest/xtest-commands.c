@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>   // offsetof
 
 #define ARG_Is_XTest(n)  FRM_IS_HANDLE(n, Handle_XTest)
 #define XDEV_REQ(n) RL_PORT_STATE(RXA_PORT(frm, n), (REBCNT)Xtest_Dev_Id)
@@ -469,7 +470,7 @@ COMMAND cmd_xtest_stru0(RXIFRM *frm, void *ctx) {
 	// Read the id BEFORE overwriting the argument slot with the new struct.
 	REBCNT id = RXA_STRUCT_ID(frm, 1);
 
-	if (!RL_MAKE_STRUCT(&RXA_ARG(frm, 1), id, &stru))
+	if (!RL_MAKE_STRUCT(&RXA_ARG(frm, 1), id, &stru, sizeof(stru)))
 		RETURN_ERROR(ERR_BAD_STRUCT);
 
 	printf("new struct id: %u size: %u fields: %u flags: %u\n",
@@ -763,4 +764,38 @@ COMMAND cmd_xtest_date1(RXIFRM *frm, void *ctx) {
 	RXA_DATE_TIME(frm, 1) = time;
 	RXA_TYPE(frm, 1) = RXT_DATE;
 	return RXR_VALUE;
+}
+
+
+//-- Other ------------------------------------------------------------------
+// Registers a handle type as an extension built against another REBHSP
+// would: an older one passes a shorter spec, a newer one a longer spec.
+COMMAND cmd_xtest_xreg(RXIFRM *frm, void *ctx) {
+	struct { REBHSP spec; REBYTE extra[8]; } buf;
+	REBYTE *name = NULL;
+	u32 size;
+
+	CLEARS(&buf);
+	buf.spec.size = sizeof(void*);
+	switch (RXA_INT64(frm, 2)) {
+	case 0:  size = (u32)offsetof(REBHSP, mold); break;  // before `mold` was added
+	case 1:  size = sizeof(REBHSP); break;
+	case 2:  size = sizeof(buf); break;                  // newer, its extra fields unset
+	default: size = sizeof(buf); buf.extra[0] = 1;       // newer, an extra field set
+	}
+	RL_GET_STRING(RXA_SERIES(frm, 1), 0, (void**)&name, FALSE);
+	RXA_LOGIC(frm, 1) = RL_REGISTER_HANDLE_SPEC(name, &buf.spec, size) != (REBCNT)-1;
+	RXA_TYPE(frm, 1)  = RXT_LOGIC;
+	return RXR_VALUE;
+}
+
+// Passes a buffer one field short of RXISTRU, as an older extension would,
+// and checks that the field past it is left untouched.
+COMMAND cmd_xtest_xinfo(RXIFRM *frm, void *ctx) {
+	struct { RXISTRU info; REBYTE guard[8]; } buf;
+	memset(&buf, 0xAB, sizeof(buf));
+	if (!RL_STRUCT_INFO(&RXA_ARG(frm, 1), &buf.info, (u32)offsetof(RXISTRU, fields)))
+		return RXR_FALSE;
+	return (((REBYTE*)&buf.info.fields)[0] == 0xAB && buf.info.size > 0)
+		? RXR_TRUE : RXR_FALSE;
 }
