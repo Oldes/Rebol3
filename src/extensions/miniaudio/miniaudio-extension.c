@@ -10,13 +10,11 @@
 // Entry points of the Rebol/MiniAudio extension.
 //
 //   REB_EXT defined ... standalone miniaudio-<os>-<arch>.rebx
-//   REB_EXT absent .... compiled into the host
+//   REB_EXT absent .... compiled into the host, registered at startup
 //
-// One-time setup lives in Miniaudio_Init(), called from the generated `_init`
-// command when the module body evaluates - not from the entry points, so that
-// `Options: [delay]` can postpone it until the module is imported. That also
-// keeps MiniAudio_Startup() - which opens the device context - from running
-// in every host that merely embeds the extension.
+// Setup lives in Miniaudio_Init(), which the generated `_init` command
+// calls when the module body evaluates - the same in both modes. The
+// embedded entry point OS_Init_Ext_Miniaudio() is generated too.
 // =============================================================================
 
 #include "gen-miniaudio.h"
@@ -28,8 +26,6 @@
 RL_LIB *RL;
 #endif
 
-static char *init_block = MINIAUDIO_EXT_INIT_CODE;
-
 // Symbols of the registered handle types. Declared in the generated header
 // (from the spec's `c-header:`), defined here.
 REBCNT Handle_MAEngine   = 0;
@@ -39,27 +35,17 @@ REBCNT Handle_MAWaveform = 0;
 REBCNT Handle_MADelay    = 0;
 REBCNT Handle_MAGroup    = 0;
 REBCNT Handle_MAListener = 0;
+REBCNT Handle_MABuffer   = 0;
+REBCNT Handle_MAStream   = 0;
 
 
-// Registers all handle types and brings the audio context up. Runs when the
-// module body evaluates, so it happens at the same point in both build modes
-// - and only on first import under `delay`.
+// One-time setup, called from the generated `_init` command once the word
+// lists are mapped. Registers every handle type - the path accessors are
+// the extension's main interface - and brings up the audio context.
 //
-// The path accessors of the handles are the extension's main interface; the
-// fields they accept come from the `handles:` block of the specification.
-//
-// A MiniAudio_Startup() failure is deliberately not fatal - the commands
-// which need the context report a proper Rebol error instead - so this
-// returns TRUE regardless.
-//
-// Returns plain TRUE/FALSE, NOT an RXR_* code: RXR_FALSE is 3, which is
-// truthy in C. The generated handler maps the result onto RXR_TRUE/RXR_FALSE.
+// Returns plain TRUE/FALSE, NOT an RXR_* code.
 int Miniaudio_Init(void) {
 	REBHSP spec;
-
-	// Every handle type molds the same way; the rest of the spec is filled
-	// in per type below.
-	CLEARS(&spec);
 	spec.mold = Common_mold;
 
 	spec.size      = sizeof(MAContext);
@@ -82,6 +68,22 @@ int Miniaudio_Init(void) {
 	spec.get_path  = MAListener_get_path;
 	spec.set_path  = MAListener_set_path;
 	Handle_MAListener = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-listener"), &spec);
+
+	spec.size      = sizeof(ma_audio_buffer);
+	spec.flags     = HANDLE_REQUIRES_HOB_ON_FREE;
+	spec.free      = MABuffer_free;
+	spec.get_path  = MABuffer_get_path;
+	spec.set_path  = MABuffer_set_path;
+	Handle_MABuffer = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-buffer"), &spec);
+
+	// The ring buffer owns its memory and keeps no series, so the free
+	// callback gets the data pointer rather than the HOB.
+	spec.size      = sizeof(ma_pcm_rb);
+	spec.flags     = 0;
+	spec.free      = MAStream_free;
+	spec.get_path  = MAStream_get_path;
+	spec.set_path  = MAStream_set_path;
+	Handle_MAStream = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-stream"), &spec);
 
 	spec.size      = sizeof(ma_noise);
 	spec.flags     = 0;
@@ -111,6 +113,8 @@ int Miniaudio_Init(void) {
 	spec.set_path  = MAGroup_set_path;
 	Handle_MAGroup = RL_REGISTER_HANDLE_SPEC(cb_cast("ma-group"), &spec);
 
+	// A failure here is not fatal - the module still loads and the commands
+	// which need the context report a proper Rebol error instead.
 	MiniAudio_Startup();
 	return TRUE;
 }
@@ -141,7 +145,10 @@ RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
 		return 0;
 	}
 
-	return init_block;
+	// Handle registration and the audio context are set up by
+	// Miniaudio_Init(), which the generated `_init` command calls when the
+	// module body evaluates.
+	return MINIAUDIO_EXT_INIT_CODE;
 }
 
 RXIEXT int RX_Quit(int opts) {
