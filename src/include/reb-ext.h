@@ -276,9 +276,10 @@ enum {
 	RXE_BAD_ARGS,	// function arguments to not match
 };
 
+// Flags of RL_Form_Value (masks - combine them with |):
 enum {
-	RXF_MOLD,
-	RXF_APPEND,
+	RXF_MOLD   = 1 << 0,  // mold instead of form
+	RXF_APPEND = 1 << 1,  // append to dst instead of replacing its content
 };
 
 #define SET_EXT_ERROR(v,n) ((v)->int32a = (n))

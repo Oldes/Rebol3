@@ -404,6 +404,26 @@ COMMAND cmd_xtest_path(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xform(RXIFRM *frm, void *ctx) {
+	REBCNT  flags = 0;
+	REBCNT  limit = RXA_REF(frm, 3) ? (REBCNT)RXA_INT64(frm, 4) : 0;
+	REBSER *dst;
+
+	if (RXA_REF(frm, 2)) flags |= RXF_MOLD;
+	if (RXA_REF(frm, 5)) {
+		dst = RXA_SERIES(frm, 6);
+		flags |= RXF_APPEND;
+	}
+	else dst = RL_MAKE_STRING(64, FALSE);
+
+	if (RL_FORM_VALUE(dst, RXA_ARG(frm, 1), RXA_TYPE(frm, 1), limit, flags) < 0)
+		return RXR_NONE;
+
+	RXA_SERIES(frm, 1) = dst;
+	RXA_INDEX(frm, 1)  = 0;
+	RXA_TYPE(frm, 1)   = RXT_STRING;
+	return RXR_VALUE;
+}
 
 //== structs ==================================================================
 

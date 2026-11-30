@@ -1677,11 +1677,13 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 **	Form (or mold) a value into a UTF-8 string series.
 **
 **	Returns:
-**		Number of bytes written, or -1 when dst is not a byte string.
+**		Number of bytes written, or -1 when dst is not a byte string or
+**		the value is not valid.
 **	Arguments:
 **		dst   - target string; reset first unless RXF_APPEND is set
 **		val   - the value, as RXIARG + its RXT_ type
-**		limit - max chars (0 = no limit); longer output ends with "..."
+**		limit - max bytes (0 = no limit); longer output is cut at a
+**		        character boundary and ends with "..."
 **		flags - RXF_MOLD: mold instead of form
 **		        RXF_APPEND: append to dst instead of replacing it
 **	Notes:
@@ -1692,24 +1694,30 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	REB_MOLD mo = {0};
 	REBVAL value;
 	REBCNT start, len;
+	REBYTE *bp;
 
 	if (!dst || !BYTE_SIZE(dst) || !Is_Valid_RXI(&val, type)) return -1;
 
 	RXI_To_Value(&value, val, type);
 	Reset_Mold(&mo);
 	SET_FLAG(mo.opts, MOPT_INDENT);          // one line, no indentation
-	if (limit) mo.limit = limit;
+	// One byte over the limit, so that a cut can be told from an exact fit.
+	mo.limit = (limit && limit < NO_LIMIT - 1) ? limit + 1 : NO_LIMIT;
 
-	Mold_Value(&mo, &value, GET_FLAG(flags, RXF_MOLD) ? TRUE : FALSE);
+	Mold_Value(&mo, &value, (flags & RXF_MOLD) != 0);
 
 	len = SERIES_TAIL(mo.series);
-	if (limit && STR_LEN(mo.series) > limit) {
-		SERIES_TAIL(mo.series) = limit;
+	if (limit && len > limit) {
+		bp  = BIN_HEAD(mo.series);
+		len = limit;
+		// Never cut a UTF-8 sequence: back off to its lead byte.
+		while (len > 0 && (bp[len] & 0xC0) == 0x80) len--;
+		SERIES_TAIL(mo.series) = len;
 		Append_Bytes(mo.series, "...");
 		len = SERIES_TAIL(mo.series);
 	}
 
-	start = GET_FLAG(flags, RXF_APPEND) ? SERIES_TAIL(dst) : 0;
+	start = (flags & RXF_APPEND) ? SERIES_TAIL(dst) : 0;
 	SERIES_TAIL(dst) = start;
 	Append_Bytes_Len(dst, BIN_HEAD(mo.series), len);   // also terminates
 	if (IS_UTF8_SERIES(mo.series)) UTF8_SERIES(dst);

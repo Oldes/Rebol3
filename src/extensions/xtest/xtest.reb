@@ -117,6 +117,7 @@ commands: [
 	xhnd:        ["return the handle with its type replaced" hnd [handle!] /type sym [word!]]
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
+	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -515,6 +516,18 @@ mezzanine: [
 				xpost (-1 + index? find system/catalog/event-types 'click) x
 				n = length? system/ports/system
 			]
+
+			;; --- RL_Form_Value -------------------------------------------
+			["1 2" = xform [1 2]]
+			["[1 2]" = xform/mold [1 2]]
+			;; The flags combine: mold and append at once.
+			[s: copy "x: "  "x: [1 2]" = xform/mold/append [1 2] s]
+			;; A cut ends with dots, an exact fit does not...
+			["abc..." = xform/limit "abcdef" 3]
+			["abc" = xform/limit "abc" 3]
+			;; ...and a cut never splits a UTF-8 sequence (ž is 2 bytes).
+			["ž..." = xform/limit "žluť" 2]
+			["..." = xform/limit "žluť" 1]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
