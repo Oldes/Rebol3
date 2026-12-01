@@ -120,6 +120,7 @@ commands: [
 	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
 	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set"]
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
+	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -541,6 +542,20 @@ mezzanine: [
 			[not xreg "xt-reg-newer" 3]
 			;; RL_Struct_Info writes no more than the caller has room for.
 			[xinfo s]
+
+			;; --- sync callbacks that fail ---------------------------------
+			;; A working callback reports no error...
+			[0 = callx lib 'negate]
+			;; ...an error comes back to the extension as RXE_FAILED (4), and
+			;; the command returns normally - nothing unwound its C frames...
+			[t: object [f: func [x] [1 / 0]]  4 = callx t 'f]
+			['zero-divide = system/state/last-error/id]
+			;; ...an escaping THROW is RXE_THROWN (5)...
+			[t: object [f: func [x] [throw x]]  5 = callx t 'f]
+			;; ...and a result extensions cannot receive is RXE_BAD_RESULT (6).
+			[t: object [f: func [x] [make map! [a: 1]]]  6 = callx t 'f]
+			;; The interpreter is in a sane state afterwards.
+			[3 = (1 + 2)]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

@@ -277,9 +277,12 @@ enum {
 // Error Codes (returned in result value from some API functions):
 enum {
 	RXE_NO_ERROR,
-	RXE_NO_WORD,	// the word cannot be found (e.g. in an object)
-	RXE_NOT_FUNC,	// the value is not a function (for callback)
-	RXE_BAD_ARGS,	// function arguments to not match
+	RXE_NO_WORD,    // the word cannot be found (e.g. in an object)
+	RXE_NOT_FUNC,   // the value is not a function (for callback)
+	RXE_BAD_ARGS,   // function arguments to not match
+	RXE_FAILED,     // the callback raised an error (see system/state/last-error)
+	RXE_THROWN,     // a THROW, BREAK, RETURN... escaped the callback
+	RXE_BAD_RESULT, // the callback returned a type extensions cannot receive
 };
 
 // Flags of RL_Form_Value (masks - combine them with |):

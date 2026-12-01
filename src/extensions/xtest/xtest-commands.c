@@ -80,6 +80,14 @@ REBCNT Test_Async_Callback(REBSER *obj, REBCNT word) {
 	return n;
 }
 
+COMMAND cmd_xtest_callx(RXIFRM *frm, void *ctx) {
+	RXIARG result;
+	REBCNT n = Test_Sync_Callback(RXA_OBJECT(frm, 1), RXA_WORD(frm, 2), &result);
+	RXA_INT64(frm, 1) = n ? 0 : GET_EXT_ERROR(&result);
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
 
 //== argument passing =========================================================
 

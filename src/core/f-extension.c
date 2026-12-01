@@ -505,9 +505,22 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	DSF = PRIOR_DSF(dsf);
 	DSP = dsf-1;
 
+	// A THROW, BREAK... escaping the callback cannot be passed on through
+	// the extension's C code:
+	val = DS_VALUE(dsf);
+	if (THROWN(val)) {
+		SET_EXT_ERROR(result, RXE_THROWN);
+		return 0;
+	}
+	// Nor can a result which has no RXT type (map!, error!...):
+	if (!Reb_To_RXT[VAL_TYPE(val)]) {
+		SET_EXT_ERROR(result, RXE_BAD_RESULT);
+		return 0;
+	}
+
 	// Return resulting value from TOS1 (volatile location):
-	*result = Value_To_RXI(DS_VALUE(dsf));
-	return Reb_To_RXT[VAL_TYPE(DS_VALUE(dsf))];
+	*result = Value_To_RXI(val);
+	return Reb_To_RXT[VAL_TYPE(val)];
 }
 
 

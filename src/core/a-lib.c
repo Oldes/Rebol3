@@ -1090,7 +1090,8 @@ RL_API int RL_Callback(RXICBI *cbi)
 **	Evaluate a REBOL callback function, either synchronous or asynchronous.
 **
 **	Returns:
-**		Sync callback: type of the result; async callback: true if queued
+**		Sync callback: type of the result, or 0 with the RXE_ code in cbi->result
+**		Async callback: true if queued
 **	Arguments:
 **		cbi - callback information including special option flags,
 **			object pointer (where function is located), function name
@@ -1113,7 +1114,24 @@ RL_API int RL_Callback(RXICBI *cbi)
 
 	// Synchronous callback?
 	if (!GET_FLAG(cbi->flags, RXC_ASYNC)) {
-		return Do_Callback(cbi->obj, cbi->word, cbi->args, &(cbi->result));
+		REBOL_STATE state;
+		REBINT n;
+
+		// An error must not unwind through the extension's C code: catch
+		// it here and report it as RXE_FAILED (the error itself is kept in
+		// system/state/last-error). HALT and QUIT still stop everything.
+		PUSH_STATE(state, Saved_State);
+		if (SET_JUMP(state)) {
+			POP_STATE(state, Saved_State);
+			Catch_Error(DS_NEXT);
+			*Get_System(SYS_STATE, STATE_LAST_ERROR) = *DS_NEXT;
+			SET_EXT_ERROR(&cbi->result, RXE_FAILED);
+			return 0;
+		}
+		SET_STATE(state, Saved_State);
+		n = Do_Callback(cbi->obj, cbi->word, cbi->args, &(cbi->result));
+		POP_STATE(state, Saved_State);
+		return n;
 	}
 
 	CLEARS(&evt);
