@@ -234,9 +234,11 @@ form-header/gen "REBOL Host and Extension API" %reb-lib.reb %make-reb-lib.reb
 // method. This is concrete, not abstract. The macro below uses struct
 // sizes to inform the developer that something is wrong.
 #if defined(__LP64__) || defined(__LLP64__)
-#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 120 && sizeof(REBEVT) == 16)
+#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 120 && sizeof(REBEVT) == 16 \
+                         && sizeof(RXIARG) == 16 && sizeof(REBHOB) == 24)
 #else
-#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 96 && sizeof(REBEVT) == 12)
+#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 96  && sizeof(REBEVT) == 12 \
+                         && sizeof(RXIARG) == 16 && sizeof(REBHOB) == 16)
 #endif
 
 // Function entry points for reb-lib (used for MACROS below):}

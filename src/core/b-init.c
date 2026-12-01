@@ -93,7 +93,6 @@ extern const REBYTE Str_Banner[];
 	printf("%u %s\n", (REBCNT)sizeof(REBLIB), "library");
 	printf("%u %s\n", (REBCNT)sizeof(REBROT), "routine");
 	printf("%u %s\n", (REBCNT)sizeof(REBSTU), "structure");
-	printf("%u %s\n", (REBCNT)sizeof(REBGBO), "gbo");
 	printf("%u %s\n", (REBCNT)sizeof(REBUDT), "utype");
 	printf("%u %s\n", (REBCNT)sizeof(REBDCI), "deci");
 	printf("%u %s\n", (REBCNT)sizeof(REBHAN), "handle");
