@@ -1183,7 +1183,8 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 		Free_Series(VAL_SERIES(TASK_BUF_MOLD));
 		Free_Series(VAL_SERIES(TASK_MOLD_LOOP));
 	}
-	Dispose_Memory();
+	Dispose_Memory();      // frees all handles - their callbacks are extension code
+	Dispose_Extensions();  // so only now RX_Quit and close the libraries
 	if (PG_Boot_Phase > BOOT_STARTED) {
 		Dispose_Char_Cases();
 		Dispose_Ports();
@@ -1194,7 +1195,6 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
-		Dispose_Extensions();
 		Free_Mem(PG_Boot_Strs, RS_MAX * sizeof(REBYTE*));
 	}
 	Dispose_StdIO();

@@ -45,7 +45,7 @@ static DEVICE_CMD Init_XTest(REBREQ *dr) {
 }
 
 static DEVICE_CMD Quit_XTest(REBREQ *dr) {
-	//puts("XTest device quit.");
+	trace("RX_Quit");
 	return DR_DONE;
 }
 

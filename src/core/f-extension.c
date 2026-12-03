@@ -118,15 +118,34 @@ x*/	static void Grow_Ext_List(void)
 **
 */	void Dispose_Extensions(void)
 /*
-**		Frees the extension table. Libraries are not closed here.
+**		Calls RX_Quit of every loaded library, once, then closes them and
+**		frees the extension table. Runs after all handles were freed (their
+**		free callbacks are code in these libraries) and after the series
+**		memory is gone, so RX_Quit may release only its own resources.
 **
 ***********************************************************************/
 {
+	REBCNT n, i;
+	int (*quit)(int opts);
+
+	for (n = 0; n < Ext_Next; n++) {
+		void *dll = Ext_List[n].dll;
+		if (!dll) continue;               // embedded - no RX_Quit
+		// The same library loaded twice has the same handle: quit it once.
+		for (i = 0; i < n && Ext_List[i].dll != dll; i++);
+		if (i < n) continue;
+		quit = OS_Find_Function(dll, cs_cast(BOOT_STR(RS_EXTENSION, 1)));
+		if (quit) quit(0);
+	}
+	// Each LOAD-EXTENSION opened the library once - close it as many times.
+	for (n = 0; n < Ext_Next; n++) {
+		if (Ext_List[n].dll) OS_Close_Library(Ext_List[n].dll);
+	}
+
 	if (Ext_List) Free_Mem(Ext_List, Ext_Size * sizeof(REBEXT));
 	Ext_List = NULL;
 	Ext_Size = Ext_Next = 0;
 	Boot_Exts_Pending = 0;
-
 	if (Cb_Pending) Free_Mem(Cb_Pending, Cb_Size * sizeof(RXICBI*));
 	Cb_Pending = NULL;
 	Cb_Size = Cb_Count = 0;

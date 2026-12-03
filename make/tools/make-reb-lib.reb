@@ -265,6 +265,10 @@ rlib
 #endif
 
 RXIEXT const char *RX_Init(int opts, RL_LIB *lib);
+// Called once when the interpreter is disposed, after all handles of the
+// extension were freed and after the interpreter's memory is gone: release
+// only your own (native) resources, do not use the RL_ API. Then the library
+// is closed. The return value is ignored.
 RXIEXT int RX_Quit(int opts);
 RXIEXT int RX_Call(int cmd, RXIFRM *frm, void *data);
 RXIEXT int RX_Abi(void);
