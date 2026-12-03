@@ -273,7 +273,7 @@ COMMAND cmd_xtest_cec0(RXIFRM *frm, void *ctx) {
 
 COMMAND cmd_xtest_cec1(RXIFRM *frm, void *ctx) {
 	REBCEC *cec = (REBCEC*)ctx;
-	RXA_INT64(frm, 1) = (i64)(cec ? cec->index : -1);
+	RXA_INT64(frm, 1) = cec ? (i64)cec->index : -1;
 	RXA_TYPE(frm, 1) = RXT_INTEGER;
 	return RXR_VALUE;
 }
