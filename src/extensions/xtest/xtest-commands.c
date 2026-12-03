@@ -112,6 +112,28 @@ COMMAND cmd_xtest_callav(RXIFRM *frm, void *ctx) {
 	return RXR_FALSE;
 }
 
+// Not allocated, so do_callback marks it RXC_DONE instead of freeing it -
+// which makes "the cbi was finished" observable from a test.
+static RXICBI Xtest_Cb;
+static RXIARG Xtest_Cb_Args[2];
+
+COMMAND cmd_xtest_callst(RXIFRM *frm, void *ctx) {
+	CLEARS(&Xtest_Cb);
+	CLEAR(Xtest_Cb_Args, sizeof(Xtest_Cb_Args));
+	Xtest_Cb.obj  = RXA_OBJECT(frm, 1);
+	Xtest_Cb.word = RXA_WORD(frm, 2);
+	Xtest_Cb.args = Xtest_Cb_Args;
+	RXI_COUNT(Xtest_Cb_Args)   = 1;
+	RXI_TYPE(Xtest_Cb_Args, 1) = RXT_INTEGER;
+	Xtest_Cb_Args[1].int64 = 7;
+	SET_FLAG(Xtest_Cb.flags, RXC_ASYNC);
+	return RL_CALLBACK(&Xtest_Cb) ? RXR_TRUE : RXR_FALSE;
+}
+
+COMMAND cmd_xtest_callstq(RXIFRM *frm, void *ctx) {
+	return GET_FLAG(Xtest_Cb.flags, RXC_DONE) ? RXR_TRUE : RXR_FALSE;
+}
+
 
 //== argument passing =========================================================
 

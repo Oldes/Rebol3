@@ -122,6 +122,8 @@ commands: [
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
 	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
+	callst:      ["async callback with a static (not allocated) cbi" context [object!] word [word!]]
+	callst?:     ["whether the static callback was finished (RXC_DONE)"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -576,6 +578,19 @@ mezzanine: [
 				wait 0.1
 				cb-res = "abc"
 			]
+
+			;; --- errors in async callbacks --------------------------------
+			;; The error reaches the code waiting for events...
+			[
+				callst object [f: func [x] [1 / 0]] 'f
+				e: try [wait 0.1]
+				all [error? e  e/id = 'zero-divide]
+			]
+			;; ...and the cbi was finished anyway (an allocated one is freed
+			;; on the same path).
+			[callst?]
+			;; A callback which succeeds is finished as well.
+			[callst object [f: func [x] [x]] 'f  wait 0.1  callst?]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

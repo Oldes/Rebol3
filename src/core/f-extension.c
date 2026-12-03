@@ -630,6 +630,20 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 
 /***********************************************************************
 **
+x*/	static void Finish_Callback(RXICBI *cbi)
+/*
+***********************************************************************/
+{
+	if (GET_FLAG(cbi->flags, RXC_ALLOC)) {
+		FREE_MEM(cbi->args);
+		FREE_MEM(cbi);
+	}
+	else SET_FLAG(cbi->flags, RXC_DONE);
+}
+
+
+/***********************************************************************
+**
 */	REBNATIVE(do_callback)
 /*
 **		object word arg1 arg2
@@ -639,6 +653,7 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	RXICBI *cbi;
 	REBVAL *event = D_ARG(1);
 	REBCNT n, err = 0;
+	REBOL_STATE state;
 
 	// Sanity check:
 	if (VAL_EVENT_TYPE(event) != EVT_CALLBACK || !(cbi = VAL_EVENT_SER(event)))
@@ -647,28 +662,28 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 	if (!Take_Pending_Callback(cbi))
 		return R_NONE;
 
+	// An error raised by the callback must not skip releasing the cbi:
+	// catch it, finish the cbi and pass the error on unchanged. (HALT and
+	// QUIT go to Halt_State, past this - the process is ending anyway.)
+	PUSH_STATE(state, Saved_State);
+	if (SET_JUMP(state)) {
+		POP_STATE(state, Saved_State);
+		Catch_Error(DS_NEXT);
+		Finish_Callback(cbi);
+		Throw_Break(DS_NEXT);
+	}
+	SET_STATE(state, Saved_State);
 	n = Do_Callback(cbi->obj, cbi->word, cbi->args, &(cbi->result));
-	if (n) {
-		RXI_To_Value(ds, cbi->result, n);
-	}
-	else {
-		// In case of error, resolve it now so the CBI may be freed
-		err = GET_EXT_ERROR(&cbi->result);
-	}
+	POP_STATE(state, Saved_State);
 
-	if (GET_FLAG(cbi->flags, RXC_ALLOC)) {
-		FREE_MEM(cbi->args);
-		FREE_MEM(cbi);
-	}
-	else {
-		SET_FLAG(cbi->flags, RXC_DONE);
-	}
+	if (n) RXI_To_Value(ds, cbi->result, n);
+	else err = GET_EXT_ERROR(&cbi->result);  // resolve now, the cbi goes next
+
+	Finish_Callback(cbi);
 
 	if (err) Trap_Num(RE_INVALID_ARG, err);
-	
 	return R_RET;
 }
-
 
 /***********************************************************************
 **
