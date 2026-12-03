@@ -477,7 +477,7 @@ foreach :type-record boot-types [
 	either find ext-types type [
 		emit-line "RXT_" type type
 	][
-		emit-line "" 0 type
+		emit-line "RXT_" "unsupported" type
 	]
 ]
 emit-end
@@ -493,7 +493,7 @@ emit {
 
 n: 0
 foreach type rxt-types [
-	either word? type [emit-line "REB_" type n][
+	either all [word? type  find datatypes type] [emit-line "REB_" type n][
 		emit-line "" 0 n
 	]
 	n: n + 1
@@ -526,7 +526,7 @@ emit-end
 emit {
 #define RXT_ALLOWED_TYPES (}
 foreach type next rxt-types [
-	if word? type [
+	if all [word? type  find datatypes type] [
 		emit replace join "((u64)" uppercase rejoin ["1<<REB_" type ") \^/"] #"-" #"_"
 		emit "|"
 	]

@@ -282,7 +282,7 @@ extern REBFLG Take_Pending_Callback(RXICBI *cbi);
 **	Load a string and evaluate the resulting block.
 **
 **	Returns:
-**		The datatype of the result.
+**		The datatype of the result (RXT_UNSUPPORTED for a type extensions cannot receive).
 **	Arguments:
 **		text - A null terminated UTF-8 (or ASCII) string to transcode
 **			into a block and evaluate.
@@ -953,6 +953,7 @@ RL_API int RL_Get_Value_Resolved(REBSER *series, u32 index, RXIARG *result)
 **
 **	Returns:
 **		Datatype of value or zero if index is past tail.
+**		(RXT_UNSUPPORTED for a type extensions cannot receive)
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
@@ -984,7 +985,7 @@ RL_API int RL_Get_Value(REBSER *series, u32 index, RXIARG *result)
 **	Get a value from a block.
 **
 **	Returns:
-**		Datatype of value or zero if index is past tail.
+**		Datatype of value (RXT_UNSUPPORTED for a type extensions cannot receive), or zero if index is past tail.
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
@@ -1053,7 +1054,8 @@ RL_API int RL_Get_Field(REBSER *obj, u32 word, RXIARG *result)
 **	Get a field value (context variable) of an object.
 **
 **	Returns:
-**		Datatype of value or zero if word is not found in the object.
+**		Datatype of value (RXT_UNSUPPORTED for a type extensions cannot receive),
+**		or zero if the word is not found.
 **	Arguments:
 **		obj  - object pointer (e.g. from RXA_OBJECT)
 **		word - global word identifier (integer)

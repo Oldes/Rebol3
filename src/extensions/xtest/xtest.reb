@@ -126,6 +126,7 @@ commands: [
 	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
 	callst:      ["async callback with a static (not allocated) cbi" context [object!] word [word!]]
 	callst?:     ["whether the static callback was finished (RXC_DONE)"]
+	xget:        ["RXT code of the n-th value of a block, as RL_Get_Value reports it" blk [block!] n [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -618,6 +619,14 @@ mezzanine: [
 			[none? xmkvs pt 3 0]
 			;; ...nor a spec holding Rebol values (the vector's data is raw).
 			[none? xmkvs make struct! [r [rebval!]] 3 1]
+
+			;; --- values of a type extensions cannot receive ---------------
+			;; They are no longer reported as 0, which means "past tail"...
+			[63 = xget reduce [:print] 0]
+			[0 = xget [] 0]
+			[5 = xget [1] 0]                ;; RXT_INTEGER
+			;; ...so a block can be walked past them.
+			[24 = xget reduce [:print "a"] 1]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

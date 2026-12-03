@@ -168,6 +168,14 @@ COMMAND cmd_xtest_xsym(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xget(RXIFRM *frm, void *ctx) {
+	RXIARG v;
+	int t = RL_GET_VALUE(RXA_SERIES(frm, 1), RXA_INDEX(frm, 1) + (u32)RXA_INT64(frm, 2), &v);
+	RXA_INT64(frm, 1) = t;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
 //== invalid return types =====================================================
 
 // Hands back whatever type code it is given, as a careless extension would:

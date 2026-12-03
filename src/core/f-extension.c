@@ -71,6 +71,10 @@ typedef struct reb_ext {
 #error "reb-ext.h vector info differs from sys-value.h"
 #endif
 
+#if RXT_MAX > 64
+#error "RXT codes must fit a 64-bit set (typeset! is passed as RXT bits)"
+#endif
+
 extern const REBDOF Func_Dispatch[];
 
 // Grows as extensions are loaded. Entries are always reached by index
@@ -623,8 +627,8 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 		SET_EXT_ERROR(result, RXE_THROWN);
 		return 0;
 	}
-	// Nor can a result which has no RXT type (map!, error!...):
-	if (!Reb_To_RXT[VAL_TYPE(val)]) {
+	// Nor can a result which has no RXT type (functions, frame!...):
+	if (Reb_To_RXT[VAL_TYPE(val)] == RXT_UNSUPPORTED) {
 		SET_EXT_ERROR(result, RXE_BAD_RESULT);
 		return 0;
 	}

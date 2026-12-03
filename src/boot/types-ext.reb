@@ -63,3 +63,7 @@ port		*	object
 struct		54  struct
 event       *   event
 
+;; A value of a type which extensions cannot receive (functions, frame!...).
+;; Never valid as a type given BY an extension. Kept at 63: RXT codes must
+;; fit a 64-bit set.
+unsupported	63	null
