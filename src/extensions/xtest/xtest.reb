@@ -140,6 +140,7 @@ commands: [
 	xerrid:      ["raise a catalog error by type and id names (none if it cannot be made)" type [string!] id [string!] /with arg]
 	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
 	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
+	xbadargs:    ["return RXR_BAD_ARGS with a message"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -799,6 +800,14 @@ mezzanine: [
 			[63 = xdo/code [:print]]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
+
+			;; --- RXR_BAD_ARGS ---------------------------------------------
+			;; Bad arguments are told apart from other failures by the id...
+			[e: try [xbadargs]  all [error? e  e/id = 'invalid-arg  e/arg1 = "count must be positive"]]
+			;; ...also through DO-COMMANDS...
+			[e: try [do-commands [xbadargs]]  e/id = 'invalid-arg]
+			;; ...while RXR_ERROR stays command-fail.
+			[h: hndl1  e: try [hob2 h]  e/id = 'command-fail]
 		]
 		summary
 	]

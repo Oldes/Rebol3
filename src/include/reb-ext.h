@@ -258,7 +258,7 @@ enum rxi_return {
 	RXR_VALUE,
 	RXR_BLOCK,
 	RXR_ERROR,
-	RXR_BAD_ARGS,
+	RXR_BAD_ARGS,     // raise script/invalid-arg with the message in slot 1 (like RXR_ERROR)
 	RXR_NO_COMMAND,
 	RXR_ERROR_VALUE,  // raise the error! in slot 1 (RXA_TYPE must be RXT_ERROR)
 };

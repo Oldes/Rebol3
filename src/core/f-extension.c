@@ -376,8 +376,10 @@ x*/	REBFLG Is_Live_Event_Handle(REBEVT *evt)
 
 /***********************************************************************
 **
-x*/	static void Trap_Command_Fail(REBVAL *out, const REBYTE *msg)
+x*/	static void Set_Message(REBVAL *out, const REBYTE *msg)
 /*
+**		A command's C string message as a string! value (none for NULL).
+**
 ***********************************************************************/
 {
 	if (msg) {
@@ -389,6 +391,16 @@ x*/	static void Trap_Command_Fail(REBVAL *out, const REBYTE *msg)
 		COPY_MEM(VAL_BIN_HEAD(out), msg, len);
 	}
 	else SET_NONE(out);
+}
+
+
+/***********************************************************************
+**
+x*/	static void Trap_Command_Fail(REBVAL *out, const REBYTE *msg)
+/*
+***********************************************************************/
+{
+	Set_Message(out, msg);
 	Trap1(RE_COMMAND_FAIL, out);
 }
 
@@ -1026,6 +1038,10 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 		SET_FALSE(val);
 		break;
 	case RXR_BAD_ARGS:
+		// Wrong arguments - an error id code can test, with the message.
+		Set_Message(val, (const REBYTE *)frm.args[1].series);
+		Trap1(RE_INVALID_ARG, val);
+		break;
 	case RXR_ERROR:
 		Trap_Command_Fail(val, (const REBYTE *)frm.args[1].series);
 		break;
@@ -1167,6 +1183,10 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 			SET_FALSE(val);
 			break;
 		case RXR_BAD_ARGS:
+			// Wrong arguments - an error id code can test, with the message.
+			Set_Message(val, (const REBYTE *)frm.args[1].series);
+			Trap1(RE_INVALID_ARG, val);
+			break;
 		case RXR_ERROR:
 			Trap_Command_Fail(val, (const REBYTE *)frm.args[1].series);
 			break;

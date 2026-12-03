@@ -696,7 +696,6 @@ codec's output) must come from `RL_Alloc`.
 These are behaviours of the current host that extension authors should know
 about. They are worth fixing upstream.
 
-- **`RXR_BAD_ARGS` is indistinguishable from `RXR_ERROR`.**
 - **`RL_Get_Char` is not UTF-8 aware** (it reads a byte of a UTF-8 string),
   while `RL_Set_Char` is.
 - **`RL_Get_String` with `needs_wide`** widens the caller's series in place.

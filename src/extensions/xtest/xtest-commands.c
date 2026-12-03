@@ -979,6 +979,11 @@ COMMAND cmd_xtest_xrange(RXIFRM *frm, void *ctx) {
 	RETURN_ERROR_ID("script", "out-of-range", 1);
 }
 
+COMMAND cmd_xtest_xbadargs(RXIFRM *frm, void *ctx) {
+	RXA_SERIES(frm, 1) = (REBSER*)"count must be positive";
+	return RXR_BAD_ARGS;
+}
+
 
 //-- do block ---------------------------------------------------
 COMMAND cmd_xtest_xdo(RXIFRM *frm, void *ctx) {
