@@ -163,6 +163,7 @@
 	REBSER *ser = 0;
 
 	CLEAR_SERIES(blk);
+	MAP_SERIES(blk);
 
 	// Use hashing only when there is more then MIN_DICT keys.
 	//if (size > MIN_DICT) ser = Make_Hash_Array(size);
@@ -715,6 +716,8 @@ new_entry:
 	REBCNT size = SERIES_TAIL(blk);
 	REBCNT n;
 	REBVAL *key;
+
+	MAP_SERIES(blk);
 
 	// Keys are hashed, so string keys must not be modifiable (like in Find_Entry)
 	for (n = 0; n < size; n += 2) {

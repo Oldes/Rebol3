@@ -55,6 +55,9 @@ set-path	*	ser
 get-path	*	ser
 lit-path	*	ser
 
+hash		38	ser
+map			*	ser
+
 binary		40	ser
 bitset		*	ser
 vector		*	vector

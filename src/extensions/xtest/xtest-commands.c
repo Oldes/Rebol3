@@ -933,3 +933,19 @@ COMMAND cmd_xtest_xobjerr(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = RXT_ERROR;   // a careless (or wrong) relabel
 	return RXR_VALUE;
 }
+
+
+COMMAND cmd_xtest_xsetv(RXIFRM *frm, void *ctx) {
+	RXIARG v;
+	int r;
+	v.int64 = RXA_INT64(frm, 3);
+	r = RL_SET_VALUE(RXA_SERIES(frm, 1), (u32)RXA_INT64(frm, 2), v, RXT_INTEGER);
+	RXA_INT64(frm, 1) = r;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xas(RXIFRM *frm, void *ctx) {
+	RXA_TYPE(frm, 1) = (REBYTE)RXA_INT64(frm, 2);
+	return RXR_VALUE;
+}

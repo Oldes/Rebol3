@@ -307,6 +307,23 @@ x*/	static REBFLG Is_Valid_Error_RXI(RXIARG *arg)
 	return IS_INTEGER(&ERR_VALUES(frame)->code);
 }
 
+/***********************************************************************
+**
+x*/	static REBFLG Is_Valid_Block_RXI(RXIARG *arg, REBCNT type)
+/*
+**		A map's series must stay a map and nothing else may become one:
+**		block actions would break its pairs and hash table, and map code
+**		would trust a block which is not a map.
+**
+***********************************************************************/
+{
+	REBSER *ser = arg->series;
+
+	if (!ser || SERIES_FREED(ser)) return FALSE;
+	if (RXT_To_Reb[type] == REB_MAP)
+		return IS_MAP_SERIES(ser) && arg->index == 0;
+	return !IS_MAP_SERIES(ser);
+}
 
 /***********************************************************************
 **
@@ -321,6 +338,10 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 {
 	if (type >= RXT_MAX || RXT_To_Reb[type] == REB_END) return FALSE;
 	switch (RXT_Eval_Class[type]) {
+	case RXE_SER:
+		if (ANY_BLOCK_TYPE(RXT_To_Reb[type]) || RXT_To_Reb[type] == REB_MAP)
+			return Is_Valid_Block_RXI(arg, type);
+		break;
 	case RXE_VECTOR: return Is_Valid_Vector_RXI(arg);
 	case RXE_STRUCT: return Is_Valid_Struct_RXI(arg);
 	case RXE_HANDLE: return Is_Valid_Handle_RXI(arg);

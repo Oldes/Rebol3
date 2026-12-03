@@ -1007,15 +1007,32 @@ RL_API int RL_Set_Value(REBSER *series, u32 index, RXIARG val, int type)
 **	Set a value in a block.
 **
 **	Returns:
-**		TRUE if index past end and value was appended to tail of block.
+**		TRUE if index past end and value was appended to tail of block,
+**		FALSE if an existing value was replaced,
+**		-1 if refused: a protected series, an append to a fixed-size one,
+**		a map's key or a value of a removed key (only values of existing
+**		keys may be set in a map), or an invalid value.
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
 **		val  - new value for field
 **		type - datatype of value
+**	Notes:
+**		A map's series also holds removed entries (with a none value).
 */
 {
 	REBVAL value = {0};
+
+	if (IS_PROTECT_SERIES(series)) return -1;
+	if (index >= series->tail && IS_FIXED_SIZE(series)) return -1;
+	if (IS_MAP_SERIES(series)) {
+		// Keys are hashed: only the value of an existing key may change.
+		if (!(index & 1) || index >= series->tail
+			|| VAL_MAP_REMOVED(BLK_SKIP(series, index - 1))) return -1;
+	}
+	if (!Is_Valid_RXI(&val, type)) return -1;
+
+	DROP_SERIES_HASH(series);   // a hash! table would be stale
 	RXI_To_Value(&value, val, type);
 	if (index >= series->tail) {
 		Append_Val(series, &value);

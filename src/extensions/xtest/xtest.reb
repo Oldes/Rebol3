@@ -134,13 +134,15 @@ commands: [
 	xtomoney:    ["decimal to money" d [decimal!]]
 	xerr:        ["error round trip, or its id field read by RL_Get_Field" e [error!] /id]
 	xobjerr:     ["return an object labelled as an error" o [object!]]
+	xsetv:       ["RL_Set_Value of an integer at an absolute index; returns its result" s [block! map! hash!] n [integer!] v [integer!]]
+	xas:         ["return the series relabelled with the given RXT code" s [block! map! hash!] code [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: x: y: t: ts: pt: vs: dst: cb-res: none
+	a: b: c: d: e: g: h: m: x: y: t: ts: pt: vs: dst: cb-res: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -669,6 +671,29 @@ mezzanine: [
 			[51 = xget reduce [try [1 / 0]] 0]
 			;; A plain object is not an error.
 			[e: try [xobjerr object [a: 1]]  all [error? e  e/id = 'bad-return-type]]
+
+			;; --- map! and hash! -------------------------------------------
+			;; Reported as their own types...
+			[39 = xget reduce [make map! [a 1]] 0]
+			[38 = xget reduce [make hash! [a 1]] 0]
+			;; ...a value of an existing key may be set...
+			[m: make map! [a 1 b 2]  0 = xsetv m 1 10]
+			[10 = m/a]
+			;; ...but not a key, an append, or a removed key's value.
+			[-1 = xsetv m 0 5]
+			[-1 = xsetv m 4 5]
+			[remove/key m 'a  -1 = xsetv m 1 5]
+			;; A hash! drops its table, so lookups see the change.
+			[h: make hash! [a 1 b 2]  0 = xsetv h 2 7]
+			[all [none? select h 'b  2 = select h 7]]
+			;; Protected series are refused; plain blocks still append.
+			[-1 = xsetv protect [1 2] 0 5]
+			[b: [1 2]  all [1 = xsetv b 2 3  b = [1 2 3]]]
+			;; A map stays a map, and nothing else becomes one.
+			[map? xas make map! [a 1] 39]
+			[error? try [xas make map! [a 1] 32]]
+			[error? try [xas [a 1] 39]]
+			[hash? xas [a 1] 38]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

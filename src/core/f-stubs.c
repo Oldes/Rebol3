@@ -479,6 +479,9 @@
 **
 ***********************************************************************/
 {
+	// A map's series is marked as such (see SER_MAP): extensions are kept
+	// from turning it into a block, or a block into a map.
+	if (type == REB_MAP) MAP_SERIES(series);
 	VAL_SET(value, type);
 	VAL_SERIES(value) = series;
 	VAL_INDEX(value) = 0;

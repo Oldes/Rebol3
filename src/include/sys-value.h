@@ -455,6 +455,7 @@ enum {
 	SER_SIZEP= 1<<11,   // Series is protected from length modification only (e.g. sliced series)
 	SER_HASH = 1<<12,   // Block series has a hash table of its values in the series link (hash!)
 	SER_SHARE= 1<<13,   // Frame word list is (or was) used by more frames (copy it before modification)
+	SER_MAP  = 1<<14,   // Block series holds the key/value pairs of a map! (its link is the map's hash table, if any)
 };
 
 #define SERIES_SET_FLAG(s, f) (SERIES_FLAGS(s) |=  (f))
@@ -494,6 +495,9 @@ enum {
 #define HASH_COUNT(hser)     ((hser)->size)
 // Number of live (not removed) entries of a map (stored in its hash table's size field)
 #define MAP_LIVE_COUNT(hser) ((hser)->size)
+
+#define MAP_SERIES(s)        SERIES_SET_FLAG(s, SER_MAP)
+#define IS_MAP_SERIES(s)     SERIES_GET_FLAG(s, SER_MAP)
 
 #define TRAP_PROTECT(s) if (IS_PROTECT_SERIES(s)) Trap0(RE_PROTECTED)
 #define TRAP_FIXED_SIZE(s) if (IS_FIXED_SIZE(s)) Trap0(RE_FIXED_SIZED_SERIES)
