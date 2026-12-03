@@ -44,6 +44,18 @@
 // them all to share this signature; see the generated commands table.
 #define COMMAND int
 
+// Raise an error of system/catalog/errors, with frame slot n as its arg1
+// (0 for none). An unknown type/id raises command-fail with the id text.
+#define RETURN_ERROR_ID(type, id, n) do {                                        \
+	RXIARG a_[2] = {{0}};                                                        \
+	RXI_COUNT(a_) = 0;                                                           \
+	if (n) { a_[1] = RXA_ARG(frm, n); RXI_COUNT(a_) = 1; RXI_TYPE(a_, 1) = RXA_TYPE(frm, n); } \
+	if (!RL_MAKE_ERROR(&RXA_ARG(frm, 1), (const REBYTE*)(type), (const REBYTE*)(id), a_)) \
+		RETURN_ERROR(id);                                                        \
+	RXA_TYPE(frm, 1) = RXT_ERROR;                                                \
+	return RXR_ERROR_VALUE;                                                      \
+} while (0)
+
 
 /***********************************************************************
 **  Argument access

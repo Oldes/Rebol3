@@ -954,3 +954,24 @@ COMMAND cmd_xtest_xraise(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = RXT_ERROR;
 	return RXR_ERROR_VALUE;
 }
+
+COMMAND cmd_xtest_xerrid(RXIFRM *frm, void *ctx) {
+	REBYTE *type = NULL, *id = NULL;
+	RXIARG a[2] = {{0}};
+
+	RL_GET_STRING(RXA_SERIES(frm, 1), 0, (void**)&type, FALSE);
+	RL_GET_STRING(RXA_SERIES(frm, 2), 0, (void**)&id, FALSE);
+	RXI_COUNT(a) = 0;
+	if (RXA_REF(frm, 3)) {
+		a[1] = RXA_ARG(frm, 4);
+		RXI_COUNT(a) = 1;
+		RXI_TYPE(a, 1) = RXA_TYPE(frm, 4);
+	}
+	if (!RL_MAKE_ERROR(&RXA_ARG(frm, 1), type, id, a)) return RXR_NONE;
+	RXA_TYPE(frm, 1) = RXT_ERROR;
+	return RXR_ERROR_VALUE;
+}
+
+COMMAND cmd_xtest_xrange(RXIFRM *frm, void *ctx) {
+	RETURN_ERROR_ID("script", "out-of-range", 1);
+}

@@ -1931,6 +1931,67 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	if (out) out->money = decimal_to_deci(d);
 }
 
+
+/***********************************************************************
+**
+*/	RL_API REBFLG RL_Make_Error(RXIARG *out, const REBYTE *type, const REBYTE *id, RXIARG *args)
+/*
+**	Make an error of system/catalog/errors, to be raised with RXR_ERROR_VALUE.
+**
+**	Returns:
+**		TRUE when made, FALSE for an unknown type or id, an id of another
+**		category, a throw (code 0) category, or invalid arguments.
+**	Arguments:
+**		out  - receives the error! (set its type to RXT_ERROR)
+**		type - category name, like "script" or "access"
+**		id   - error id, like "invalid-arg"
+**		args - up to 3 arguments in callback layout (RXI_COUNT and
+**		       RXI_TYPE in element 0, values from element 1), or NULL
+**	Notes:
+**		The arguments are read before out is written, so out may be one
+**		of the frame slots they come from.
+*/
+{
+	REBSER *cats, *cat;
+	REBVAL *val, *code;
+	REBCNT type_sym, id_sym, tidx, iidx, n, count;
+	REBINT dsp = DSP;
+	REBSER *err;
+
+	if (!out || !type || !id) return FALSE;
+	if (!(type_sym = Scan_Word(type, LEN_BYTES(type)))) return FALSE;
+	if (!(id_sym = Scan_Word(id, LEN_BYTES(id)))) return FALSE;
+
+	cats = VAL_OBJ_FRAME(Get_System(SYS_CATALOG, CAT_ERRORS));
+	if (!(val = Find_Word_Value(cats, type_sym)) || !IS_OBJECT(val)) return FALSE;
+	cat = VAL_OBJ_FRAME(val);
+	code = Find_Word_Value(cat, SYM_CODE);
+	if (!code || !IS_INTEGER(code) || VAL_INT32(code) < 100) return FALSE; // no throws
+	tidx = Find_Word_Index(cat, SYM_TYPE, FALSE);
+	iidx = Find_Word_Index(cat, id_sym, FALSE);
+	if (!tidx || iidx <= tidx) return FALSE;   // not an id of this category
+
+	count = args ? RXI_COUNT(args) : 0;
+	if (count > 3) return FALSE;
+	for (n = 1; n <= count; n++)
+		if (!Is_Valid_RXI(&args[n], RXI_TYPE(args, n))) return FALSE;
+
+	// On the data stack, so they are safe from the GC while the error is made.
+	for (n = 1; n <= count; n++) {
+		DS_SKIP;
+		RXI_To_Value(DS_TOP, args[n], RXI_TYPE(args, n));
+	}
+	// Same numbering as Find_Error_Info:
+	err = Make_Error(VAL_INT32(code) + iidx - tidx - 1,
+		count > 0 ? DS_VALUE(dsp + 1) : 0,
+		count > 1 ? DS_VALUE(dsp + 2) : 0,
+		count > 2 ? DS_VALUE(dsp + 3) : 0);
+	DSP = dsp;
+
+	out->addr = err;
+	return TRUE;
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

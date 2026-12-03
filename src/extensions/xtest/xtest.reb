@@ -137,6 +137,8 @@ commands: [
 	xsetv:       ["RL_Set_Value of an integer at an absolute index; returns its result" s [block! map! hash!] n [integer!] v [integer!]]
 	xas:         ["return the series relabelled with the given RXT code" s [block! map! hash!] code [integer!]]
 	xraise:      ["raise the given error (or an object labelled as one) with RXR_ERROR_VALUE" e [error! object!]]
+	xerrid:      ["raise a catalog error by type and id names (none if it cannot be made)" type [string!] id [string!] /with arg]
+	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -707,6 +709,19 @@ mezzanine: [
 			;; A string error from a command whose first arg is an error! is
 			;; still a string error (the slot type is not looked at).
 			[h: hndl1  e: try [hob2 h]  e/id = 'command-fail]
+
+			;; --- catalog errors made by an extension ----------------------
+			[e: try [xerrid "math" "zero-divide"]  all [error? e  e/type = 'math  e/id = 'zero-divide]]
+			[e: try [xerrid/with "script" "invalid-arg" 42]  all [e/id = 'invalid-arg  e/arg1 = 42]]
+			;; The error points at the command which raised it.
+			[e: try [xrange 7]  all [e/id = 'out-of-range  e/arg1 = 7  did find e/where 'xrange]]
+			;; What cannot be made: unknown names, an id of another category,
+			;; the category's own fields, and throws.
+			[none? xerrid "script" "no-such-id"]
+			[none? xerrid "nonsense" "invalid-arg"]
+			[none? xerrid "math" "invalid-arg"]
+			[none? xerrid "math" "type"]
+			[none? xerrid "throw" "halt"]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]
