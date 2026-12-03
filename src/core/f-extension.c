@@ -64,6 +64,13 @@ typedef struct reb_ext {
 
 #include "gen-exttypes.h"
 
+// reb-ext.h describes the vector info for extensions on its own; it must
+// stay identical to the core's encoding in sys-value.h.
+#if RXI_VEC_TYPE_MASK != VECT_BB_MASK || RXI_VEC_SIGN_MASK != VECT_SIGN_MASK \
+ || RXI_VEC_FLOAT_MASK != VECT_TYPE_MASK || RXI_VEC_ROWS_SHIFT != VECT_INFO_ROWS_SHIFT
+#error "reb-ext.h vector info differs from sys-value.h"
+#endif
+
 extern const REBDOF Func_Dispatch[];
 
 // Grows as extensions are loaded. Entries are always reached by index

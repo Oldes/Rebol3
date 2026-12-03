@@ -216,6 +216,7 @@ typedef struct rxi_struct_info {
 #define RXA_VECTOR_SERIES(f,n)  (RXA_ARG(f,n).vector.series)
 #define RXA_VECTOR_INDEX(f,n)   (RXA_ARG(f,n).vector.index)
 #define RXA_VECTOR_INFO(f,n)    (RXA_ARG(f,n).vector.info)
+#define RXA_VECTOR_STRUCT_INFO(f,n,e,i)  (RL_VECTOR_STRUCT_INFO(&RXA_ARG(f,n), (e), (i), sizeof(RXISTRU)))
 
 // Events cross by value, so these just read and write the fields in place.
 // The union member holding a pointer (req/port/ser) is deliberately NOT
@@ -260,7 +261,8 @@ enum {
 	RXI_SER_LEFT,	// units free in series (past tail)
 };
 
-// Vector info
+// Vector info. BITS, SIGNED and FLOAT describe numeric elements only;
+// for a vector of structs use RL_Vector_Struct_Info.
 #define RXI_VEC_TYPE_MASK   0x00000003
 #define RXI_VEC_SIGN_MASK   0x00000004
 #define RXI_VEC_FLOAT_MASK  0x00000008
@@ -273,6 +275,7 @@ enum {
 #define RXI_VECTOR_ROWS(info)   ((REBCNT)(info) >> RXI_VEC_ROWS_SHIFT)
 #define RXI_VECTOR_COLS(tail, info) \
 	(RXI_VECTOR_ROWS(info) ? ((REBCNT)(tail) / RXI_VECTOR_ROWS(info)) : 0)
+#define RXI_VECTOR_IS_STRUCT(info) (RXI_VECTOR_TYPE(info) == VTSTRUCT)
 
 // Error Codes (returned in result value from some API functions):
 enum {

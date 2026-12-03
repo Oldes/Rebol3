@@ -336,6 +336,16 @@ COMMAND cmd_xtest_xvec(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xvsi(RXIFRM *frm, void *ctx) {
+	RXISTRU info;
+	if (!RXA_VECTOR_STRUCT_INFO(frm, 1, (REBCNT)RXA_INT64(frm, 2), &info))
+		return RXR_NONE;
+	if (RXI_STRUCT_WRITABLE(&info)) info.data[0] = 42;
+	RXA_INT64(frm, 1) = info.size;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
 
 //== blocks ===================================================================
 

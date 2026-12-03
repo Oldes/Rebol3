@@ -669,9 +669,10 @@ RL_API int RL_Make_Vector(RXIARG *out, REBCNT type, REBINT cols, REBINT rows)
 **		rows: number of rows; 1 for an unshaped (plain) vector
 **	Notes:
 **		Contents are zero-filled. The element type and row count are
-**		encoded together in `out->vector.info`; use the VECT_* macros
-**		rather than unpacking it by hand. The VT* numbering is part of
-**		the extension ABI and must not be reordered.
+**		encoded together in `out->vector.info`; use the RXI_VECTOR_*
+**		macros (reb-ext.h) rather than unpacking it by hand.
+**		The VT* numbering is part of the extension ABI and must not
+**		be reordered.
 **
 **		A vector with more than one row is length-locked, matching
 **		vectors shaped from Rebol: rows travel with the value while the
@@ -1789,6 +1790,55 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	Append_Bytes_Len(dst, BIN_HEAD(mo.series), len);   // also terminates
 	if (IS_UTF8_SERIES(mo.series)) UTF8_SERIES(dst);
 	return (REBINT)len;
+}
+
+/***********************************************************************
+**
+*/	RL_API REBFLG RL_Vector_Struct_Info(RXIARG *vec, REBCNT n, RXISTRU *out, u32 out_size)
+/*
+**	Describe an element of a vector of structs.
+**
+**	Returns:
+**		TRUE when element n exists. FALSE when it does not, or when the
+**		value is not a vector of structs.
+**	Arguments:
+**		vec      - vector argument as received in a command frame
+**		n        - element, counted from the vector's index (zero based)
+**		out      - filled like RL_Struct_Info: data of element n, size,
+**		           count, id, flags and the field list
+**		out_size - sizeof(RXISTRU) as the caller sees it
+**	Notes:
+**		For a vector of structs (even an empty one, or with n past its
+**		tail) the spec fields are filled; data only for an existing
+**		element. An element is a struct view into the vector's series:
+**		series + offset (index + n) * size + id, which RL_Struct_Info
+**		accepts. Vectors of structs never hold Rebol values.
+*/
+{
+	RXISTRU info;
+	REBSER *ser;
+	REBSER *fields;
+	REBSTI *sti;
+
+	if (!out) return FALSE;
+	CLEARS(&info);
+	ser = vec ? vec->vector.series : NULL;
+	if (ser
+		&& VECT_IS_STRUCT(vec->vector.info & VECT_INFO_TYPE_MASK)
+		&& NZ(fields = ser->series)          // NULL for numeric vectors
+		&& FIELDS_INFO(fields)->size == SERIES_WIDE(ser)
+	) {
+		sti = FIELDS_INFO(fields);
+		info.size   = sti->size;
+		info.count  = sti->count;
+		info.id     = sti->id;
+		info.flags  = sti->flags;
+		info.fields = fields;
+		if ((REBU64)vec->vector.index + n < SERIES_TAIL(ser))
+			info.data = SERIES_SKIP(ser, vec->vector.index + n);
+	}
+	COPY_MEM(out, &info, MIN(out_size, (u32)sizeof(RXISTRU)));
+	return info.data != NULL;
 }
 
 #include "reb-lib-lib.h"

@@ -111,6 +111,7 @@ commands: [
 	xbad:        ["return the integer arg with the given raw RXT type code" code [integer!]]
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
+	xvsi:        ["element size of a vector of structs (none if no element n); sets byte 0 of it to 42" v [vector!] n [integer!]]
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
 	xsym:        ["return the word with its symbol id replaced" w [word!] sym [integer! none!]]
@@ -130,7 +131,7 @@ commands: [
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: x: y: t: dst: cb-res: none
+	a: b: c: d: e: g: h: x: y: t: pt: vs: dst: cb-res: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -473,6 +474,16 @@ mezzanine: [
 			[error? try [xvec v 13]]
 			;; A real vector of structs passes through untouched.
 			[same? uv xvec uv 12]
+
+			;; --- elements of a vector of structs --------------------------
+			[pt: make struct! [x [uint8!] y [uint8!]]  vs: make vector! [:pt 3]  2 = xvsi vs 1]
+			;; The data pointer is the element's - counted from the index.
+			[vs/2/x = 42]
+			[xvsi next vs 1  vs/3/x = 42]
+			[0 = vs/1/x]
+			;; No element n, or not a vector of structs.
+			[none? xvsi vs 3]
+			[none? xvsi make vector! [uint8! 3] 0]
 
 			;; --- structs coming back from an extension --------------------
 			;; Unchanged it is the same value...
