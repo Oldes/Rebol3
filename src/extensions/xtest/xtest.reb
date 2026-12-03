@@ -120,7 +120,7 @@ commands: [
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
 	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
-	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set"]
+		xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set, 4 other size, 5 other callback"]
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
 	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
@@ -620,6 +620,21 @@ mezzanine: [
 			[not xreg "xt-reg-newer" 3]
 			;; RL_Struct_Info writes no more than the caller has room for.
 			[xinfo s]
+
+			;; --- handle type registration ---------------------------------
+			;; The same spec again is the same registration...
+			[xreg "xt-reg-same" 1]
+			;; ...another spec under the same name is refused, not ignored -
+			;; a different size or a different callback alike...
+			[not xreg "xt-reg-same" 4]
+			[not xreg "xt-reg-same" 5]
+			;; ...and the refusal is a result, not an error from inside the
+			;; extension.
+			[not error? try [xreg "xt-reg-same" 4]]
+			;; There is no limit of 64 types any more...
+			[k: true  repeat j 70 [unless xreg ajoin ["xt-many-" j] 1 [k: false]]  k]
+			;; ...and types registered before the table grew still work.
+			[x: hob1 #{0102}  all [2 = x/length  #{0102} = x/data]]
 
 			;; --- sync callbacks that fail ---------------------------------
 			;; A working callback reports no error...

@@ -696,9 +696,6 @@ codec's output) must come from `RL_Alloc`.
 These are behaviours of the current host that extension authors should know
 about. They are worth fixing upstream.
 
-- **Handle name collisions are silent** when the sizes match: the second
-  extension's callbacks are ignored (section 6).
-- **The 65th handle type crashes** the interpreter instead of raising an error.
 - **`RXR_BAD_ARGS` is indistinguishable from `RXR_ERROR`.**
 - **`RL_Get_Char` is not UTF-8 aware** (it reads a byte of a UTF-8 string),
   while `RL_Set_Char` is.

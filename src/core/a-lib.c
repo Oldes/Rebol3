@@ -1273,8 +1273,8 @@ RL_API REBSER* RL_Decode_UTF_String(REBYTE *src, REBCNT len, REBINT utf, REBFLG 
 **	Stores handle's specification (required data size and optional free callback.
 **
 **	Returns:
-**		symbol id of the word (whether found or new)
-**		or NOT_FOUND if handle with give ID is already registered.
+**		symbol id of the word (whether found or new), or NOT_FOUND when
+**		the name is invalid or registered with another size or free_func.
 **	Arguments:
 **		name      - handle's name as a c-string (length is being detected)
 **		size      - size of needed memory to handle
@@ -1349,9 +1349,11 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 **  It's an extended version of old RL_Register_Handle function.
 **
 **	Returns:
-**		symbol id of the word (whether found or new)
-**		or NOT_FOUND if handle with give ID is already registered,
-**		or when spec has fields this core does not know (see below).
+**		symbol id of the word (whether found or new), or NOT_FOUND when
+**		the name is invalid, is registered with another spec, the spec has
+**		fields this core does not know (see below), or there is no memory.
+**		The same spec registered again (e.g. the extension loaded twice)
+**		returns the same id.
 **	Arguments:
 **		name      - handle's name as a c-string (length is being detected)
 **		spec      - Handle's specification:

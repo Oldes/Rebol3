@@ -34,7 +34,36 @@
 
 #include "sys-core.h"
 
-#define MAX_HANDLE_TYPES 64
+#define HANDLE_TYPES_CHUNK 64
+
+static REBCNT Handle_Types_Size = 0;  // entries allocated in PG_Handles
+
+
+/***********************************************************************
+**
+x*/	static REBFLG Reserve_Handle_Type(REBCNT idx)
+/*
+**		TRUE when PG_Handles has room for entry idx (it grows if needed).
+**		Reports failure instead of trapping: extensions register their
+**		handle types from their init command.
+**		Entries are always reached by index, never through a kept pointer,
+**		so the table may move.
+**
+***********************************************************************/
+{
+	REBHSP *table;
+	REBCNT  size;
+
+	if (idx < Handle_Types_Size) return TRUE;
+	size  = Handle_Types_Size * 2;
+	table = (REBHSP*)Make_Clear_Mem(size, sizeof(REBHSP));
+	if (!table) return FALSE;
+	COPY_MEM(table, PG_Handles, Handle_Types_Size * sizeof(REBHSP));
+	Free_Mem(PG_Handles, Handle_Types_Size * sizeof(REBHSP));
+	PG_Handles = table;
+	Handle_Types_Size = size;
+	return TRUE;
+}
 
 
 /***********************************************************************
@@ -55,11 +84,14 @@
 	//printf("Register_Handle: %s with size %u\n", SYMBOL_TO_NAME(sym),  size);
 
 	idx = Find_Handle_Index(sym);
-	if (idx != NOT_FOUND)
-		return idx;            //TODO: make sure, that the already registered handle is compatible!
+	if (idx != NOT_FOUND) {
+		// Only the same registration again (see Register_Handle_Spec).
+		if (PG_Handles[idx].size != size || PG_Handles[idx].free != free_func)
+			return NOT_FOUND;
+		return idx;
+	}
 	idx = VAL_TAIL(handles);
-	if (idx >= MAX_HANDLE_TYPES)
-		Crash(RP_MAX_HANDLES); //TODO: realloc PG_Handles instead!
+	if (!Reserve_Handle_Type(idx)) return NOT_FOUND;
 
 	REBVAL *val = Append_Value(VAL_SERIES(handles));
 	Set_Word(val, sym, 0, 0);
@@ -74,42 +106,44 @@
 **
 */	REBCNT Register_Handle_Spec(REBCNT sym, REBHSP *spec)
 /*
-**      Stores handle's specification (required data size and optional free callback.
-**		Returns table index for the word (whether found or new).
-**      Returns NOT_FOUND if handle with give ID is already registered.
+**		Stores handle's specification (data size and optional callbacks).
+**		Returns the table index for the word (whether found or new), or
+**		NOT_FOUND when the name is registered with another spec, or there
+**		is no memory.
 **
 ***********************************************************************/
 {
 	REBCNT idx;
 	REBVAL *handles = Get_System(SYS_CATALOG, CAT_HANDLES);
+	REBHSP *old;
 
 	if (!sym) return NOT_FOUND;
 
-	//printf("Register_Handle: %s with size %u\n", SYMBOL_TO_NAME(sym),  spec->size);
-
 	idx = Find_Handle_Index(sym);
 	if (idx != NOT_FOUND) {
-		// Handle with this name already exists... what to do?
-		// So far at least check, if the size is same!
-		if (PG_Handles[idx].size != spec->size) {
-			Trap1(RE_HANDLE_EXISTS, VAL_BLK_SKIP(handles, idx));
-		}
+		// The same extension registering again (loaded twice, its init run
+		// again) gives the very same spec. Anything else is another handle
+		// type of the same name: refused, so neither one is silently broken.
+		old = &PG_Handles[idx];
+		if (old->size     != spec->size     || old->flags    != spec->flags
+		 || old->free     != spec->free     || old->mold     != spec->mold
+		 || old->get_path != spec->get_path || old->set_path != spec->set_path
+		) return NOT_FOUND;
 		return idx;
 	}
 	idx = VAL_TAIL(handles);
-	if (idx >= MAX_HANDLE_TYPES)
-		Crash(RP_MAX_HANDLES); //TODO: realloc PG_Handles instead!
+	if (!Reserve_Handle_Type(idx)) return NOT_FOUND;
 
 	REBVAL *val = Append_Value(VAL_SERIES(handles));
 	Set_Word(val, sym, 0, 0);
 
 	PG_Handles[idx].size     = spec->size;
-	PG_Handles[idx].flags    = spec->flags;  // reserved for future
+	PG_Handles[idx].flags    = spec->flags;
 	PG_Handles[idx].free     = spec->free;
 	PG_Handles[idx].mold     = spec->mold;
 	PG_Handles[idx].get_path = spec->get_path;
 	PG_Handles[idx].set_path = spec->set_path;
-	
+
 	return idx;
 }
 
@@ -183,11 +217,12 @@
 ***********************************************************************/
 {
 	REBVAL *handles;
-
-	REBSER *handle_names = Make_Block(MAX_HANDLE_TYPES);
+	
+	REBSER *handle_names = Make_Block(HANDLE_TYPES_CHUNK);
 	handles = Get_System(SYS_CATALOG, CAT_HANDLES);
 	Set_Block(handles, handle_names);
-	PG_Handles = (REBHSP*)Make_Clear_Mem(sizeof(REBHSP), MAX_HANDLE_TYPES);
+	PG_Handles = (REBHSP*)Make_Clear_Mem(HANDLE_TYPES_CHUNK, sizeof(REBHSP));
+	Handle_Types_Size = HANDLE_TYPES_CHUNK;
 
 #ifdef INCLUDE_MBEDTLS
 	//Init_MbedTLS(); // not yet public!
@@ -206,5 +241,7 @@
 **
 ***********************************************************************/
 {
-	Free_Mem(PG_Handles, sizeof(REBHSP) * MAX_HANDLE_TYPES);
+	Free_Mem(PG_Handles, sizeof(REBHSP) * Handle_Types_Size);
+	PG_Handles = NULL;
+	Handle_Types_Size = 0;
 }

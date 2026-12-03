@@ -851,6 +851,7 @@ COMMAND cmd_xtest_date1(RXIFRM *frm, void *ctx) {
 //-- Other ------------------------------------------------------------------
 // Registers a handle type as an extension built against another REBHSP
 // would: an older one passes a shorter spec, a newer one a longer spec.
+static int Xtest_Other_Free(void *p) { return 0; }
 COMMAND cmd_xtest_xreg(RXIFRM *frm, void *ctx) {
 	struct { REBHSP spec; REBYTE extra[8]; } buf;
 	REBYTE *name = NULL;
@@ -862,6 +863,8 @@ COMMAND cmd_xtest_xreg(RXIFRM *frm, void *ctx) {
 	case 0:  size = (u32)offsetof(REBHSP, mold); break;  // before `mold` was added
 	case 1:  size = sizeof(REBHSP); break;
 	case 2:  size = sizeof(buf); break;                  // newer, its extra fields unset
+	case 4:  size = sizeof(REBHSP); buf.spec.size = 2 * sizeof(void*); break; // other size
+	case 5:  size = sizeof(REBHSP); buf.spec.free = Xtest_Other_Free;  break; // other callback
 	default: size = sizeof(buf); buf.extra[0] = 1;       // newer, an extra field set
 	}
 	RL_GET_STRING(RXA_SERIES(frm, 1), 0, (void**)&name, FALSE);
