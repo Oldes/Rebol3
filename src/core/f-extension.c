@@ -53,6 +53,7 @@ enum {
 	RXE_DATATYPE, // datatype, as its RXT code
 	RXE_TYPESET,  // typeset, as a set of RXT codes (bit n = code n)
 	RXE_MONEY,    // money, as its deci
+	RXE_ERROR,    // error, as its object frame
 	RXE_MAX
 };
 
@@ -289,6 +290,23 @@ x*/	static REBFLG Is_Valid_Handle_RXI(RXIARG *arg)
 		&& hob->sym == arg->handle.type;
 }
 
+/***********************************************************************
+**
+x*/	static REBFLG Is_Valid_Error_RXI(RXIARG *arg)
+/*
+**		The frame must hold at least the fields of the standard error
+**		object, with an integer code - error values are read through
+**		ERR_VALUES, so a plain object would be read past its end.
+**
+***********************************************************************/
+{
+	REBSER *frame = (REBSER *)arg->addr;
+
+	if (!frame || SERIES_FREED(frame)) return FALSE;
+	if (SERIES_TAIL(frame) < SERIES_TAIL(VAL_OBJ_FRAME(ROOT_ERROBJ))) return FALSE;
+	return IS_INTEGER(&ERR_VALUES(frame)->code);
+}
+
 
 /***********************************************************************
 **
@@ -315,6 +333,7 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 	// RXT_UNSUPPORTED (which stands for several types).
 	case RXE_DATATYPE: return (REBCNT)arg->int32a < RXT_MAX
 	                       && RXT_To_Reb[arg->int32a] != REB_END;
+	case RXE_ERROR:  return Is_Valid_Error_RXI(arg);
 	}
 	return TRUE;
 }
@@ -445,6 +464,9 @@ x*/	RXIARG Value_To_RXI(REBVAL *val)
 	case RXE_MONEY:
 		arg.money = VAL_DECI(val);
 		break;
+	case RXE_ERROR:
+		arg.addr = VAL_ERR_OBJECT(val);
+		break;
 	case RXE_NULL:
 	default:
 		break;
@@ -540,6 +562,9 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 		break;
 	case RXE_MONEY:
 		VAL_DECI(val) = arg.money;
+		break;
+	case RXE_ERROR:
+		SET_ERROR(val, VAL_INT32(&ERR_VALUES((REBSER *)arg.addr)->code), (REBSER *)arg.addr);
 		break;
 	case RXE_NULL:
 		VAL_INT64(val) = 0;

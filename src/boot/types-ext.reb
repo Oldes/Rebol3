@@ -63,6 +63,7 @@ image		*	image
 object		48	object
 module		*	object
 port		*	object
+error		*	error
 
 struct		54  struct
 event       *   event

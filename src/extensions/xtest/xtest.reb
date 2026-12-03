@@ -132,6 +132,8 @@ commands: [
 	xts:         ["typeset round trip, optionally adding an RXT code" ts [typeset!] /add code [integer!]]
 	xmoney:      ["money round trip, or as decimal" m [money!] /dec]
 	xtomoney:    ["decimal to money" d [decimal!]]
+	xerr:        ["error round trip, or its id field read by RL_Get_Field" e [error!] /id]
+	xobjerr:     ["return an object labelled as an error" o [object!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -657,6 +659,16 @@ mezzanine: [
 			;; ...and converted to and from decimal on request.
 			[1.25 = xmoney/dec $1.25]
 			[$-3.5 = xtomoney -3.5]
+
+			;; --- error! ---------------------------------------------------
+			;; Round trip...
+			[e: xerr try [1 / 0]  all [error? e  e/id = 'zero-divide]]
+			;; ...its fields read like an object's...
+			['zero-divide = xerr/id try [1 / 0]]
+			;; ...and RL_Get_Value reports it as RXT_ERROR (51).
+			[51 = xget reduce [try [1 / 0]] 0]
+			;; A plain object is not an error.
+			[e: try [xobjerr object [a: 1]]  all [error? e  e/id = 'bad-return-type]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

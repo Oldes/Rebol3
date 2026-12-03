@@ -916,3 +916,20 @@ COMMAND cmd_xtest_xtomoney(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = RXT_MONEY;
 	return RXR_VALUE;
 }
+
+//-- error! ---------------------------------------------------
+COMMAND cmd_xtest_xerr(RXIFRM *frm, void *ctx) {
+	if (RXA_REF(frm, 2)) {
+		RXIARG id;
+		REBCNT t = RL_GET_FIELD(RXA_ERROR(frm, 1), AS_WORD("id"), &id);
+		if (!t) return RXR_NONE;
+		RXA_ARG(frm, 1)  = id;
+		RXA_TYPE(frm, 1) = (REBYTE)t;
+	}
+	return RXR_VALUE;   // else still the same error!
+}
+
+COMMAND cmd_xtest_xobjerr(RXIFRM *frm, void *ctx) {
+	RXA_TYPE(frm, 1) = RXT_ERROR;   // a careless (or wrong) relabel
+	return RXR_VALUE;
+}
