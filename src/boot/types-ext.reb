@@ -23,6 +23,7 @@ logic 		4	32
 integer		*	64
 decimal		*	64
 percent		*	64
+money		8	money
 
 char		10	32
 pair		*	64

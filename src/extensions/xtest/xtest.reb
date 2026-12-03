@@ -130,6 +130,8 @@ commands: [
 	xdt:         ["RXT code of a datatype" t [datatype!]]
 	xdtr:        ["datatype of an RXT code" code [integer!]]
 	xts:         ["typeset round trip, optionally adding an RXT code" ts [typeset!] /add code [integer!]]
+	xmoney:      ["money round trip, or as decimal" m [money!] /dec]
+	xtomoney:    ["decimal to money" d [decimal!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -640,12 +642,21 @@ mezzanine: [
 			;; ...which, like END or a hole, is not a datatype an extension may return.
 			[error? try [xdtr 63]]
 			[error? try [xdtr 0]]
-			[error? try [xdtr 8]]
+			[error? try [xdtr 9]]
 			;; Typesets round trip...
 			[number! = xts number!]
 			[(make typeset! [integer! string!]) = xts/add make typeset! [integer!] 24]
 			;; ...also with types without an RXT code - as a superset.
 			[ts: xts any-function!  all [find ts function! find ts native! find ts op!]]
+
+			;; --- money! ---------------------------------------------------
+			;; Passed whole - no precision lost on the way through...
+			[$1.25 = xmoney $1.25]
+			[$12345678901234.567 = xmoney $12345678901234.567]
+			[$-0.01 = xmoney $-0.01]
+			;; ...and converted to and from decimal on request.
+			[1.25 = xmoney/dec $1.25]
+			[$-3.5 = xtomoney -3.5]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

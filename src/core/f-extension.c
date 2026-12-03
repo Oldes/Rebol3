@@ -52,6 +52,7 @@ enum {
 	RXE_EVENT,	// event (travels whole in the argument slot)
 	RXE_DATATYPE, // datatype, as its RXT code
 	RXE_TYPESET,  // typeset, as a set of RXT codes (bit n = code n)
+	RXE_MONEY,    // money, as its deci
 	RXE_MAX
 };
 
@@ -441,6 +442,9 @@ x*/	RXIARG Value_To_RXI(REBVAL *val)
 	case RXE_TYPESET:
 		arg.uint64 = Typeset_To_RXT(VAL_TYPESET(val));
 		break;
+	case RXE_MONEY:
+		arg.money = VAL_DECI(val);
+		break;
 	case RXE_NULL:
 	default:
 		break;
@@ -533,6 +537,9 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 	case RXE_TYPESET:
 		CLEAR(&val->data, sizeof(val->data));
 		VAL_TYPESET(val) = RXT_To_Typeset(arg.uint64);
+		break;
+	case RXE_MONEY:
+		VAL_DECI(val) = arg.money;
 		break;
 	case RXE_NULL:
 		VAL_INT64(val) = 0;

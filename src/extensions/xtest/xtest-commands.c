@@ -899,3 +899,20 @@ COMMAND cmd_xtest_xts(RXIFRM *frm, void *ctx) {
 	if (RXA_REF(frm, 2)) RXA_TYPESET(frm, 1) |= (u64)1 << (RXA_INT64(frm, 3) & 63);
 	return RXR_VALUE;   // still RXT_TYPESET
 }
+
+//-- money! ---------------------------------------------------
+COMMAND cmd_xtest_xmoney(RXIFRM *frm, void *ctx) {
+	if (RXA_REF(frm, 2)) {
+		double d = RL_MONEY_TO_DECIMAL(&RXA_ARG(frm, 1));
+		RXA_DEC64(frm, 1) = d;
+		RXA_TYPE(frm, 1)  = RXT_DECIMAL;
+	}
+	return RXR_VALUE;   // else still the same money!
+}
+
+COMMAND cmd_xtest_xtomoney(RXIFRM *frm, void *ctx) {
+	double d = RXA_DEC64(frm, 1);
+	RL_DECIMAL_TO_MONEY(&RXA_ARG(frm, 1), d);
+	RXA_TYPE(frm, 1) = RXT_MONEY;
+	return RXR_VALUE;
+}

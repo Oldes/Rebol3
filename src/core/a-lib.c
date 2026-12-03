@@ -56,6 +56,9 @@ extern void RXI_To_Block(RXIFRM *frm, REBVAL *out); // f-extension.c
 extern int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result);
 extern REBFLG Add_Pending_Callback(RXICBI *cbi);  // f-extension.c
 extern REBFLG Take_Pending_Callback(RXICBI *cbi);
+// f-deci.c (not collected into gen-funcs.h)
+extern REBDEC deci_to_decimal(const deci a);
+extern deci   decimal_to_deci(REBDEC a);
 
 /***********************************************************************
 **
@@ -1877,6 +1880,38 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	out->vector.index  = VAL_INDEX(&vec);
 	out->vector.info   = VAL_VEC_INFO(&vec);
 	return 1;
+}
+
+/***********************************************************************
+**
+*/	RL_API double RL_Money_To_Decimal(RXIARG *arg)
+/*
+**	Convert a money! argument to a decimal.
+**
+**	Returns:
+**		The amount as a decimal (it may lose precision), 0.0 when arg is NULL.
+**	Arguments:
+**		arg - money! argument as received in a command frame
+*/
+{
+	return arg ? deci_to_decimal(arg->money) : 0.0;
+}
+
+
+/***********************************************************************
+**
+*/	RL_API void RL_Decimal_To_Money(RXIARG *out, double d)
+/*
+**	Store a decimal into an argument as a money! value.
+**
+**	Returns:
+**		nothing
+**	Arguments:
+**		out - argument to receive the value; set its type to RXT_MONEY
+**		d   - the amount
+*/
+{
+	if (out) out->money = decimal_to_deci(d);
 }
 
 #include "reb-lib-lib.h"

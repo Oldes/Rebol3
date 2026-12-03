@@ -118,6 +118,7 @@ typedef union rxi_arg_val {
 		i64 time;   // nanoseconds, NO_TIME if none
 		i32 date;   // REBYMD bits
 	} datetime;
+	deci money;   // money! - 12 bytes, see sys-deci.h
 } RXIARG;
 
 // For direct access to arg array:
@@ -175,6 +176,7 @@ typedef struct rxi_struct_info {
 #define RXA_INT32(f,n)          (i32)(RXA_ARG(f,n).int64)
 #define RXA_UINT64(f,n)         (RXA_ARG(f,n).uint64)
 #define RXA_DEC64(f,n)          (RXA_ARG(f,n).dec64)
+#define RXA_MONEY(f,n)          (RXA_ARG(f,n).money)
 #define RXA_LOGIC(f,n)          (RXA_ARG(f,n).int32a)
 #define RXA_CHAR(f,n)           (RXA_ARG(f,n).int32a)
 #define RXA_TIME(f,n)           (RXA_ARG(f,n).int64)
