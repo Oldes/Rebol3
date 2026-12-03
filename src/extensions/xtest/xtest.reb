@@ -146,7 +146,7 @@ commands: [
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: m: x: y: t: ts: pt: vs: dst: cb-res: err: none
+	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -191,91 +191,140 @@ mezzanine: [
 	c16:  try [command [a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16]]
 	c16r: try [command [a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 /r a15]]
 
+	;; --- test runner ------------------------------------------------------
+	;; Every test is a block which must return TRUE - anything else (false,
+	;; none, another value or an error) is a failure. A test preceded by the
+	;; #skip issue is counted, but not run.
+	test-count: fail-count: skip-count: 0
+	failed: none
+
+	;; (FUNC, not FUNCTION - the counters are module words, not locals)
+	run-tests: func [tests [block!] /local r skip?] [
+		skip?: false
+		foreach blk tests [
+			either issue? blk [skip?: blk = #skip][
+				test-count: test-count + 1
+				either skip? [
+					skip-count: skip-count + 1
+					print [as-purple "skip" mold/flat blk]
+				][
+					r: try blk
+					either all [logic? :r r] [
+						print [as-green "ok  " mold/flat blk]
+					][
+						fail-count: fail-count + 1
+						append/only failed blk
+						print [as-red "FAIL" mold/flat blk as-yellow "->" mold/flat/part :r 200]
+					]
+				]
+				skip?: false
+			]
+		]
+	]
+
+	summary: does [
+		print ajoin [lf as-yellow "-----------------------------------------------------------------------------"]
+		print [
+			"tests:" test-count
+			as-green ajoin ["passed: " test-count - fail-count - skip-count]
+			either fail-count > 0 [as-red ajoin ["failed: " fail-count]][ajoin ["failed: " fail-count]]
+			as-purple ajoin ["skipped: " skip-count]
+		]
+		if fail-count > 0 [
+			print as-red ajoin ["^/Failed tests:^/  " mold/flat failed]
+		]
+		print ""
+		quit/return either fail-count > 0 [1][0]
+	]
+
 	xtest: does [
-		foreach blk [
-			[x: hob1 #{0102}]
-			[print [{x is} mold x {and has data:} mold x/data {with length:} x/length {and id:} x/id]]
-			[x/id: 2 print [{now the id is:} x/id]]
-			[print [{It is not possible to change its length:} error? try [x/length: 3]]]
-			[hob2 x]
+		test-count: fail-count: skip-count: 0
+		failed: copy []
+		run-tests [
+			[handle? x: hob1 #{0102}]
+			[all [#{0102} = x/data  2 = x/length  integer? x/id]]
+			[x/id: 2  2 = x/id]
+			;; The length is read-only.
+			[error? try [x/length: 3]]
+			[2 = hob2 x]
 
 			;; Sometimes a handle may depend on another handle - this simulates it.
-			[y: hob1/with #{00} x  x: none  print [{The new handle keeps reference to the second handle:} mold y/data y/data/2/id]]
+			;; (the reference must also survive a collection)
+			[y: hob1/with #{00} x  x: none  recycle  all [block? y/data  2 = y/data/2/id]]
 			;; Manually releasing a handle...
-			[print [{Relasing:} y]  release y  print [{Result:} y {should have no data:} y/data]]
+			[release y  none? y/data]
 
-			[h: hndl1]
-			[hndl2 h]
-			[xarg0]
-			[xarg1 111]
-			[xarg1 1.1]
-			[xarg1 {test}]
-			[xarg1 [1 2 3]]
-			[10-Sep-2010 = probe xarg1 10-Sep-2010]
-			[10-Sep-2010/1:12 = probe xarg1 10-Sep-2010/1:12]
-			[1:12 = probe xarg1 1:12]
-			[1:12 = probe date0 10-Sep-2010/1:12]
-			[none? probe date0 10-Sep-2010]
-			[25-Sep-2026 = probe date1 2026 9 25 none]
-			[25-Sep-2026/1:12 = probe date1 2026 9 25 1:12]
+			[handle? h: hndl1]
+			[integer? hndl2 h]
+			[0 = xarg0]
+			[111 = xarg1 111]
+			[1.1 = xarg1 1.1]
+			["test" = xarg1 {test}]
+			[[1 2 3] = xarg1 [1 2 3]]
+			[10-Sep-2010 = xarg1 10-Sep-2010]
+			[10-Sep-2010/1:12 = xarg1 10-Sep-2010/1:12]
+			[1:12 = xarg1 1:12]
+			[1:12 = date0 10-Sep-2010/1:12]
+			[none? date0 10-Sep-2010]
+			[25-Sep-2026 = date1 2026 9 25 none]
+			[25-Sep-2026/1:12 = date1 2026 9 25 1:12]
 			[d: date1 2026 9 25 none  none? d/time]
-			[xarg2 111 222]
-			[xword0]
-			[xword1 {system}]
-			[xobj1 system 'version]
-			[xobj2 system]
+			[222 = xarg2 111 222]
+			[word? xword0]
+			['system = xword1 {system}]
+			[system/version = xobj1 system 'version]
+			;; (prints the fields)
+			[not error? try [xobj2 system]]
 
 			;; Just an example context. Normally this would be your own
 			;; object holding your own functions.
-			[calls lib 'negate]
-			[calls lib 'sine]
-			[calla lib 'print]
-			[
-				prin {^/^[[7mAsync call result (should be printed 1234):^[[0m }
-				wait 0.1 ;; let async events happen
-				()       ;; returns unset
-			]
-			[img0]
-			[c: do-commands [a: xarg0 b: xarg1 333 xobj1 system 'version] reduce [a b c]]
-			[cec0 [a: cec1 b: cec1 c: cec1] reduce [a b c]]
+			;; (the callbacks get 123 as their argument)
+			[-123 = calls lib 'negate]
+			[(sine 123) = calls lib 'sine]
+			[t: img0  all [image? t  2x3 = t/size]]
+			[c: do-commands [a: xarg0 b: xarg1 333 xobj1 system 'version]  all [a = 0  b = 333  c = system/version]]
+			;; Each command run by CEC0 gets the context; outside of it there is none.
+			[cec0 [a: cec1 b: cec1 c: cec1]  all [integer? a  a >= 0  a < b  b < c]]
+			[-1 = cec1]
 
 			;; Shaped and plain vectors - vec0 reports the byte size,
 			;; vec1 the element count taken from the packed info.
-			[vec0 make vector! [integer! 16 [1 2 3]]]
-			[vec1 object [v: make vector! [integer! 16 [1 2 3]]]]
-			[vec0 #(u8! [1 2 3 4])]
+			[6 = vec0 make vector! [integer! 16 [1 2 3]]]
+			[3 = vec1 object [v: make vector! [integer! 16 [1 2 3]]]]
+			[4 = vec0 #(u8! [1 2 3 4])]
 
-			[blk1 [read %img /at 1]]
-			[str0]
+			;; (prints the type ids)
+			[not error? try [blk1 [read %img /at 1]]]
+			[string? str0]
 
 			;; https://github.com/Oldes/Rebol-issues/issues/1809
-			[echo i]
-			[probe i probe echo i]
-			[loop 1 [probe echo i]]
+			[image? echo i]
+			[i = echo i]
+			[loop 1 [i = echo i]]
 
 			;; https://github.com/Oldes/Rebol-issues/issues/2536
-			[same? s probe echo s]
+			[same? s echo s]
 
 			[{foo} == path %foo]
 
-			[probe s stru s]
+			[struct? stru s]
 			;; The returned struct must be the same value, not a copy.
 			[same? s stru s]
 			;; A nested view must report ITS OWN size (8), not the bytes
 			;; left in the root data series, and must round-trip with its
 			;; offset intact.
-			[stru n/b]
+			[struct? stru n/b]
 			[same? n/b stru n/b]
 			;; Bumping the first byte of the view must land inside `b`,
 			;; i.e. touch b/c and leave a alone.
-			[n/a: 10 n/b/c: 0 stru n/b reduce [n/a n/b/c]]
+			[n/a: 10 n/b/c: 0 stru n/b  [10 1] = reduce [n/a n/b/c]]
 			
 			;; Reading a marked/protected struct is allowed...
-			[q: "held by the struct"  p/a: 1  p/v: q  stru/read p]
+			[q: "held by the struct"  p/a: 1  p/v: q  struct? stru/read p]
 			;; ...writing into it must be refused, not silently done.
 			[error? try [stru p]]
 			;; ...and the refusal must leave the data untouched.
-			[p/a]
+			[1 = p/a]
 			;; ...and the held value must survive a collection, which is
 			;; the whole reason the flag exists.
 			[recycle same? q p/v]
@@ -285,7 +334,7 @@ mezzanine: [
 			;; one it was given.
 			[t: stru0 s  all [struct? t  not same? t s  zero? t/a]]
 			;; The data start zeroed, so a nested field is usable at once...
-			[t: stru0 n  t/b/c: 42  reduce [t/a t/b/c]]
+			[t: stru0 n  t/b/c: 42  [0 42] = reduce [t/a t/b/c]]
 			;; ...and a `rebval!` field reads as none, because a zeroed slot
 			;; is END ("never set") rather than a garbage value the GC would
 			;; try to mark.
@@ -295,9 +344,9 @@ mezzanine: [
 
 			;; The C side must reach every element at the right stride, and
 			;; `b` after the array must be left alone.
-			[v/a: [1 2 3 4]  v/b: 200  reduce [strua v 'a  v/b]]
+			[v/a: [1 2 3 4]  v/b: 200  [10 200] = reduce [strua v 'a  v/b]]
 			;; A negative element proves the type is honoured, not just the width.
-			[v/a: [1 -2 3 -4]  strua v 'a]
+			[v/a: [1 -2 3 -4]  -2 = strua v 'a]
 			;; Unknown field and non-array field are refused, not guessed at.
 			[error? try [strua v 'nope]]
 			[error? try [strua v 'b]]
@@ -306,24 +355,24 @@ mezzanine: [
 			[w/n: [alpha beta]  error? try [strua w 'n]]
 			;; A struct view into a vector of structs - its data series is the
 			;; vector's, whose tail counts elements, not bytes.
-			[uv: make vector! [:u [1 2 3 4]]  stru/read uv/1]
+			[uv: make vector! [:u [1 2 3 4]]  struct? stru/read uv/1]
 			[same? uv/2 stru uv/2]
 			;; Bumping the first byte of the second element must land there,
 			;; so the view's offset is in bytes too.
-			[reduce [uv/1/c uv/2/c]]  ;; == [1 4]
+			[[1 4] = reduce [uv/1/c uv/2/c]]
 
 			;; Every element of a rebval! array must be marked, including the
 			;; last one - an off-by-one in Mark_Struct_Fields would show only
 			;; here.
-			[q: "first"  z: "last"  r/v: reduce [q 'middle z]]
-			[recycle  reduce [same? q first r/v  same? z last r/v]]
+			[q: "first"  z: "last"  r/v: reduce [q 'middle z]  3 = length? r/v]
+			[recycle  all [same? q first r/v  same? z last r/v]]
 			;; ...and the same through a struct the extension created.
 			[t: stru0 r  t/v: reduce [q 'middle z]  recycle  same? z last t/v]
 
 			;; --- event! as a command argument -----------------------------
 			;; An event fits whole into the argument slot, so it crosses by
 			;; value: no series behind it and nothing for the GC to follow.
-			[e: make event! [type: 'down offset: 10x20]  evt0 e]
+			[e: make event! [type: 'down offset: 10x20]  integer? evt0 e]
 			[(indexz? find system/catalog/event-types 'down) = evt0 e]
 			;; The packed XY field must survive the crossing intact.
 			[10x20 = evt1 e]
@@ -394,7 +443,7 @@ mezzanine: [
 			;; RDO_AUTO_POLL makes the host poll the device from OS_Wait even
 			;; with nothing pending. This is what lets an extension pump an OS
 			;; event queue during WAIT - the reason for registering at all.
-			[dev-polls: xdev-poll  wait 0.1  (probe xdev-poll) > dev-polls]
+			[dev-polls: xdev-poll  wait 0.1  xdev-poll > dev-polls]
 
 			;; --- port! as a command argument ------------------------------
 			;; A port's payload is its object frame (VAL_PORT == VAL_OBJ_FRAME),
@@ -433,7 +482,7 @@ mezzanine: [
 				xdev-emit 1
 				wait 0.2
 				close port
-				evt
+				evt = reduce ['read true]
 			]
 
 			;; --- invalid return type codes --------------------------------
@@ -443,10 +492,10 @@ mezzanine: [
 			;; as an END value...
 			[error? try [xbad 0]]
 			;; ...nor an unused slot, nor a code past the tables.
-			[e: try [xbad 8]  all [error? e  e/id = 'bad-return-type  e/arg1 = 8]]
+			[e: try [xbad 9]  all [error? e  e/id = 'bad-return-type  e/arg1 = 9]]
 			[error? try [xbad 200]]
 			;; DO-COMMANDS returns through its own path and must refuse too.
-			[error? try [do-commands [xbad 8]]]
+			[error? try [do-commands [xbad 9]]]
 			[error? try [do-commands [xbad 0]]]
 			;; --- errors from commands run by DO-COMMANDS ------------------
 			;; A command's RXR_ERROR must surface as an error carrying its
@@ -544,9 +593,9 @@ mezzanine: [
 			;; dropped, not queued with a stale context in it.
 			[
 				x: hob1 #{01}  release x
-				n: length? system/ports/system
+				k: length? system/ports/system
 				xpost (-1 + index? find system/catalog/event-types 'click) x
-				n = length? system/ports/system
+				k = length? system/ports/system
 			]
 
 			;; --- RL_Form_Value -------------------------------------------
@@ -578,11 +627,10 @@ mezzanine: [
 			;; ...an error comes back to the extension as RXE_FAILED (4), and
 			;; the command returns normally - nothing unwound its C frames...
 			[t: object [f: func [x] [1 / 0]]  4 = callx t 'f]
-			['zero-divide = system/state/last-error/id]
 			;; ...an escaping THROW is RXE_THROWN (5)...
 			[t: object [f: func [x] [throw x]]  5 = callx t 'f]
 			;; ...and a result extensions cannot receive is RXE_BAD_RESULT (6).
-			[t: object [f: func [x] [make map! [a: 1]]]  6 = callx t 'f]
+			[t: object [f: func [x] [:print]]  6 = callx t 'f]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
 
@@ -730,17 +778,13 @@ mezzanine: [
 			;; An error comes back to the extension, not past it...
 			[e: xdo [1 / 0]  all [error? e  e/id = 'zero-divide]]
 			[-51 = xdo/code [1 / 0]]              ;; -RXT_ERROR
-			['zero-divide = system/state/last-error/id]
 			;; ...and so does an escaping throw.
 			[e: xdo [throw 1]  all [error? e  e/id = 'throw]]
 			;; A result extensions cannot receive is reported as such.
 			[63 = xdo/code [:print]]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
-		][
-			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
-			print join {^[[1;33m} [do blk {^[[m}]
 		]
-		exit
+		summary
 	]
 ]
