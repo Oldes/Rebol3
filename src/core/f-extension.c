@@ -584,9 +584,16 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 	case RXE_MONEY:
 		VAL_DECI(val) = arg.money;
 		break;
-	case RXE_ERROR:
-		SET_ERROR(val, VAL_INT32(&ERR_VALUES((REBSER *)arg.addr)->code), (REBSER *)arg.addr);
+	case RXE_ERROR: {
+		REBSER *frame = (REBSER *)arg.addr;
+		REBINT num = VAL_INT32(&ERR_VALUES(frame)->code);
+		// A throw's error object keeps its category code (break, throw,
+		// halt, quit...); as the value's number that would act as the real
+		// THROW or QUIT - it must stay disarmed, like Disarm_Throw_Error does.
+		if (num < RE_THROW_MAX) num += THROWN_DISARM_OFFSET;
+		SET_ERROR(val, num, frame);
 		break;
+	}
 	case RXE_NULL:
 		VAL_INT64(val) = 0;
 		break;
@@ -1031,7 +1038,9 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 			DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
 			Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
 		}
-		Throw_Error((REBSER *)frm.args[1].addr);
+		// Through the value, which keeps a throw's error disarmed.
+		RXI_To_Value(val, frm.args[1], RXT_ERROR);
+		Throw_Break(val);
 		break;
 	default:
 		SET_UNSET(val);
@@ -1170,7 +1179,9 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 				DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
 				Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
 			}
-			Throw_Error((REBSER *)frm.args[1].addr);
+			// Through the value, which keeps a throw's error disarmed.
+			RXI_To_Value(val, frm.args[1], RXT_ERROR);
+			Throw_Break(val);
 			break;
 		default:
 			SET_UNSET(val);
