@@ -975,3 +975,20 @@ COMMAND cmd_xtest_xerrid(RXIFRM *frm, void *ctx) {
 COMMAND cmd_xtest_xrange(RXIFRM *frm, void *ctx) {
 	RETURN_ERROR_ID("script", "out-of-range", 1);
 }
+
+
+//-- do block ---------------------------------------------------
+COMMAND cmd_xtest_xdo(RXIFRM *frm, void *ctx) {
+	RXIARG r;
+	int t = RL_DO_BLOCK(RXA_SERIES(frm, 1), 0, &r);
+
+	if (RXA_REF(frm, 2)) {
+		RXA_INT64(frm, 1) = t;
+		RXA_TYPE(frm, 1)  = RXT_INTEGER;
+		return RXR_VALUE;
+	}
+	if (t == 0) return RXR_NONE;
+	RXA_ARG(frm, 1)  = r;
+	RXA_TYPE(frm, 1) = (REBYTE)(t < 0 ? -t : t);
+	return RXR_VALUE;
+}

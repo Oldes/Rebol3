@@ -139,6 +139,7 @@ commands: [
 	xraise:      ["raise the given error (or an object labelled as one) with RXR_ERROR_VALUE" e [error! object!]]
 	xerrid:      ["raise a catalog error by type and id names (none if it cannot be made)" type [string!] id [string!] /with arg]
 	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
+	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -722,6 +723,20 @@ mezzanine: [
 			[none? xerrid "math" "invalid-arg"]
 			[none? xerrid "math" "type"]
 			[none? xerrid "throw" "halt"]
+
+			;; --- RL_Do_Block ----------------------------------------------
+			[3 = xdo [1 + 2]]
+			[5 = xdo/code [1 + 2]]                ;; RXT_INTEGER
+			;; An error comes back to the extension, not past it...
+			[e: xdo [1 / 0]  all [error? e  e/id = 'zero-divide]]
+			[-51 = xdo/code [1 / 0]]              ;; -RXT_ERROR
+			['zero-divide = system/state/last-error/id]
+			;; ...and so does an escaping throw.
+			[e: xdo [throw 1]  all [error? e  e/id = 'throw]]
+			;; A result extensions cannot receive is reported as such.
+			[63 = xdo/code [:print]]
+			;; The interpreter is in a sane state afterwards.
+			[3 = (1 + 2)]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

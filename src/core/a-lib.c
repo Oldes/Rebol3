@@ -200,18 +200,18 @@ extern deci   decimal_to_deci(REBDEC a);
 **
 */	RL_API void RL_Reset(void)
 /*
-**	Reset REBOL (not implemented)
+**	Does nothing (kept for the function table).
 **
 **	Returns:
 **		nothing
 **	Arguments:
 **		none
 **	Notes:
-**		Intended to reset the REBOL interpreter.
+**		It used to reset the data stack - fatal when called from an
+**		extension, while its command is running.
 **
 ***********************************************************************/
 {
-	DS_RESET;
 }
 
 
@@ -371,21 +371,59 @@ extern deci   decimal_to_deci(REBDEC a);
 **
 */	RL_API int RL_Do_Block(REBSER *blk, REBCNT flags, RXIARG *result)
 /*
-**	Evaluate a block. (not implemented)
+**	Evaluate a block (from its head).
 **
 **	Returns:
-**		The datatype of the result or zero if error in the encoding.
+**		The datatype of the result; -RXT_ERROR when the evaluation raised
+**		an error or a throw escaped it (result then holds the error!,
+**		which is also stored in system/state/last-error); 0 when blk is
+**		not a block.
 **	Arguments:
 **		blk - A pointer to the block series
 **		flags - set to zero for now
-**		result - value returned from evaluation
+**		result - value returned from evaluation (may be NULL)
 **	Notes:
-**		Not implemented. Contact Carl on R3 Chat if you think you
-**		could use it for something.
+**		An error never unwinds through the caller's C code. HALT and QUIT
+**		still stop the evaluation as usual.
 **
 ***********************************************************************/
 {
-	return 0;
+	REBOL_STATE state;
+	REBINT dsp = DSP;
+	REBVAL *val;
+	REBINT type;
+
+	if (!blk || SERIES_WIDE(blk) != sizeof(REBVAL) || IS_MAP_SERIES(blk)) return 0;
+
+	SAVE_SERIES(blk);  // it may be referenced by nothing else
+	PUSH_STATE(state, Saved_State);
+	if (SET_JUMP(state)) {
+		POP_STATE(state, Saved_State);
+		UNSAVE_SERIES(blk);
+		Catch_Error(DS_NEXT);
+		val = DS_NEXT;
+		goto error;
+	}
+	SET_STATE(state, Saved_State);
+	val = Do_Blk(blk, 0);
+	POP_STATE(state, Saved_State);
+	UNSAVE_SERIES(blk);
+
+	if (THROWN(val)) {
+		// A throw cannot pass the extension: make it a real error.
+		Disarm_Throw_Error(val);
+		goto error;
+	}
+	type = Reb_To_RXT[VAL_TYPE(val)];
+	if (result) *result = Value_To_RXI(val);
+	DSP = dsp;
+	return type;
+
+error:
+	*Get_System(SYS_STATE, STATE_LAST_ERROR) = *val;  // also keeps it from the GC
+	if (result) *result = Value_To_RXI(val);
+	DSP = dsp;
+	return -RXT_ERROR;
 }
 
 
