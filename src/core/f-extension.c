@@ -73,6 +73,13 @@ REBEXT *Ext_List = NULL;
 REBCNT  Ext_Size = 0;
 REBCNT  Ext_Next = 0;
 
+// Async callbacks queued and not run yet. The GC marks their objects and
+// args from here - not from the event, whose copies may outlive the cbi -
+// and DO-CALLBACK runs only a cbi it takes from here, so each runs once.
+static RXICBI **Cb_Pending = NULL;
+static REBCNT   Cb_Size  = 0;
+static REBCNT   Cb_Count = 0;
+
 
 // Embedded extensions registered by RL_Extend and not loaded yet.
 // LOAD-BOOT-EXTS uses /dispatch once for each of them, before any user
@@ -119,8 +126,55 @@ x*/	static void Grow_Ext_List(void)
 	Ext_List = NULL;
 	Ext_Size = Ext_Next = 0;
 	Boot_Exts_Pending = 0;
+
+	if (Cb_Pending) Free_Mem(Cb_Pending, Cb_Size * sizeof(RXICBI*));
+	Cb_Pending = NULL;
+	Cb_Size = Cb_Count = 0;
 }
 
+
+
+/***********************************************************************
+**
+x*/	REBFLG Add_Pending_Callback(RXICBI *cbi)
+/*
+**		Called from extension code - reports failure instead of trapping.
+**
+***********************************************************************/
+{
+	if (Cb_Count >= Cb_Size) {
+		REBCNT   size = Cb_Size ? Cb_Size * 2 : 16;
+		RXICBI **list = Make_Mem(size * sizeof(RXICBI*));
+		if (!list) return FALSE;
+		if (Cb_Pending) {
+			COPY_MEM(list, Cb_Pending, Cb_Count * sizeof(RXICBI*));
+			Free_Mem(Cb_Pending, Cb_Size * sizeof(RXICBI*));
+		}
+		Cb_Pending = list;
+		Cb_Size = size;
+	}
+	Cb_Pending[Cb_Count++] = cbi;
+	return TRUE;
+}
+
+
+/***********************************************************************
+**
+x*/	REBFLG Take_Pending_Callback(RXICBI *cbi)
+/*
+**		TRUE when cbi was pending (it is not any more).
+**
+***********************************************************************/
+{
+	REBCNT n;
+	for (n = 0; n < Cb_Count; n++) {
+		if (Cb_Pending[n] == cbi) {
+			Cb_Pending[n] = Cb_Pending[--Cb_Count];
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
 
 
 /***********************************************************************
@@ -440,6 +494,37 @@ x*/	void RXI_To_Block(RXIFRM *frm, REBVAL *out) {
 
 /***********************************************************************
 **
+*/	void Mark_Pending_Callbacks(void (*mark)(REBVAL *, REBCNT), REBCNT depth)
+/*
+**		Called by the GC (m-gc.c), with its Mark_Value.
+**
+***********************************************************************/
+{
+	REBVAL  tmp;
+	RXICBI *cbi;
+	REBCNT  n, i;
+
+	for (n = 0; n < Cb_Count; n++) {
+		cbi = Cb_Pending[n];
+		if (cbi->obj) {
+			VAL_SET(&tmp, REB_OBJECT);
+			VAL_OBJ_FRAME(&tmp) = cbi->obj;
+			mark(&tmp, depth);
+		}
+		if (cbi->args) {
+			for (i = 1; i <= RXI_COUNT(cbi->args); i++) {
+				// Invalid args become none here (Is_Valid_RXI) - no allocation.
+				RXI_To_Value(&tmp, cbi->args[i], RXI_TYPE(cbi->args, i));
+				mark(&tmp, depth);
+			}
+		}
+	}
+}
+
+
+
+/***********************************************************************
+**
 x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 /*
 **		Given an object and a word id, call a REBOL function.
@@ -538,6 +623,9 @@ x*/	int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result)
 
 	// Sanity check:
 	if (VAL_EVENT_TYPE(event) != EVT_CALLBACK || !(cbi = VAL_EVENT_SER(event)))
+		return R_NONE;
+	// A copy of an event which was handled already - its cbi may be freed.
+	if (!Take_Pending_Callback(cbi))
 		return R_NONE;
 
 	n = Do_Callback(cbi->obj, cbi->word, cbi->args, &(cbi->result));

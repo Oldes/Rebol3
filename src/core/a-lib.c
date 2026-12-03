@@ -54,7 +54,8 @@ extern RXIARG Value_To_RXI(REBVAL *val); // f-extension.c
 extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.c
 extern void RXI_To_Block(RXIFRM *frm, REBVAL *out); // f-extension.c
 extern int Do_Callback(REBSER *obj, u32 name, RXIARG *args, RXIARG *result);
-
+extern REBFLG Add_Pending_Callback(RXICBI *cbi);  // f-extension.c
+extern REBFLG Take_Pending_Callback(RXICBI *cbi);
 
 /***********************************************************************
 **
@@ -1091,7 +1092,7 @@ RL_API int RL_Callback(RXICBI *cbi)
 **
 **	Returns:
 **		Sync callback: type of the result, or 0 with the RXE_ code in cbi->result
-**		Async callback: true if queued
+**		Async callback: true if queued (false: the cbi is the caller's to free)
 **	Arguments:
 **		cbi - callback information including special option flags,
 **			object pointer (where function is located), function name
@@ -1134,13 +1135,19 @@ RL_API int RL_Callback(RXICBI *cbi)
 		return n;
 	}
 
+	if (!Add_Pending_Callback(cbi)) return 0;
+
 	CLEARS(&evt);
 	evt.type = EVT_CALLBACK;
 	evt.model = EVM_CALLBACK;
 	evt.ser = (void*)cbi;
 	SET_FLAG(cbi->flags, RXC_QUEUED);
 
-	return RL_Event(&evt);	// (returns 0 if queue is full, ignored)
+	if (RL_Event(&evt)) return 1;
+	// Queue full - not queued, so not pending either.
+	Take_Pending_Callback(cbi);
+	CLR_FLAG(cbi->flags, RXC_QUEUED);
+	return 0;
 }
 
 RL_API REBCNT RL_Encode_UTF8(REBYTE *dst, REBINT max, void *src, REBCNT *len, REBFLG uni, REBFLG opts)

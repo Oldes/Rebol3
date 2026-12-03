@@ -121,13 +121,14 @@ commands: [
 	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set"]
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
+	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: x: y: t: dst: none
+	a: b: c: d: e: g: h: x: y: t: dst: cb-res: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -556,6 +557,25 @@ mezzanine: [
 			[t: object [f: func [x] [make map! [a: 1]]]  6 = callx t 'f]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
+
+			;; --- async callbacks and the GC -------------------------------
+			;; The object holding the function is referenced only by the
+			;; queued callback - it must survive a collection...
+			[
+				cb-res: none
+				calla object [print: func [x] [cb-res: x]] 'print
+				recycle recycle
+				wait 0.1
+				cb-res = 1234
+			]
+			;; ...and so must a series passed only as its argument.
+			[
+				cb-res: none
+				callav object [f: func [s] [cb-res: s]] 'f append copy "ab" "c"
+				recycle recycle
+				wait 0.1
+				cb-res = "abc"
+			]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

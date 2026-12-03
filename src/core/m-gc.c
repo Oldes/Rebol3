@@ -667,6 +667,7 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 
 	// Mark all devices:
 	Mark_Devices(0);
+	Mark_Pending_Callbacks(Mark_Value, 0);
 
 	// Mark series queued to avoid a stack overflow in case of deep recursion
 	while (GC_Mark_Queue->tail > 0) {

@@ -88,6 +88,30 @@ COMMAND cmd_xtest_callx(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_callav(RXIFRM *frm, void *ctx) {
+	RXICBI *cbi  = MAKE_CLEAR_MEM(sizeof(RXICBI));
+	RXIARG *args = MAKE_CLEAR_MEM(sizeof(RXIARG) * 2);
+
+	if (!cbi || !args) {
+		if (cbi)  FREE_MEM(cbi);
+		if (args) FREE_MEM(args);
+		return RXR_FALSE;
+	}
+	cbi->obj  = RXA_OBJECT(frm, 1);
+	cbi->word = RXA_WORD(frm, 2);
+	cbi->args = args;
+	SET_FLAG(cbi->flags, RXC_ASYNC);
+	SET_FLAG(cbi->flags, RXC_ALLOC);   // freed by do_callback
+	args[1] = RXA_ARG(frm, 3);
+	RXI_COUNT(args)   = 1;
+	RXI_TYPE(args, 1) = RXA_TYPE(frm, 3);
+
+	if (RL_CALLBACK(cbi)) return RXR_TRUE;
+	FREE_MEM(args);
+	FREE_MEM(cbi);
+	return RXR_FALSE;
+}
+
 
 //== argument passing =========================================================
 
