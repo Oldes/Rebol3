@@ -7,12 +7,14 @@ generated function reference (`reb-lib-doc.txt`, produced from the comments in
 `src/core/a-lib.c`), which documents each `RL_*` function on its own.
 
 Everything here is derived from the sources and applies to the `matrix` branch
-(3.22.x). Parts marked *(matrix)* are not on `master` yet. Source references
-name the file and function so they survive line changes.
+(3.22.x, extension ABI 1). Parts marked *(matrix)* are not on `master` yet.
+Source references name the file and function so they survive line changes.
 
 The worked reference for nearly every topic below is the `xtest` extension
 (`src/extensions/xtest/`), which exercises argument passing, callbacks,
-handles with path accessors, the command context and structs.
+handles with path accessors, the command context, structs, errors and the
+checks applied to values coming back from an extension. Its test suite
+validates every result.
 
 ## 1. Library entry points
 
@@ -21,19 +23,51 @@ A DLL extension (`.rebx`) exports these symbols; `load-extension`
 
 | Symbol | Required | Purpose |
 |---|---|---|
-| `RX_Abi` *(matrix)* | no | Returns the `RL_ABI_VERSION` the extension was built with. Missing means ABI 0. The library is refused unless `RL_MIN_SUPPORTED_ABI <= abi <= RL_ABI_VERSION`. Checked before anything else is called. |
-| `RX_Init` | yes | `const char *RX_Init(int opts, RL_LIB *lib)`. Store `lib` in the global `RL`, check compatibility, and return the module source (UTF-8, NUL-terminated). Returning `NULL` fails the load with `extension-init`. |
+| `RX_Abi` *(matrix)* | no | Returns the `RL_ABI_VERSION` the extension was built with. Missing means ABI 0. The library is refused (`extension-abi` error) unless `RL_MIN_SUPPORTED_ABI <= abi <= RL_ABI_VERSION`. Checked before anything else is called. |
+| `RX_Init` | yes | `const char *RX_Init(int opts, RL_LIB *lib)`. Check compatibility, store `lib` in the global `RL`, and return the module source (UTF-8, NUL-terminated). Returning `NULL` fails the load with `extension-init`. |
 | `RX_Call` | for commands | `int RX_Call(int cmd, RXIFRM *frm, void *ctx)`. Dispatches a command by index. May be absent if the module defines no commands. |
-| `RX_Quit` | no | **Never called by the current host.** Do not rely on it for cleanup. |
+| `RX_Quit` | no | `int RX_Quit(int opts)`. Called once per library when the interpreter is disposed *(matrix)*; see below. The return value is ignored. |
 
-`RX_Init` is the place to reject an incompatible host. The conventional checks
-are `RL_VERSION` against a minimum version and `CHECK_STRUCT_ALIGN` (from
-`reb-lib.h`), which compares `sizeof(REBREQ)` and `sizeof(REBEVT)` with the
-host's values. `CHECK_STRUCT_ALIGN` is a compile-time size check, not a
-version gate; `RX_Abi` is the version gate.
+### Checking the host in `RX_Init`
+
+The function table `RL_LIB` is append-only. An extension built against newer
+headers than the host would call past the end of a shorter table, so
+`RX_Init` should refuse such a host. *(matrix)* The host passes the size of
+its table in `opts`: when `RXI_OPT_LIB_SIZE` is set, the upper 16 bits hold
+`sizeof(RL_LIB)` as the host sees it (`RXI_LIB_SIZE(opts)`); older hosts pass
+0. `RL_LIB_OK(opts)` (`reb-ext-common.h`) is true only when the host's table
+is at least as long as the extension's:
+
+```c
+RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
+	if (!RL_LIB_OK(opts)) return 0;      // older host: refuse, don't crash
+	RL = lib;
+	if (!CHECK_STRUCT_ALIGN) return 0;   // built with another layout
+	return init_block;
+}
+```
+
+`CHECK_STRUCT_ALIGN` (from `reb-lib.h`) is evaluated at run time inside the
+extension: it compares the extension's `sizeof` of the structures shared with
+the host - `REBREQ`, `REBEVT`, `RXIARG` and `REBHOB` - with fixed expected
+values for 32- and 64-bit targets, which catches a different compiler or
+packing. It is not a version gate; `RX_Abi` and
+`RL_LIB_OK` are.
 
 The returned source is copied by the host (`Copy_Bytes`), so a static string
 is fine.
+
+### `RX_Quit` *(matrix)*
+
+When the interpreter is disposed (`Dispose_Extensions`, called from
+`Dispose_Core`), every loaded library gets `RX_Quit` once - also when it was
+loaded more than once - and is then closed. This happens **after** all handles
+were freed (their `free` callbacks are code in the library) and **after** the
+interpreter's memory is gone. So `RX_Quit` may only release the extension's
+own native resources (an engine, a library context) and must not call the
+`RL_` API. Embedded extensions get no shutdown call.
+
+### Lookup and loading
 
 `locate-extension` (`src/mezz/sys-load.reb`) searches the modules directory
 for, in order: `name-abiN-arch.rebx`, `name-abiN.rebx`, `name-arch.rebx`,
@@ -42,6 +76,15 @@ for, in order: `name-abiN-arch.rebx`, `name-abiN.rebx`, `name-arch.rebx`,
 
 Only `RX_Abi`, `RX_Init`, `RX_Call` and `RX_Quit` are looked up. Hiding every
 other symbol is recommended but not required.
+
+Embedded extensions are registered with `RL_Extend` and loaded at boot by
+`load-boot-exts` through `load-extension/dispatch`. *(matrix)* `/dispatch` is
+accepted only once for each extension registered by `RL_Extend`, so it is
+closed before any user code runs; any other handle would be called as a C
+function.
+
+The table of loaded extensions grows as needed *(matrix)*; there is no fixed
+limit.
 
 ## 2. Command ids
 
@@ -79,21 +122,24 @@ A command spec is an ordinary function spec, so doc strings, refinements,
 type blocks and quoted parameter forms are accepted. `Make_Command`
 (`f-extension.c`) rejects a parameter whose typeset contains a type outside
 `RXT_ALLOWED_TYPES` (`gen-exttypes.h`): `unset!`, `none!`, `handle!`,
-`logic!`, `integer!`, `decimal!`, `percent!`, `char!`, `pair!`, `tuple!`,
-`time!`, `date!`, every word type, `issue!`, every string type, every block
-and path type, `binary!`, `bitset!`, `vector!`, `image!`, `gob!`, `object!`,
-`module!`, `port!`, `struct!` and `event!`.
+`logic!`, `integer!`, `decimal!`, `percent!`, `money!`, `char!`, `pair!`,
+`tuple!`, `time!`, `date!`, `datatype!`, `typeset!`, every word type,
+`issue!`, every string type, every block and path type, `hash!`, `map!`,
+`binary!`, `bitset!`, `vector!`, `image!`, `object!`, `module!`, `port!`,
+`error!`, `struct!` and `event!`. (`money!`, `datatype!`, `typeset!`,
+`hash!`, `map!` and `error!` *(matrix)*.)
 
-Notably **not** allowed: `function!` and the other function types, `map!`,
-`typeset!`, `datatype!`, `money!` and `error!`. This is why callbacks are
-addressed by object and word (section 9).
+Notably **not** allowed: `function!` and the other function types, `frame!`,
+`task!`, `library!` and `utype!`. This is why callbacks are addressed by
+object and word (section 9).
 
 ### At most 15 argument slots
 
 A frame holds `MAX_RXI_ARGS` (15) slots. A refinement takes a slot of its own
 and is followed by its arguments, so `[a /part len]` uses slots 1, 2 and 3.
-The limit is checked only when the command is **called**
-(`Do_Command` raises `bad-command`), not when it is defined.
+*(matrix)* The limit is checked when the command is **made**:
+`make command!` raises `bad-func-def` for a spec needing more slots. The
+generator refuses such a spec as well.
 
 ## 3. The call frame
 
@@ -104,24 +150,29 @@ The limit is checked only when the command is **called**
   `n`.
 - Slots `1..count` hold the arguments, 1-based, in spec order.
 - **Slot 1 is also the result slot.** On return, the host reads slot 1 and
-  `RXA_TYPE(frm, 1)` for `RXR_VALUE`, and slot 1 as a message for
-  `RXR_ERROR` (section 7). Overwriting argument 1 is therefore normal.
+  `RXA_TYPE(frm, 1)` for `RXR_VALUE` and `RXR_ERROR_VALUE`, and slot 1 as a
+  message for `RXR_ERROR` (section 7). Overwriting argument 1 is therefore
+  normal.
 - `RXR_BLOCK` turns slots `1..RXA_COUNT(frm)` into a new block, each slot
   converted with its own `RXA_TYPE`. To return a block of computed values you
   set the count and types yourself.
 
 ### Return codes (`enum rxi_return`)
 
-| Code | Result of the command |
-|---|---|
-| `RXR_UNSET` | `unset!` |
-| `RXR_NONE` | `none` |
-| `RXR_TRUE`, `RXR_FALSE` | `true` / `false` |
-| `RXR_VALUE` | slot 1, typed by `RXA_TYPE(frm, 1)` |
-| `RXR_BLOCK` | a block built from slots `1..count` |
-| `RXR_ERROR` | raises a `command-fail` error (section 7) |
-| `RXR_BAD_ARGS` | same as `RXR_ERROR` under normal calls |
-| `RXR_NO_COMMAND` | **`unset!`, silently** (falls to the default case) |
+| Code | Value | Result of the command |
+|---|---|---|
+| `RXR_UNSET` | 0 | `unset!` |
+| `RXR_NONE` | 1 | `none` |
+| `RXR_TRUE`, `RXR_FALSE` | 2, 3 | `true` / `false` |
+| `RXR_VALUE` | 4 | slot 1, typed by `RXA_TYPE(frm, 1)` |
+| `RXR_BLOCK` | 5 | a block built from slots `1..count` |
+| `RXR_ERROR` | 6 | raises a `command-fail` error with a message (section 7) |
+| `RXR_BAD_ARGS` | 7 | same as `RXR_ERROR` |
+| `RXR_NO_COMMAND` | 8 | raises `bad-command` *(matrix)* |
+| `RXR_ERROR_VALUE` | 9 | raises the `error!` in slot 1 (section 7) *(matrix)* |
+
+These codes behave the same for a direct call and for commands run by
+`RL_Do_Commands` *(matrix)*.
 
 `RXR_FALSE` is 3, which is true in C. Helper functions that report success
 should return plain `TRUE`/`FALSE` and let the dispatcher map them.
@@ -130,14 +181,21 @@ should return plain `TRUE`/`FALSE` and let the dispatcher map them.
 
 `RXT_*` values (`ext-types.h`) are part of the ABI and are not consecutive:
 `RXT_END` 0, `RXT_UNSET` 1, `RXT_NONE` 2, `RXT_HANDLE` 3, `RXT_LOGIC` 4,
-`RXT_INTEGER` 5, `RXT_DECIMAL` 6, `RXT_PERCENT` 7, `RXT_CHAR` 10, `RXT_PAIR` 11,
-`RXT_TUPLE` 12, `RXT_TIME` 13, `RXT_DATE` 14, `RXT_WORD` 16, `RXT_SET_WORD` 17,
-`RXT_GET_WORD` 18, `RXT_LIT_WORD` 19, `RXT_REFINEMENT` 20, `RXT_ISSUE` 21,
-`RXT_STRING` 24, `RXT_FILE` 25, `RXT_EMAIL` 26, `RXT_REF` 27, `RXT_URL` 28,
-`RXT_TAG` 29, `RXT_BLOCK` 32, `RXT_PAREN` 33, `RXT_PATH` 34, `RXT_SET_PATH` 35,
-`RXT_GET_PATH` 36, `RXT_LIT_PATH` 37, `RXT_BINARY` 40, `RXT_BITSET` 41,
-`RXT_VECTOR` 42, `RXT_IMAGE` 43, `RXT_GOB` 47, `RXT_OBJECT` 48, `RXT_MODULE` 49,
-`RXT_PORT` 50, `RXT_STRUCT` 54, `RXT_EVENT` 55.
+`RXT_INTEGER` 5, `RXT_DECIMAL` 6, `RXT_PERCENT` 7, `RXT_MONEY` 8, `RXT_CHAR` 10,
+`RXT_PAIR` 11, `RXT_TUPLE` 12, `RXT_TIME` 13, `RXT_DATE` 14, `RXT_WORD` 16,
+`RXT_SET_WORD` 17, `RXT_GET_WORD` 18, `RXT_LIT_WORD` 19, `RXT_REFINEMENT` 20,
+`RXT_ISSUE` 21, `RXT_DATATYPE` 22, `RXT_TYPESET` 23, `RXT_STRING` 24,
+`RXT_FILE` 25, `RXT_EMAIL` 26, `RXT_REF` 27, `RXT_URL` 28, `RXT_TAG` 29,
+`RXT_BLOCK` 32, `RXT_PAREN` 33, `RXT_PATH` 34, `RXT_SET_PATH` 35,
+`RXT_GET_PATH` 36, `RXT_LIT_PATH` 37, `RXT_HASH` 38, `RXT_MAP` 39,
+`RXT_BINARY` 40, `RXT_BITSET` 41, `RXT_VECTOR` 42, `RXT_IMAGE` 43,
+`RXT_OBJECT` 48, `RXT_MODULE` 49, `RXT_PORT` 50, `RXT_ERROR` 51,
+`RXT_STRUCT` 54, `RXT_EVENT` 55, `RXT_UNSUPPORTED` 63.
+
+*(matrix)* `RXT_UNSUPPORTED` is reported for a value of a type extensions
+cannot receive (a function, for example), so that 0 keeps its own meanings
+("past tail", "no such field"). It is never accepted from an extension. RXT
+codes always fit a 64-bit set.
 
 ### Which `RXIARG` field holds what
 
@@ -148,15 +206,19 @@ mapping is used for command arguments, results, `RL_Get_Value`,
 | Types | Field | Accessor |
 |---|---|---|
 | integer, decimal, percent, pair, time | the 64 bits as stored (`int64`, `dec64`, `pair`) | `RXA_INT64`, `RXA_DEC64`, `RXA_PAIR`, `RXA_TIME` |
+| money *(matrix)* | `money` (a `deci`, see `sys-deci.h`) | `RXA_MONEY`; `RL_Money_To_Decimal`, `RL_Decimal_To_Money` |
 | logic, char | `int32a` | `RXA_LOGIC`, `RXA_CHAR` |
 | every word type, issue | canonical word id in `int32a` | `RXA_WORD` |
+| datatype *(matrix)* | its **RXT code** in `int32a` (`RXT_UNSUPPORTED` for a type without one) | `RXA_DATATYPE` |
+| typeset *(matrix)* | a set of RXT codes in `uint64`: bit *n* = code *n* | `RXA_TYPESET`, `RXI_TYPESET_HAS(bits, rxt)` |
 | date | `datetime.date` + `datetime.time` | `RXA_DATE`, `RXA_DATE_TIME` |
-| string, file, email, ref, url, tag, block, paren, paths, binary, bitset, gob | `series` + zero-based `index` | `RXA_SERIES`, `RXA_INDEX` |
+| string, file, email, ref, url, tag, block, paren, paths, hash, map, binary, bitset | `series` + zero-based `index` | `RXA_SERIES`, `RXA_INDEX` |
 | object, module, port | the context frame series in `addr`; `index` is meaningless (zero) | `RXA_OBJECT` |
+| error *(matrix)* | the error's object frame in `addr` | `RXA_ERROR`; read fields with `RL_Get_Field` |
 | handle | `handle.ptr`/`handle.hob`, `handle.type` (the handle's word id), `handle.flags` | `RXA_HANDLE*` |
 | tuple | `tuple_len` + `tuple_bytes` | `RXA_TUPLE*` |
 | image | `image`, `width`, `height`, `image_index` | `RXA_IMAGE*` |
-| vector | `vector.series`, `index`, `info` | `RXA_VECTOR_*` |
+| vector | `vector.series`, `index`, `info` | `RXA_VECTOR_*`, `RXI_VECTOR_*` |
 | struct | `structure.series`, `offset`, `id` | `RXA_STRUCT_*`, `RXA_STRUCT_INFO` |
 | event | the whole `REBEVT` | `RXA_EVENT*` |
 | unset, none | nothing | |
@@ -164,6 +226,41 @@ mapping is used for command arguments, results, `RL_Get_Value`,
 Word ids are always the **canonical** id, the same value `RL_Map_Word`
 returns, so a word received as an argument can be compared directly with a
 mapped word.
+
+Datatypes and typesets use RXT codes, never the interpreter's internal type
+numbers, which change between builds. Types without an RXT code all share the
+`RXT_UNSUPPORTED` bit of a typeset, which converts back to all of them: a
+typeset holding function types comes back as a superset.
+
+`handle.index` is reserved and always 0 (`RXA_HANDLE_INDEX` was removed
+*(matrix)*).
+
+### Values coming back from an extension *(matrix)*
+
+Every value an extension hands to the host - a command result, a value
+stored with `RL_Set_Value` / `RL_Set_Field`, formed with `RL_Form_Value`, or
+passed to a callback - is checked before it becomes a Rebol value. A command
+result that fails raises `bad-return-type` (its argument is the type code);
+the other functions report failure through their result. The checks:
+
+- The type code must name a Rebol type: not `RXT_END` (the value of a
+  forgotten `RXA_TYPE`), not an unused code and not `RXT_UNSUPPORTED`.
+- Vector: the element type must match the series - numeric types by width,
+  struct elements by the field list of a vector of structs. `float8!` and
+  `float16!` element types are refused.
+- Struct: the spec must be known, the view must fit its data, and a spec
+  holding Rebol values is accepted only on its own data.
+- Context handle: the hob must still be allocated and of the declared type.
+  Only the flags which belong to a value are kept.
+- Tuple: length at most 12. Word: a valid symbol id.
+- Datatype: an RXT code of a real type.
+- Error: the frame must hold the standard error fields with an integer code.
+  An error of the throw category (e.g. "no catch for throw") always stays
+  disarmed - it never acts as a THROW, HALT or QUIT.
+- Map: a map's series stays a map and nothing else becomes one.
+
+These catch honest mistakes at the boundary, where they happen. They do not
+make a malicious extension safe - it is native code in the same process.
 
 ## 4. Series
 
@@ -198,6 +295,15 @@ the series **in place**, which changes the argument the caller passed.
 Neither function copies for the byte case, and neither NUL-terminates a view
 that does not end at the tail. Use the returned length.
 
+### Forming values
+
+`RL_Form_Value(dst, value, type, limit, flags)` forms (or molds) a value into
+a byte string. *(matrix)* `RXF_MOLD` and `RXF_APPEND` are masks and may be
+combined. `limit` is in **bytes** (0 = none); a longer result is cut on a
+character boundary and ends with `...`. It returns the number of bytes
+written, or -1 for a non-byte `dst` or an invalid value. It uses the shared
+mold buffer, so it must not be called from a handle's `mold` callback.
+
 ### When the GC can run
 
 Collection is not triggered by allocation itself. An allocation that exhausts
@@ -213,7 +319,8 @@ the evaluator checks signals (`c-do.c`). So during a command:
   allocated survive only if they are referenced from Rebol data, are among the
   5 most recently created series (`MAX_SAFE_SERIES` nursery), or are
   protected with `RL_Protect_GC(series, 1)`. Unprotect with
-  `RL_Protect_GC(series, 0)`; a protected series is never freed.
+  `RL_Protect_GC(series, 0)`; a protected series is never freed. (A block
+  given to `RL_Do_Block` is protected for the duration of that call.)
 
 The GC does not move series, but **expanding** a series can move its data. A
 data pointer obtained earlier is invalid after `RL_Expand_Series`,
@@ -247,19 +354,34 @@ return RXR_VALUE;
 In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
 `APPEND_STRING` in `reb-ext-common.h` *(matrix)*).
 
-### Blocks
+### Blocks, hashes and maps
 
 - `RL_Make_Block(size)` allocates an empty block with room for `size` values.
 - `RL_Set_Value(block, index, value, type)` writes at `index`, or appends when
-  `index` is at or past the tail (and returns `TRUE`). It is the supported
-  append primitive.
+  `index` is at or past the tail. It returns `TRUE` when it appended, `FALSE`
+  when it replaced a value, and *(matrix)* `-1` when it refused: a protected
+  series, an append to a fixed-size series, an invalid value, or - in a
+  map - anything but the value of an existing key. It drops the hash table of
+  a `hash!` it writes into. It is the supported append primitive.
 - `RL_Get_Value(block, index, &arg)` returns the `RXT_*` type, or 0 past the
-  tail. Values use the field mapping in section 3, so word-like values give
-  their canonical id in `int32a`, and series values give `series` plus a
-  zero-based `index`.
+  tail (`RXT_UNSUPPORTED` for a value extensions cannot receive). Values use
+  the field mapping in section 3.
+- A map's series holds key/value pairs: keys at even, values at odd indexes.
+  It also holds **removed** entries (their value is `none`). Keys are hashed,
+  so only values of existing keys may be changed.
 - To return a block of values you built, prefer `RXR_VALUE` with
   `RXA_TYPE(frm, 1) = RXT_BLOCK`. `RXR_BLOCK` builds the block from the frame
   slots instead, so it is limited to 15 values.
+
+### Evaluating a block *(matrix)*
+
+`RL_Do_Block(block, 0, &result)` evaluates a block from its head and returns
+the type of its result. An error raised by the evaluation - or a throw
+escaping the block, which becomes a "no catch for throw" error - does not
+unwind through the extension: `RL_Do_Block` returns `-RXT_ERROR` with the
+error in `result`, which the extension may inspect or raise with
+`RXR_ERROR_VALUE`. It returns 0 when `block` is not a block. HALT and QUIT
+still stop the evaluation as usual.
 
 ## 5. Objects
 
@@ -268,19 +390,20 @@ In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
   `RXT_MODULE` (49) or `RXT_PORT` (50). `RXA_INDEX` has no meaning for them.
 - `RL_Get_Field(obj, word, &arg)` takes a canonical word id - from
   `RL_Map_Word`, from a word argument, or from `RL_Words_Of_Object`; they are
-  the same ids. It returns the field's `RXT_*` type, or **0** (`RXT_END`) when
-  the object has no such field. It reads the stored value: no getter or other
-  Rebol code runs.
+  the same ids. It returns the field's `RXT_*` type (`RXT_UNSUPPORTED` for a
+  value extensions cannot receive), or **0** (`RXT_END`) when the object has
+  no such field. It reads the stored value: no getter or other Rebol code
+  runs. It also reads the fields of an `error!` (`RXA_ERROR`).
 - `RL_Set_Field(obj, word, value, type)` returns `type`, or 0 when the field
-  does not exist or is protected. It cannot add fields.
+  does not exist, is protected, or the value is invalid. It cannot add fields.
 - `RL_Words_Of_Object(obj)` returns a **copy**: a `malloc`ed array whose
   element 0 is the count plus one, followed by the canonical ids and a 0
   terminator. It does not change when the object does. The caller frees it
   with `free()`. The same applies to `RL_Map_Words` and to the string
   returned by `RL_Word_String`.
 - There is no object allocator in the API. To return a new object, evaluate
-  source with `RL_Do_String` and return its result, or fill an object the
-  caller passed in.
+  source with `RL_Do_String` or `RL_Do_Block` and return its result, or fill
+  an object the caller passed in.
 
 ## 6. Handles
 
@@ -288,22 +411,28 @@ In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
 
 ```c
 REBHSP spec;
-spec.size     = sizeof(MY_CONTEXT);          // bytes allocated per handle
+CLEARS(&spec);
+spec.size     = sizeof(MY_CONTEXT);          // bytes of data per handle
 spec.flags    = HANDLE_REQUIRES_HOB_ON_FREE; // or 0
 spec.free     = My_free;      // int (*)(void *)
 spec.get_path = My_get_path;  // int (*)(REBHOB *, REBCNT word, REBCNT *type, RXIARG *arg)
 spec.set_path = My_set_path;  // same signature
 spec.mold     = My_mold;      // int (*)(REBHOB *, REBSER *)
-My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec);
+My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec, sizeof(spec));
 ```
 
 - `REBHSP` is `{ size, flags, free, get_path, set_path, mold }`, in that order
   (`sys-value.h`). Any callback may be `NULL`.
+- *(matrix)* The third argument is `sizeof(REBHSP)` as the extension sees it.
+  A shorter spec (from an older extension) is zero-filled - unknown callbacks
+  are unset. A longer one (from a newer extension) is refused when it sets
+  any field this host does not know.
 - The fields are **copied** into the host table (`Register_Handle_Spec` in
   `c-handle.c`), so a stack-allocated spec is fine.
 - The return value is the handle name's **word id** (not a table index), or
-  `NOT_FOUND` for an invalid name. Pass this id to `RL_Make_Handle_Context`
-  and compare it with `RXA_HANDLE_TYPE` to type-check arguments.
+  `NOT_FOUND` for an invalid name or a refused spec. Pass this id to
+  `RL_Make_Handle_Context` and compare it with `RXA_HANDLE_TYPE` to
+  type-check arguments.
 - One extension may register several handle types.
 - **Names are global** across the whole interpreter, and registration is
   first-wins:
@@ -316,12 +445,24 @@ My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec);
 - At most **64** handle types can be registered in total; the 65th
   registration **crashes** the interpreter (`RP_MAX_HANDLES`).
 
-### Creating and returning a handle
+### The context's data *(matrix)*
 
-`RL_Make_Handle_Context(sym)` allocates a `REBHOB` whose `data` points to
-`spec.size` zeroed bytes. Your context lives in that memory. `hob->series` is
-an optional series the GC will mark while the handle lives; use it to keep
-related Rebol data alive.
+`RL_Make_Handle_Context(sym)` allocates a `REBHOB` with `spec.size` zeroed
+bytes of data:
+
+- Data **up to the size of a pointer** is stored in the hob's data slot
+  itself - nothing is allocated (`HANDLE_CONTEXT_INLINE`). This is where an
+  extension keeps a foreign pointer: register `sizeof(void*)` and store the
+  pointer in `hob->handle`.
+- Larger data is allocated, and freed with the handle.
+
+Reach the data with `HOB_DATA(hob)`, which works for both. `hob->data` is the
+raw slot: for an inline context it is the data itself, not a pointer to it.
+
+`hob->series` is an optional series the GC will mark while the handle lives;
+use it to keep related Rebol data alive.
+
+### Returning a handle
 
 To return it (`RETURN_HANDLE` in `reb-ext-common.h` *(matrix)*):
 
@@ -334,17 +475,18 @@ return RXR_VALUE;
 ```
 
 `HANDLE_CONTEXT` must be in the flags, or the value is treated as a plain
-pointer handle: it gets no callbacks and no GC tracking. When a handle comes in as an
+pointer handle: it gets no callbacks and no GC tracking. Only the flags which
+belong to a value are stored *(matrix)*, and a context handle must still be
+allocated and of its type (section 3). When a handle comes in as an
 argument, check `RXA_TYPE(frm, n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) ==
 My_Handle` (`FRM_IS_HANDLE` *(matrix)*), then use
-`RXA_HANDLE_CONTEXT(frm, n)` for the `REBHOB *`. A released context has
-`HANDLE_CONTEXT_USED` cleared.
+`RXA_HANDLE_CONTEXT(frm, n)` for the `REBHOB *`.
 
 ### Callbacks
 
 | Callback | Called | Receives |
 |---|---|---|
-| `free` | when the GC collects an unreferenced handle, or on `RL_Free_Handle_Context` (`Free_Hob` in `m-pools.c`) | `hob->data` by default; the `REBHOB *` itself when `spec.flags` has `HANDLE_REQUIRES_HOB_ON_FREE`. In that mode, if the callback marks the hob (`MARK_HOB`), the handle is kept alive instead of being freed. `HANDLE_REQUIRES_HOB_ON_FREE` affects only `free`. After `free`, the host zeroes and releases `data`. |
+| `free` | when the GC collects an unreferenced handle, or on `RL_Free_Handle_Context` (`Free_Hob` in `m-pools.c`) | By default the data pointer: the allocated block, or for an inline context the stored value itself (typically the foreign pointer); it is not called while that value is `NULL`. With `HANDLE_REQUIRES_HOB_ON_FREE` in `spec.flags`, the `REBHOB *` itself; if the callback then marks the hob (`MARK_HOB`), the handle is kept alive instead of being freed. `HANDLE_REQUIRES_HOB_ON_FREE` affects only `free`. After `free`, allocated data is zeroed and released by the host. |
 | `mold` | when the handle is molded or formed (`Mold_Handle` in `s-mold.c`) | the hob and a shared scratch string. Write your text from the **start** of that string (reset its tail to 0) and return the number of bytes written. The host appends that many bytes after `#(handle! name `. Return 0 to add nothing. No NUL terminator is needed. |
 | `get_path` | on `handle/word` (`PD_Handle` in `t-handle.c`) | the canonical id of `word`; fill `*type` and `*arg` (same field mapping as section 3) and return `PE_USE`. Anything else is reported as a bad selector. |
 | `set_path` | on `handle/word: value` | the canonical id of `word`, and the new value in `*type`/`*arg`. Return `PE_OK` to accept, `PE_BAD_SET_TYPE` for a wrong type, `PE_BAD_SET` for a field that cannot be set. |
@@ -371,10 +513,20 @@ My_Handle` (`FRM_IS_HANDLE` *(matrix)*), then use
 | `PE_BAD_SET_TYPE` | wrong type for this field |
 | `PE_BAD_ARGUMENT` | invalid argument |
 
+### Events carrying a handle
+
+An event with the `EVM_HANDLE` model carries one of the extension's context
+handles; the event keeps the handle alive. *(matrix)* `RL_Event` and
+`RL_Update_Event` drop such an event when its handle is no longer in use
+(and report it as handled), and an event returned by a command loses the
+payload of a stale handle.
+
 ## 7. Errors
 
-To fail a command, put a pointer to a NUL-terminated C string in
-`RXA_SERIES(frm, 1)` and return `RXR_ERROR` (`RETURN_ERROR` in
+### A message
+
+To fail a command with a message, put a pointer to a NUL-terminated C string
+in `RXA_SERIES(frm, 1)` and return `RXR_ERROR` (`RETURN_ERROR` in
 `reb-ext-common.h` *(matrix)*):
 
 ```c
@@ -385,21 +537,38 @@ return RXR_ERROR;
 The host copies the bytes into a new string and raises `command-fail` with it
 (`Do_Command` in `f-extension.c`), so a static string is safe. A `NULL`
 message raises the error with `none`. The error is catchable with `try`.
+`RXR_BAD_ARGS` behaves exactly like `RXR_ERROR`. The type of slot 1 is not
+looked at.
 
-- `RXR_BAD_ARGS` currently behaves exactly like `RXR_ERROR`.
-- There is no way to return a structured `error!` value. To raise a specific
-  error, evaluate `cause-error` (or a `make error!`) with `RL_Do_String`
-  instead of returning.
-- Commands run through `RL_Do_Commands` behave differently: `RXR_ERROR`,
-  `RXR_BAD_ARGS` and `RXR_NO_COMMAND` all yield `unset!` **without raising an
-  error** (`Do_Commands` in `f-extension.c`).
+### An error value *(matrix)*
+
+`RXR_ERROR_VALUE` raises the `error!` in slot 1 as it is (its id,
+arguments, `where`...); `RXA_TYPE(frm, 1)` must be `RXT_ERROR`, otherwise
+`bad-return-type` is raised. The error can be one the extension received
+(as an argument, from a callback, from `RL_Do_Block`) or one it made:
+
+`RL_Make_Error(&out, "type", "id", args)` makes an error of
+`system/catalog/errors` by its category and id names. `args` holds up to 3
+arguments in callback layout (`RXI_COUNT` and `RXI_TYPE` in element 0, values
+from element 1), or is `NULL`. It returns `FALSE` for an unknown name, an id
+of another category, and the throw category (break, throw, halt, quit...),
+which commands must not make. The error is made inside the command's call,
+so its `where` names the command. `RETURN_ERROR_ID` does all of it with a
+frame slot as `arg1` (0 for none); for an unknown name it falls back to
+`command-fail` with the id text:
+
+```c
+if (n > max) RETURN_ERROR_ID("script", "out-of-range", 1);
+```
 
 ## 8. Command context and `RL_Do_Commands`
 
 `RL_Do_Commands(block, flags, ctx)` evaluates a block made only of command
-calls, optionally with `set-word:` targets. Arguments must be literal values,
-words, paths or parens; there is no general evaluation. It runs
-**synchronously** and returns nothing.
+calls, optionally with `set-word:` targets. Arguments must be literal values
+or words, whose values are taken; there is no general evaluation, so
+`[cmd try [...]]` passes the `try` native itself. It runs **synchronously**
+and returns nothing. Errors are raised exactly as for a direct call
+*(matrix)*.
 
 If `ctx` is not `NULL`, the host stores the block in `ctx->block` and, before
 each command, its 0-based position in `ctx->index`. The same pointer is
@@ -449,21 +618,30 @@ silently runs **synchronously**.
 Without `RXC_ASYNC`, `RL_Callback` calls the function immediately and returns
 the result's `RXT_*` type, with the value in `cbi->result`. `cbi` and `args`
 may live on the C stack. On failure it returns 0 and `GET_EXT_ERROR(&result)`
-holds `RXE_NO_WORD` (no such word in the object), `RXE_NOT_FUNC` (the word is
-not a function) or `RXE_BAD_ARGS` (`result.int32b` is the offending argument
-number).
+holds:
 
-The callback runs Rebol code, so the GC may run (section 4). If the Rebol code
-raises an error, the interpreter unwinds with `longjmp` **through the
-extension's C frames**. Do not hold locks or unreleased resources across a
-synchronous callback. Callbacks may be nested and may call other commands.
+| Code | Value | Meaning |
+|---|---|---|
+| `RXE_NO_WORD` | 1 | no such word in the object |
+| `RXE_NOT_FUNC` | 2 | the word is not a function |
+| `RXE_BAD_ARGS` | 3 | an argument does not match; `result.int32b` is its number |
+| `RXE_FAILED` *(matrix)* | 4 | the function raised an error (kept in `system/state/last-error`) |
+| `RXE_THROWN` *(matrix)* | 5 | a THROW, BREAK, RETURN... escaped the function |
+| `RXE_BAD_RESULT` *(matrix)* | 6 | the result is of a type extensions cannot receive |
+
+The callback runs Rebol code, so the GC may run (section 4). *(matrix)* An
+error raised by the function no longer unwinds through the extension's C
+frames. HALT and QUIT still do: do not hold locks or unreleased resources
+across a synchronous callback. Callbacks may be nested and may call other
+commands.
 
 ### Asynchronous
 
 With `RXC_ASYNC`, `RL_Callback` queues an `EVT_CALLBACK` event and returns
-nonzero if it was queued (0 if the event queue is full). The function runs
-later, when Rebol processes events: during `wait`. `cbi` and `args` are read
-after `RX_Call` returns, so they must not live on the stack:
+nonzero if it was queued. It returns 0 when it was not (the event queue is
+full); the `cbi` then remains the caller's to free. The function runs later,
+when Rebol processes events: during `wait`. `cbi` and `args` are read after
+`RX_Call` returns, so they must not live on the stack:
 
 - **Fire and forget:** set `RXC_ASYNC` and `RXC_ALLOC`, and allocate both
   `cbi` and `args` with `malloc`/`calloc`. The host releases them with
@@ -472,8 +650,11 @@ after `RX_Call` returns, so they must not live on the stack:
 - **Pollable:** set only `RXC_ASYNC`. After the call runs, the host sets
   `RXC_DONE` and leaves `cbi->result` filled; you free the memory.
 
-An error inside an asynchronous callback is raised in the code that processed
-the event.
+*(matrix)* While a callback is queued, the host keeps its object and the
+series among its arguments alive. A callback runs at most once, also when a
+copy of its event is passed to `do-callback` again. An error inside an
+asynchronous callback is raised in the code that processed the event; the
+`cbi` is freed (or marked `RXC_DONE`) on that path too.
 
 ## 10. Memory returned by the API
 
@@ -482,13 +663,35 @@ the event.
 | `RL_Map_Words`, `RL_Words_Of_Object`, `RL_Word_String` | `malloc` | `free()` |
 | `RL_Alloc(size)` | interpreter's accounted allocator | `RL_Free(ptr, size)` with the same size |
 | `RL_Mem_Alloc` | pooled, hidden header | `RL_Mem_Free` |
-| `RL_Make_*` series, handle contexts | garbage collected | nothing (see section 4 and 6) |
+| `RL_Make_*` series, handle contexts | garbage collected | nothing (see sections 4 and 6) |
 | async `RXICBI` with `RXC_ALLOC` | `malloc` by the extension | `free()` by the host |
 
 Memory the host gives back to the core with a known size (for example a
 codec's output) must come from `RL_Alloc`.
 
-## 11. Known issues
+## 11. Structs and vectors of structs *(matrix)*
+
+- `RL_Struct_Info(&arg, &info, sizeof(info))` resolves a struct argument into
+  an `RXISTRU`: data pointer, size, field count, spec id, flags and field
+  list. `RXA_STRUCT_INFO(frm, n, &info)` passes the size for you. The host
+  never writes more than the given size.
+- `RL_Make_Struct(&out, id, &info, sizeof(info))` instantiates a spec already
+  registered in `system/catalog/structs`; the data are zeroed. `info` may be
+  `NULL`.
+- `RXI_STRUCT_WRITABLE(&info)` is false for data holding Rebol values or
+  protected data; reading is always allowed.
+- `RL_Vector_Struct_Info(&vec, n, &info, sizeof(info))` describes element `n`
+  of a vector of structs (counted from the vector's index). The spec fields
+  are filled for any vector of structs; `data` only for an existing element.
+  An element is a struct view: `series`, offset `(index + n) * size`, and the
+  spec id. `RXI_VECTOR_IS_STRUCT(info)` tells a vector of structs from a
+  numeric one; `RXI_VECTOR_BITS`, `_SIGNED` and `_FLOAT` describe numeric
+  elements only.
+- `RL_Make_Struct_Vector(&out, id, cols, rows)` makes a zero-filled vector of
+  structs of a registered spec. The spec must hold no Rebol values and be at
+  most 255 bytes.
+
+## 12. Known issues
 
 These are behaviours of the current host that extension authors should know
 about. They are worth fixing upstream.
@@ -496,14 +699,12 @@ about. They are worth fixing upstream.
 - **Handle name collisions are silent** when the sizes match: the second
   extension's callbacks are ignored (section 6).
 - **The 65th handle type crashes** the interpreter instead of raising an error.
-- **`load-extension` never checks the extension table bound.** `Ext_List` has
-  64 entries and `Ext_Next` is not checked before use, so loading a 65th
-  extension writes past the array.
-- **`RX_Quit` is never called.**
-- **`RXR_NO_COMMAND` yields `unset!`** instead of an error, for normal calls
-  and for `RL_Do_Commands`.
-- **`RL_Do_Commands` swallows `RXR_ERROR` and `RXR_BAD_ARGS`** and continues
-  with `unset!`.
-- **The 15-slot limit is checked at call time**, so a command spec that is too
-  long is accepted and fails on every call.
 - **`RXR_BAD_ARGS` is indistinguishable from `RXR_ERROR`.**
+- **`RL_Get_Char` is not UTF-8 aware** (it reads a byte of a UTF-8 string),
+  while `RL_Set_Char` is.
+- **`RL_Get_String` with `needs_wide`** widens the caller's series in place.
+- **Typesets with types that have no RXT code come back as a superset**
+  (section 3).
+- **`RL_Reset` does nothing.** It used to reset the data stack, which was
+  fatal when called from an extension; it is kept only for the function
+  table.
