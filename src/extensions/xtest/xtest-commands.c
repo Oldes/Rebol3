@@ -880,3 +880,22 @@ COMMAND cmd_xtest_xinfo(RXIFRM *frm, void *ctx) {
 	return (((REBYTE*)&buf.info.fields)[0] == 0xAB && buf.info.size > 0)
 		? RXR_TRUE : RXR_FALSE;
 }
+
+COMMAND cmd_xtest_xdt(RXIFRM *frm, void *ctx) {
+	i32 code = RXA_DATATYPE(frm, 1);
+	RXA_INT64(frm, 1) = code;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xdtr(RXIFRM *frm, void *ctx) {
+	i32 code = (i32)RXA_INT64(frm, 1);
+	RXA_DATATYPE(frm, 1) = code;
+	RXA_TYPE(frm, 1)     = RXT_DATATYPE;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xts(RXIFRM *frm, void *ctx) {
+	if (RXA_REF(frm, 2)) RXA_TYPESET(frm, 1) |= (u64)1 << (RXA_INT64(frm, 3) & 63);
+	return RXR_VALUE;   // still RXT_TYPESET
+}

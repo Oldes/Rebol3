@@ -238,6 +238,13 @@ typedef struct rxi_struct_info {
 #define RXA_SET_EVENT_HANDLE(f,n,h) \
 	(RXA_EVENT_MODEL(f,n) = EVM_HANDLE, RXA_EVENT_HANDLE(f,n) = (h))
 
+#define RXA_DATATYPE(f,n)   (RXA_ARG(f,n).int32a)  // RXT_ code of a datatype! argument
+#define RXA_TYPESET(f,n)    (RXA_ARG(f,n).uint64)  // set of RXT_ codes: bit n = code n
+
+// Types without an RXT code (functions...) share the RXT_UNSUPPORTED bit,
+// which converts back to all of them.
+#define RXI_TYPESET_HAS(bits, rxt)  ((((u64)(bits)) >> (rxt)) & 1)
+
 // Command function return values:
 enum rxi_return {
 	RXR_UNSET,

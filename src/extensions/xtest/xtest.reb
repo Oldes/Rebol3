@@ -127,13 +127,16 @@ commands: [
 	callst:      ["async callback with a static (not allocated) cbi" context [object!] word [word!]]
 	callst?:     ["whether the static callback was finished (RXC_DONE)"]
 	xget:        ["RXT code of the n-th value of a block, as RL_Get_Value reports it" blk [block!] n [integer!]]
+	xdt:         ["RXT code of a datatype" t [datatype!]]
+	xdtr:        ["datatype of an RXT code" code [integer!]]
+	xts:         ["typeset round trip, optionally adding an RXT code" ts [typeset!] /add code [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: x: y: t: pt: vs: dst: cb-res: none
+	a: b: c: d: e: g: h: x: y: t: ts: pt: vs: dst: cb-res: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -627,6 +630,22 @@ mezzanine: [
 			[5 = xget [1] 0]                ;; RXT_INTEGER
 			;; ...so a block can be walked past them.
 			[24 = xget reduce [:print "a"] 1]
+
+			;; --- datatype! and typeset! -----------------------------------
+			[5 = xdt integer!]
+			[integer! = xdtr 5]
+			[24 = xdt string!]
+			;; A type with no RXT code arrives as RXT_UNSUPPORTED...
+			[63 = xdt function!]
+			;; ...which, like END or a hole, is not a datatype an extension may return.
+			[error? try [xdtr 63]]
+			[error? try [xdtr 0]]
+			[error? try [xdtr 8]]
+			;; Typesets round trip...
+			[number! = xts number!]
+			[(make typeset! [integer! string!]) = xts/add make typeset! [integer!] 24]
+			;; ...also with types without an RXT code - as a superset.
+			[ts: xts any-function!  all [find ts function! find ts native! find ts op!]]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

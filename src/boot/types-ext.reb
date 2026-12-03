@@ -37,6 +37,9 @@ lit-word	*	sym
 refinement	*	sym
 issue		*	sym
 
+datatype	22	datatype
+typeset		*	typeset
+
 string		24	ser
 file		*	ser
 email		*	ser

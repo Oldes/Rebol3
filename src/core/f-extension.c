@@ -50,6 +50,8 @@ enum {
 	RXE_STRUCT,	// structure data and fields spec series
 	RXE_VECTOR,
 	RXE_EVENT,	// event (travels whole in the argument slot)
+	RXE_DATATYPE, // datatype, as its RXT code
+	RXE_TYPESET,  // typeset, as a set of RXT codes (bit n = code n)
 	RXE_MAX
 };
 
@@ -308,6 +310,10 @@ x*/	REBFLG Is_Valid_RXI(RXIARG *arg, REBCNT type)
 	// Every symbol lookup indexes the word table with it.
 	case RXE_SYM:    return arg->int32a > 0
 	                     && (REBCNT)arg->int32a < SERIES_TAIL(PG_Word_Table.series);
+	// A datatype must name a type which exists - not RXT_END, a hole or
+	// RXT_UNSUPPORTED (which stands for several types).
+	case RXE_DATATYPE: return (REBCNT)arg->int32a < RXT_MAX
+	                       && RXT_To_Reb[arg->int32a] != REB_END;
 	}
 	return TRUE;
 }
@@ -350,6 +356,26 @@ x*/	static void Trap_Command_Fail(REBVAL *out, const REBYTE *msg)
 **	Local functions
 **
 ***********************************************************************/
+
+// A typeset as a set of RXT codes and back. Types without an RXT code all
+// map to the RXT_UNSUPPORTED bit, which converts back to all of them.
+static u64 Typeset_To_RXT(REBU64 bits)
+{
+	u64 out = 0;
+	REBCNT t;
+	for (t = 0; t < REB_MAX; t++)
+		if (bits & ((REBU64)1 << t)) out |= (u64)1 << Reb_To_RXT[t];
+	return out;
+}
+
+static REBU64 RXT_To_Typeset(u64 bits)
+{
+	REBU64 out = 0;
+	REBCNT t;
+	for (t = 0; t < REB_MAX; t++)
+		if (bits & ((u64)1 << Reb_To_RXT[t])) out |= (REBU64)1 << t;
+	return out;
+}
 
 /***********************************************************************
 **
@@ -408,6 +434,12 @@ x*/	RXIARG Value_To_RXI(REBVAL *val)
 		break;
 	case RXE_EVENT:
 		arg.event = val->data.event;
+		break;
+	case RXE_DATATYPE:
+		arg.int32a = Reb_To_RXT[VAL_DATATYPE(val)];
+		break;
+	case RXE_TYPESET:
+		arg.uint64 = Typeset_To_RXT(VAL_TYPESET(val));
 		break;
 	case RXE_NULL:
 	default:
@@ -494,6 +526,13 @@ x*/	void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type)
 			VAL_EVENT_MODEL(val) = EVM_DEVICE;
 			VAL_EVENT_SER(val) = 0;
 		}
+		break;
+	case RXE_DATATYPE:
+		*val = *Get_Type(RXT_To_Reb[arg.int32a]);  // checked by Is_Valid_RXI
+		break;
+	case RXE_TYPESET:
+		CLEAR(&val->data, sizeof(val->data));
+		VAL_TYPESET(val) = RXT_To_Typeset(arg.uint64);
 		break;
 	case RXE_NULL:
 		VAL_INT64(val) = 0;
