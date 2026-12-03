@@ -346,6 +346,15 @@ COMMAND cmd_xtest_xvsi(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+COMMAND cmd_xtest_xmkvs(RXIFRM *frm, void *ctx) {
+	REBCNT id = RXA_STRUCT_ID(frm, 1);
+	if (!RL_MAKE_STRUCT_VECTOR(&RXA_ARG(frm, 1), id,
+			(REBINT)RXA_INT64(frm, 2), (REBINT)RXA_INT64(frm, 3)))
+		return RXR_NONE;
+	RXA_TYPE(frm, 1) = RXT_VECTOR;
+	return RXR_VALUE;
+}
+
 
 //== blocks ===================================================================
 

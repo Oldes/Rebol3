@@ -112,6 +112,7 @@ commands: [
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
 	xvsi:        ["element size of a vector of structs (none if no element n); sets byte 0 of it to 42" v [vector!] n [integer!]]
+	xmkvs:       ["make a vector of structs of the given struct's spec (none on failure)" proto [struct!] cols [integer!] rows [integer!]]
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
 	xsym:        ["return the word with its symbol id replaced" w [word!] sym [integer! none!]]
@@ -602,6 +603,21 @@ mezzanine: [
 			[callst?]
 			;; A callback which succeeds is finished as well.
 			[callst object [f: func [x] [x]] 'f  wait 0.1  callst?]
+
+			;; --- vectors of structs made by an extension ------------------
+			[v: xmkvs pt 3 1  all [vector? v  3 = length? v  struct? v/1  0 = v/3/y]]
+			;; Elements are views of the vector's data...
+			[v/2/x: 5  5 = v/2/x]
+			;; ...and the extension sees them like any vector of structs.
+			[2 = xvsi v 0]
+			;; Shaped: 2 rows of 3 elements.
+			[v: xmkvs pt 3 2  6 = length? v]
+			;; An empty one is fine, bad arguments are not...
+			[v: xmkvs pt 0 1  all [vector? v  empty? v]]
+			[none? xmkvs pt -1 1]
+			[none? xmkvs pt 3 0]
+			;; ...nor a spec holding Rebol values (the vector's data is raw).
+			[none? xmkvs make struct! [r [rebval!]] 3 1]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

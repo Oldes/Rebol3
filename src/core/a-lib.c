@@ -1841,6 +1841,42 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	return info.data != NULL;
 }
 
+/***********************************************************************
+**
+*/	RL_API int RL_Make_Struct_Vector(RXIARG *out, REBCNT id, REBINT cols, REBINT rows)
+/*
+**	Allocate a new vector of structs of an already registered specification.
+**
+**	Returns:
+**		1 on success, 0 on failure (`out` is then left untouched): unknown
+**		spec id, a spec holding Rebol values or larger than 255 bytes, cols
+**		negative, rows less than 1 or too large, or no memory.
+**	Arguments:
+**		out:  RXIARG to receive the vector (series, index and info)
+**		id:   spec id of the element (e.g. RXISTRU.id of a struct argument)
+**		cols: number of elements per row (0 makes an empty vector)
+**		rows: number of rows; 1 for an unshaped (plain) vector
+**	Notes:
+**		Elements are zero-filled. Like RL_Make_Vector, the result is GC
+**		protected only as a recent allocation - return it right away.
+*/
+{
+	REBSER *spec;
+	REBVAL  vec;
+
+	if (!out || cols < 0 || rows < 1) return 0;
+	if ((REBCNT)rows > VECT_INFO_ROWS_MAX) return 0;   // must survive the shift
+	spec = RL_Struct_Spec(id);
+	if (!spec || !spec->series) return 0;
+	// Refuses value-holding and oversized specs, and shapes like MAKE does.
+	if (!Make_Vector_Struct(&vec, spec->series, cols, rows)) return 0;
+
+	out->vector.series = VAL_SERIES(&vec);
+	out->vector.index  = VAL_INDEX(&vec);
+	out->vector.info   = VAL_VEC_INFO(&vec);
+	return 1;
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

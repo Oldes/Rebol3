@@ -217,6 +217,7 @@ typedef struct rxi_struct_info {
 #define RXA_VECTOR_INDEX(f,n)   (RXA_ARG(f,n).vector.index)
 #define RXA_VECTOR_INFO(f,n)    (RXA_ARG(f,n).vector.info)
 #define RXA_VECTOR_STRUCT_INFO(f,n,e,i)  (RL_VECTOR_STRUCT_INFO(&RXA_ARG(f,n), (e), (i), sizeof(RXISTRU)))
+#define RXA_MAKE_STRUCT_VECTOR(f,n,id,cols,rows)  (RL_MAKE_STRUCT_VECTOR(&RXA_ARG(f,n), (id), (cols), (rows)))
 
 // Events cross by value, so these just read and write the fields in place.
 // The union member holding a pointer (req/port/ser) is deliberately NOT
