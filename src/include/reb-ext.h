@@ -260,6 +260,7 @@ enum rxi_return {
 	RXR_ERROR,
 	RXR_BAD_ARGS,
 	RXR_NO_COMMAND,
+	RXR_ERROR_VALUE,  // raise the error! in slot 1 (RXA_TYPE must be RXT_ERROR)
 };
 
 // Used with RXI_SERIES_INFO:

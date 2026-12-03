@@ -949,3 +949,8 @@ COMMAND cmd_xtest_xas(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = (REBYTE)RXA_INT64(frm, 2);
 	return RXR_VALUE;
 }
+
+COMMAND cmd_xtest_xraise(RXIFRM *frm, void *ctx) {
+	RXA_TYPE(frm, 1) = RXT_ERROR;
+	return RXR_ERROR_VALUE;
+}

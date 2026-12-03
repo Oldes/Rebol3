@@ -136,13 +136,14 @@ commands: [
 	xobjerr:     ["return an object labelled as an error" o [object!]]
 	xsetv:       ["RL_Set_Value of an integer at an absolute index; returns its result" s [block! map! hash!] n [integer!] v [integer!]]
 	xas:         ["return the series relabelled with the given RXT code" s [block! map! hash!] code [integer!]]
+	xraise:      ["raise the given error (or an object labelled as one) with RXR_ERROR_VALUE" e [error! object!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: m: x: y: t: ts: pt: vs: dst: cb-res: none
+	a: b: c: d: e: g: h: m: x: y: t: ts: pt: vs: dst: cb-res: err: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -694,6 +695,18 @@ mezzanine: [
 			[error? try [xas make map! [a 1] 32]]
 			[error? try [xas [a 1] 39]]
 			[hash? xas [a 1] 38]
+
+			;; --- errors raised as values ----------------------------------
+			;; The extension's error comes out as it is...
+			[e: try [xraise try [1 / 0]]  all [error? e  e/id = 'zero-divide]]
+			;; ...also through DO-COMMANDS (its args are not evaluated - only
+			;; words are resolved, so the error is made first)...
+			[err: try [1 / 0]  e: try [do-commands [xraise err]]  e/id = 'zero-divide]
+			;; ...while an object is not an error.
+			[e: try [xraise object [a: 1]]  e/id = 'bad-return-type]
+			;; A string error from a command whose first arg is an error! is
+			;; still a string error (the slot type is not looked at).
+			[h: hndl1  e: try [hob2 h]  e/id = 'command-fail]
 		][
 			print [{^/^[[7mtest:^[[0m^[[1;32m} mold blk {^[[0m}]
 			print join {^[[1;33m} [do blk {^[[m}]

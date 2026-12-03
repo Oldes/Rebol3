@@ -1025,6 +1025,14 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 	case RXR_NO_COMMAND:
 		Trap0(RE_BAD_COMMAND);
 		break;
+	case RXR_ERROR_VALUE:
+		// Raise the extension's error as it is (its id, args, where...).
+		if (RXA_TYPE(&frm, 1) != RXT_ERROR || !Is_Valid_RXI(&frm.args[1], RXT_ERROR)) {
+			DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
+			Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
+		}
+		Throw_Error((REBSER *)frm.args[1].addr);
+		break;
 	default:
 		SET_UNSET(val);
 	}
@@ -1155,6 +1163,14 @@ x*/	static void Finish_Callback(RXICBI *cbi)
 			break;
 		case RXR_NO_COMMAND:
 			Trap0(RE_BAD_COMMAND);
+			break;
+		case RXR_ERROR_VALUE:
+			// Raise the extension's error as it is (its id, args, where...).
+			if (RXA_TYPE(&frm, 1) != RXT_ERROR || !Is_Valid_RXI(&frm.args[1], RXT_ERROR)) {
+				DS_PUSH_INTEGER(RXA_TYPE(&frm, 1));
+				Trap1(RE_BAD_RETURN_TYPE, DS_TOP);
+			}
+			Throw_Error((REBSER *)frm.args[1].addr);
 			break;
 		default:
 			SET_UNSET(val);
