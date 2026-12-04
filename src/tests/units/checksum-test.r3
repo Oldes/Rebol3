@@ -719,4 +719,27 @@ foreach test sha1-tests [
 ===end-group===
 
 
+===start-group=== "Checksum registry"
+	--test-- "every listed digest works the same everywhere"
+	;; the native, the port (streamed in pieces, read twice, then continued)
+	;; and the file dispatch all use the same registry entry
+		data: append/dup copy #{} #{0102030405060708} 100
+		foreach method system/catalog/checksums [
+			unless find [adler32 crc24 crc32 tcp] method [
+				p: open join checksum:// method
+				write p copy/part data 10
+				--assert (checksum copy/part data 10 method) = read p
+				;; READ must not end the computation
+				--assert (checksum copy/part data 10 method) = read p
+				write p skip data 10
+				--assert (checksum data method) = read p
+				close p
+				--assert (checksum %files/pdf-maker-doc.pdf method) = checksum read %files/pdf-maker-doc.pdf method
+			]
+		]
+	--test-- "unknown method"
+		--assert all [error? e: try [checksum "a" 'no-such-sum]  e/id = 'invalid-arg]
+		--assert error? try [open checksum:no-such-sum]
+===end-group===
+
 ~~~end-file~~~

@@ -1267,6 +1267,30 @@ typedef struct Reb_Handle {
 #define  UNMARK_HOB(h)         ((h)->flags &= ~HANDLE_CONTEXT_MARKED)
 #define MARK_HANDLE_CONTEXT(v) (MARK_HOB(VAL_HANDLE_CTX(v)))
 
+
+/***********************************************************************
+**
+**	CHECKSUM METHOD - a digest in the checksum registry
+**
+***********************************************************************/
+
+enum Checksum_Flags {
+	CHECKSUM_FINAL_KEEPS_STATE = 1 << 0, // final does not modify the state (no copy is made for it)
+};
+
+typedef struct rebol_checksum_spec {
+	u32  digest_size;  // result size in bytes, 1..CHECKSUM_MAX_SIZE
+	u32  ctx_size;     // state size in bytes, allocated by the core
+	u32  block_size;   // HMAC block size, 1..CHECKSUM_MAX_SIZE; 0 = no HMAC
+	u32  flags;        // Checksum_Flags
+	void (*init)  (void *ctx);
+	void (*update)(void *ctx, REBYTE *data, REBCNT len);
+	void (*final) (void *ctx, REBYTE *digest);
+} REBCSP;
+
+#define CHECKSUM_MAX_SIZE 128
+
+
 /***********************************************************************
 **
 **	LIBRARY -- External library management structures

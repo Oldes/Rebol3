@@ -656,6 +656,9 @@ extern const REBYTE Str_Banner[];
 	// and register core handle types
 	Init_Handles();
 
+	// Create the checksum registry and system/catalog/checksums
+	Init_Checksums();
+
 	// Create system/codecs object:
 	value = Get_System(SYS_CODECS, 0);
 	frame = Make_Frame(10);
@@ -1195,6 +1198,7 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
+		Dispose_Checksums();
 		Free_Mem(PG_Boot_Strs, RS_MAX * sizeof(REBYTE*));
 	}
 	Dispose_StdIO();
