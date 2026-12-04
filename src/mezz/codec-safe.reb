@@ -224,7 +224,11 @@ register-codec [
 			all [find name "-192-" 24]
 			32
 		]
-		iv: either find name "-ecb" [none][copy/part head data 16]
+		iv: case [
+			find name "-ecb" [none]
+			find name "-ccm" [copy/part head data 13]
+			true             [copy/part head data 16]
+		]
 
 		either bytes > 0 [
 			port: open [

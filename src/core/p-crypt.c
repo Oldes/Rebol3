@@ -51,7 +51,6 @@
 #endif
 
 // This function was defined as `static` in the mbedtls sources, but I want to use it here as well.
-extern int mbedtls_ccm_compare_tags(const unsigned char *tag1, const unsigned char *tag2, size_t tag_len);
 
 
 static REBINT Crypt_Init(CRYPT_CTX *ctx);
@@ -301,6 +300,74 @@ GCM_INIT(aria, MBEDTLS_CIPHER_ID_ARIA, 128) GCM_INIT(aria, MBEDTLS_CIPHER_ID_ARI
 	       fam##_##bits##_gcm_init, gcm_aad, gcm_update, gcm_finish, gcm_free}}
 #endif
 
+#ifdef MBEDTLS_CCM_C
+/***********************************************************************
+**
+**	CCM (AES, Camellia, ARIA): IV of 7 to 13 bytes, tag of 4 to 16 bytes
+**	(even), or CCM* with no tag (an explicit tag-length 0).
+**
+**	CCM must know all lengths before the first byte, so it has the
+**	`lengths` callback: the core collects the whole message first.
+**
+***********************************************************************/
+typedef struct ccm_cipher_ctx {
+	mbedtls_ccm_context ccm;
+	REBYTE iv[16];
+	u32    iv_len;
+	int    enc;
+} CCM_CTX;
+
+static int ccm_start(void *ctx, mbedtls_cipher_id_t id, const REBYTE *key, u32 bits, const REBYTE *iv, u32 iv_len, int enc)
+{
+	CCM_CTX *c = (CCM_CTX *)ctx;
+	mbedtls_ccm_init(&c->ccm);
+	COPY_MEM(c->iv, iv, iv_len);
+	c->iv_len = iv_len;
+	c->enc = enc;
+	return mbedtls_ccm_setkey(&c->ccm, id, key, bits);
+}
+static int ccm_lengths(void *ctx, u32 aad_len, u32 data_len, u32 tag_len)
+{
+	CCM_CTX *c = (CCM_CTX *)ctx;
+	int mode = tag_len
+		? (c->enc ? MBEDTLS_CCM_ENCRYPT      : MBEDTLS_CCM_DECRYPT)
+		: (c->enc ? MBEDTLS_CCM_STAR_ENCRYPT : MBEDTLS_CCM_STAR_DECRYPT);
+	int r = mbedtls_ccm_starts(&c->ccm, mode, c->iv, c->iv_len);
+	if (r) return r;
+	return mbedtls_ccm_set_lengths(&c->ccm, aad_len, data_len, tag_len);
+}
+static int ccm_aad(void *ctx, const REBYTE *data, u32 len)
+{
+	return mbedtls_ccm_update_ad(&((CCM_CTX *)ctx)->ccm, data, len);
+}
+static int ccm_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	size_t olen;
+	return mbedtls_ccm_update(&((CCM_CTX *)ctx)->ccm, in, len, out, len, &olen);
+}
+static int ccm_finish(void *ctx, REBYTE *tag, u32 tag_len)
+{
+	return mbedtls_ccm_finish(&((CCM_CTX *)ctx)->ccm, tag, tag_len);
+}
+static void ccm_free(void *ctx) { mbedtls_ccm_free(&((CCM_CTX *)ctx)->ccm); }
+
+#define CCM_INIT(fam, id, bits) \
+	static int fam##_##bits##_ccm_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc) \
+	{ return ccm_start(ctx, id, key, bits, iv, iv_len, enc); }
+
+CCM_INIT(aes, MBEDTLS_CIPHER_ID_AES, 128) CCM_INIT(aes, MBEDTLS_CIPHER_ID_AES, 192) CCM_INIT(aes, MBEDTLS_CIPHER_ID_AES, 256)
+#ifdef MBEDTLS_CAMELLIA_C
+CCM_INIT(camellia, MBEDTLS_CIPHER_ID_CAMELLIA, 128) CCM_INIT(camellia, MBEDTLS_CIPHER_ID_CAMELLIA, 192) CCM_INIT(camellia, MBEDTLS_CIPHER_ID_CAMELLIA, 256)
+#endif
+#ifdef MBEDTLS_ARIA_C
+CCM_INIT(aria, MBEDTLS_CIPHER_ID_ARIA, 128) CCM_INIT(aria, MBEDTLS_CIPHER_ID_ARIA, 192) CCM_INIT(aria, MBEDTLS_CIPHER_ID_ARIA, 256)
+#endif
+
+#define CCM_SPEC(sym, fam, bits) \
+	{sym, {sizeof(CCM_CTX), bits / 8, 7, 13, 0, 16, 0, \
+	       fam##_##bits##_ccm_init, ccm_aad, ccm_update, ccm_finish, ccm_free, ccm_lengths}}
+#endif
+
 // init wrappers: one per family, key size and mode
 #define BLOCK_INIT(fam, bits, cbc) \
 	static int fam##_##bits##_##cbc##_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc) \
@@ -384,6 +451,21 @@ static REBCIM Builtin_Ciphers[] = {
 	GCM_SPEC(SYM_ARIA_128_GCM, aria, 128),
 	GCM_SPEC(SYM_ARIA_192_GCM, aria, 192),
 	GCM_SPEC(SYM_ARIA_256_GCM, aria, 256),
+#endif
+#endif
+#ifdef MBEDTLS_CCM_C
+	CCM_SPEC(SYM_AES_128_CCM, aes, 128),
+	CCM_SPEC(SYM_AES_192_CCM, aes, 192),
+	CCM_SPEC(SYM_AES_256_CCM, aes, 256),
+#ifdef MBEDTLS_CAMELLIA_C
+	CCM_SPEC(SYM_CAMELLIA_128_CCM, camellia, 128),
+	CCM_SPEC(SYM_CAMELLIA_192_CCM, camellia, 192),
+	CCM_SPEC(SYM_CAMELLIA_256_CCM, camellia, 256),
+#endif
+#ifdef MBEDTLS_ARIA_C
+	CCM_SPEC(SYM_ARIA_128_CCM, aria, 128),
+	CCM_SPEC(SYM_ARIA_192_CCM, aria, 192),
+	CCM_SPEC(SYM_ARIA_256_CCM, aria, 256),
 #endif
 #endif
 #ifdef MBEDTLS_CHACHA20_C
@@ -483,7 +565,7 @@ x*/	static REBFLG Is_Listed_Cipher(REBCNT sym)
 		 || m->spec.flags    != spec->flags
 		 || m->spec.init   != spec->init   || m->spec.aad  != spec->aad
 		 || m->spec.update != spec->update || m->spec.finish != spec->finish
-		 || m->spec.free   != spec->free
+		 || m->spec.free   != spec->free   || m->spec.lengths != spec->lengths
 		) return NOT_FOUND;
 		return (REBCNT)(m - Ciphers);
 	}
@@ -658,6 +740,14 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 		if (SERIES_TAIL(ctx->buffer) > 0) ctx->state = CRYPT_PORT_HAS_DATA; // not read yet
 	}
 
+	if (s->lengths) {
+		// collected in the output buffer (empty since init), see Ext_One_Shot
+		Extend_Series(ctx->buffer, len);
+		COPY_MEM(BIN_TAIL(ctx->buffer), input, len);
+		SERIES_TAIL(ctx->buffer) += len;
+		return CRYPT_OK;
+	}
+
 	// The first aad-length bytes are the additional authenticated data.
 	if (ctx->aad_left > 0) {
 		n = MIN(ctx->aad_left, len);
@@ -697,6 +787,63 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 
 /***********************************************************************
 **
+x*/	static REBINT Ext_One_Shot(CRYPT_CTX *ctx)
+/*
+**		A cipher with `lengths` gets the whole message at once: the input
+**		collected in the buffer is replaced by the output.
+**
+***********************************************************************/
+{
+	REBCIS *s   = &ctx->cis;
+	REBSER *bin = ctx->buffer;
+	REBCNT  total = SERIES_TAIL(bin);
+	REBCNT  aad   = ctx->aad_len;
+	REBCNT  tag   = ctx->operation == MBEDTLS_ENCRYPT ? 0 : ctx->tag_len; // in the input
+	REBCNT  n, i;
+	REBYTE *in = NULL;
+	REBYTE  computed[CIPHER_MAX_TAG];
+	REBYTE  diff = 0;
+	REBINT  ret = CRYPT_ERROR_CIPHER;
+
+	if (total < aad) return CRYPT_ERROR_BAD_AAD;
+	if (total - aad < tag) return CRYPT_ERROR_AUTH;  // shorter than a tag
+	n = total - aad - tag;
+
+	if (total) {
+		in = malloc(total);
+		if (!in) return CRYPT_ERROR_NO_MEMORY;
+		COPY_MEM(in, BIN_HEAD(bin), total);
+		CLEAR(BIN_HEAD(bin), total);
+	}
+	SERIES_TAIL(bin) = 0;
+	Extend_Series(bin, n + ctx->tag_len);
+
+	if (s->lengths(ctx->cipher_ctx, aad, n, ctx->tag_len)) goto done;
+	if (aad && s->aad(ctx->cipher_ctx, in, aad)) goto done;
+	if (n && s->update(ctx->cipher_ctx, in + aad, n, BIN_HEAD(bin))) goto done;
+	SERIES_TAIL(bin) = n;
+	if (ctx->tag_len > 0) {
+		if (s->finish(ctx->cipher_ctx, computed, ctx->tag_len)) goto done;
+		if (ctx->operation == MBEDTLS_ENCRYPT) {
+			COPY_MEM(BIN_TAIL(bin), computed, ctx->tag_len);
+			SERIES_TAIL(bin) += ctx->tag_len;
+		}
+		else {
+			for (i = 0; i < tag; i++) diff |= computed[i] ^ in[aad + n + i]; // constant time
+			if (diff) { ret = CRYPT_ERROR_AUTH; goto done; }
+		}
+	}
+	ctx->state = CRYPT_PORT_HAS_DATA;
+	ret = CRYPT_OK;
+done:
+	if (in) { CLEAR(in, total); free(in); }
+	CLEAR(computed, sizeof(computed));
+	return ret;
+}
+
+
+/***********************************************************************
+**
 x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
 /*
 **		Ends the message: the last (zero padded) block, then the tag -
@@ -717,6 +864,7 @@ x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
 	}
 	if (ctx->ext_done) return CRYPT_OK;
 	ctx->ext_done = TRUE;          // also when failing below: a new message needs a new init
+	if (s->lengths) return Ext_One_Shot(ctx);
 	if (ctx->aad_left > 0) return CRYPT_ERROR_BAD_AAD;
 
 	if (ctx->unprocessed_len > 0) {
@@ -780,30 +928,6 @@ x*/	static void Ext_Raise(CRYPT_CTX *ctx)
 	DS_SKIP;
 	Init_Word(DS_TOP, why);
 	Trap2(RE_CRYPT_FAILED, DS_TOP - 1, DS_TOP);
-}
-
-
-/***********************************************************************
-**
-*/	static mbedtls_cipher_id_t get_cipher_id(REBCNT sym)
-/*
-**  Note: requires exact word order defined in boot/words.reb file
-**
-***********************************************************************/
-{
-	if (sym >= SYM_AES_128_ECB && sym <= SYM_AES_256_GCM) {
-		return MBEDTLS_CIPHER_ID_AES;
-	}
-	if (sym >= SYM_CAMELLIA_128_ECB && sym <= SYM_CAMELLIA_256_GCM) {
-		return MBEDTLS_CIPHER_ID_CAMELLIA;
-	}
-	if (sym >= SYM_ARIA_128_ECB && sym <= SYM_ARIA_256_GCM) {
-		return MBEDTLS_CIPHER_ID_ARIA;
-	}
-	if (sym >= SYM_CHACHA20 && sym <= SYM_CHACHA20_POLY1305) {
-		return MBEDTLS_CIPHER_ID_CHACHA20;
-	}
-	return MBEDTLS_CIPHER_ID_NULL;
 }
 
 
@@ -963,40 +1087,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 
 	switch (type) {
 
-#ifdef MBEDTLS_CCM_C
-	case SYM_AES_128_CCM:
-	case SYM_AES_192_CCM:
-	case SYM_AES_256_CCM:
-#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_CCM:
-	case SYM_CAMELLIA_192_CCM:
-	case SYM_CAMELLIA_256_CCM:
-#endif
-#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_CCM:
-	case SYM_ARIA_192_CCM:
-	case SYM_ARIA_256_CCM:
-#endif
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_ccm_context));
-		ctx->cipher_mode = MBEDTLS_MODE_CCM;
-		mbedtls_ccm_init((mbedtls_ccm_context*)ctx->cipher_ctx);
-		switch (type) {
-		case SYM_AES_128_CCM:
-		case SYM_ARIA_128_CCM:
-		case SYM_CAMELLIA_128_CCM: ctx->key_bitlen = 128; break;
-		case SYM_AES_192_CCM:
-		case SYM_ARIA_192_CCM:
-		case SYM_CAMELLIA_192_CCM: ctx->key_bitlen = 192; break;
-		case SYM_AES_256_CCM:
-		case SYM_ARIA_256_CCM:
-		case SYM_CAMELLIA_256_CCM: ctx->key_bitlen = 256; break;
-		}
-		ctx->cipher_block_size = 0;
-		break;
-
-#endif
-
 #ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
 		if (ctx->cipher_ctx == NULL)
@@ -1096,68 +1186,6 @@ failed:
 
 	switch (ctx->cipher_type) {
 
-#ifdef MBEDTLS_CCM_C
-	case SYM_AES_128_CCM:
-	case SYM_AES_192_CCM:
-	case SYM_AES_256_CCM:
-#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_CCM:
-	case SYM_CAMELLIA_192_CCM:
-	case SYM_CAMELLIA_256_CCM:
-#endif
-#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_CCM:
-	case SYM_ARIA_192_CCM:
-	case SYM_ARIA_256_CCM:
-#endif
-	{
-		size_t out_bytes = 0;
-		REBLEN plaintext_len = len - ctx->aad_len;
-		mbedtls_ccm_context* ccm = (mbedtls_ccm_context*)ctx->cipher_ctx;
-
-		if (ctx->operation == MBEDTLS_DECRYPT) {
-			plaintext_len -= ctx->tag_len;
-		}
-
-		if (plaintext_len < 0) return -0x0001;
-		err = mbedtls_ccm_set_lengths(ccm, ctx->aad_len, plaintext_len, ctx->tag_len);
-		if (err) return err;
-		if (ctx->aad_len) {
-			err = mbedtls_ccm_update_ad(ccm, input, ctx->aad_len);
-			if (err) return err;
-			input += ctx->aad_len;
-			len   -= ctx->aad_len;
-		}
-		err = mbedtls_ccm_update(ccm, input, plaintext_len, BIN_TAIL(bin), len, &out_bytes);
-		if (err) return err;
-		SERIES_TAIL(bin) += (REBLEN)out_bytes;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += out_bytes;
-
-		if (ctx->tag_len) {
-			// compute tag
-			Extend_Series(bin, ctx->tag_len);
-			err = mbedtls_ccm_finish(ccm, BIN_TAIL(bin), ctx->tag_len);
-			if (err) return err;
-			if (ctx->operation == MBEDTLS_DECRYPT) {
-				err = mbedtls_ccm_compare_tags(input, BIN_TAIL(bin), ctx->tag_len);
-				if (err) return err;
-				input += ctx->tag_len;
-			}
-			else {
-				SERIES_TAIL(bin) += ctx->tag_len;
-			}
-		}
-		else {
-			err = mbedtls_ccm_finish(ccm, NULL, 0);
-			if (err) return err;
-		}
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		
-		break;
-	}
-#endif
-
 #ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
 		if (ctx->state == CRYPT_PORT_NO_DATA) {
@@ -1225,36 +1253,6 @@ failed:
 
 	switch (ctx->cipher_type) {
 
-	#ifdef MBEDTLS_CCM_C
-	case SYM_AES_128_CCM:
-	case SYM_AES_192_CCM:
-	case SYM_AES_256_CCM:
-	#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_CCM:
-	case SYM_CAMELLIA_192_CCM:
-	case SYM_CAMELLIA_256_CCM:
-	#endif
-	#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_CCM:
-	case SYM_ARIA_192_CCM:
-	case SYM_ARIA_256_CCM:
-	#endif
-	{
-		mbedtls_ccm_context* ccm = (mbedtls_ccm_context*)ctx->cipher_ctx;
-		ret = mbedtls_ccm_setkey(ccm, get_cipher_id(ctx->cipher_type), ctx->key, ctx->key_bitlen);
-		if (ret) return ret;
-		ctx->IV_len = MAX(7, MIN(13, ctx->IV_len));
-		ret = mbedtls_ccm_starts(ccm, ctx->operation, ctx->IV, ctx->IV_len);
-		if (!ctx->tag_len && !ctx->aad_len) {
-			// if there was not defined size of tag and aad, than we must  use STAR variant,
-			// which ignores them correctly
-			ccm->private_mode = ctx->operation == MBEDTLS_ENCRYPT ? MBEDTLS_CCM_STAR_ENCRYPT : MBEDTLS_CCM_STAR_DECRYPT;
-		}
-		ctx->unprocessed_len = 0;
-		break;
-	}
-	#endif
-
 	#ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
 		ret = mbedtls_chachapoly_setkey((CHACHAPOLY_CTX *)ctx->cipher_ctx, ctx->key);
@@ -1286,13 +1284,6 @@ failed:
 		SERIES_TAIL(bin) += 16;
 		ctx->state = CRYPT_PORT_FINISHED;
 		return ret;
-	}
-#endif
-
-#ifdef MBEDTLS_CCM_C
-	if (ctx->cipher_mode == MBEDTLS_MODE_CCM) {
-		// the tag is computed immediatelly, so no need to finish CCM
-		return CRYPT_OK;
 	}
 #endif
 

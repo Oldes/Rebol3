@@ -2263,12 +2263,15 @@ decrypt-tests: [
                 modify port 'iv  :iv
                 modify port 'tag-length :expected_tag_len
                 modify port 'aad-length length? :aad
-
-                write port join aad msg
-                plain: read port
-                ;? plain
-                ;? expec
-                --assert expec = plain
+                ;; the input is the ciphertext followed by the tag, checked on TAKE
+                either none? expec [
+                    --assert all [
+                        error? e: try [take write port join aad msg]
+                        e/id = 'crypt-auth
+                    ]
+                ][
+                    --assert expec = take write port join aad msg
+                ]
                 ++ i
             ]
             close port

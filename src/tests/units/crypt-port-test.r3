@@ -538,13 +538,13 @@ if find system/catalog/ciphers 'CHACHA20-POLY1305 [
 if find system/catalog/ciphers 'AES-128-CCM [
 ===start-group=== "AES-128-CCM"
 --test-- "Encrypt/decrypt AES-128-CCM"
-	key:   #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
-	iv:    #{00000003020100A0A1A2A3A4A5}
-	nonce: #{0102030405060708} 
+	k:     #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
+	i:     #{00000003020100A0A1A2A3A4A5}
+	nonce: #{0102030405060708}
 	plain: #{DEADBEAFDEADBEAF}
 	port: open crypt://aes-128-ccm
-	modify port 'key :key
-	modify port 'iv  :iv
+	modify port 'key :k
+	modify port 'iv  :i
 	modify port 'tag-length 8
 	modify port 'aad-length length? nonce
 	write  port join nonce plain
@@ -555,10 +555,52 @@ if find system/catalog/ciphers 'AES-128-CCM [
 	--assert plain = take port
 	close port
 
---test-- "Encrypt/decrypt AES-128-CCM (no auth)"
+--test-- "SP 800-38C example 2, data in pieces"
+	port: open [
+		scheme: 'crypt algorithm: 'AES-128-CCM
+		key: #{404142434445464748494A4B4C4D4E4F} init-vector: #{1011121314151617}
+	]
+	modify port 'tag-length 6
+	modify port 'aad-length 16
+	data: #{000102030405060708090A0B0C0D0E0F 202122232425262728292A2B2C2D2E2F}
+	forall data [write port copy/part data 1]
+	--assert none? read port ; nothing before the whole message is known
+	--assert #{D2A1F0E051EA5F62081A7792073D593D1FC64FBFACCD} = take port
+
+	modify port 'direction 'decrypt
+	write port copy/part head data 16
+	write port #{D2A1F0E051EA5F62081A}
+	write port #{7792073D593D1FC64FBFACCD}
+	--assert #{202122232425262728292A2B2C2D2E2F} = take port
+
+	modify port 'iv #{1011121314151617}
+	write port copy/part head data 16
+	--assert all [
+		error? e: try [take write port #{D2A1F0E051EA5F62081A7792073D593D1FC64FBFACCE}]
+		e/id = 'crypt-auth
+	]
+	--assert none? read port
+	modify port 'iv #{1011121314151617}
+	write port copy/part head data 16
+	--assert all [
+		error? e: try [take write port #{D2A1F0}]  ; shorter than the tag
+		e/id = 'crypt-auth
+	]
+	close port
+
+--test-- "The default tag is 16 bytes; an empty message"
+	port: open [
+		scheme: 'crypt algorithm: 'AES-128-CCM
+		key: #{404142434445464748494A4B4C4D4E4F} init-vector: #{1011121314151617}
+	]
+	--assert #{7EC392EE6A33EEE0AF13B745ACC9A89B} = take port
+	close port
+
+--test-- "Encrypt/decrypt AES-128-CCM* (explicit tag-length 0: no tag)"
 	port: open crypt://aes-128-ccm
 	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
 	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	modify port 'tag-length 0
 	plain: #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
 	crypt: take write port plain
 	--assert crypt == #{a16a2e741f1cd9717285b6d882c1fc53655e9773761ad697}
@@ -566,15 +608,29 @@ if find system/catalog/ciphers 'AES-128-CCM [
 	modify port 'direction 'decrypt
 	--assert plain == take write port :crypt
 	close port
+
+--test-- "Parameters"
+	port: open [scheme: 'crypt algorithm: 'AES-128-CCM key: #{404142434445464748494A4B4C4D4E4F}]
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'init-vector] ; no IV
+	modify port 'iv #{000102030405}      ; 6 bytes
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'init-vector]
+	modify port 'iv #{00010203040506070809101112}
+	modify port 'tag-length 5            ; CCM needs an even tag
+	--assert all [error? e: try [take write port #{00}]  e/id = 'crypt-failed]
+	modify port 'tag-length 4
+	modify port 'aad-length 4
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'aad-length] ; less than the AAD
+	close port
 ===end-group===
 ] ;end if
 
 if find system/catalog/ciphers 'AES-256-CCM [
 ===start-group=== "AES-256-CCM"
---test-- "Encrypt/decrypt AES-256-CCM (no auth)"
+--test-- "Encrypt/decrypt AES-256-CCM* (explicit tag-length 0: no tag)"
 	port: open crypt://aes-256-ccm
 	modify port 'key #{26511fb51fcfa75cb4b44da75a6e5a0eb8d9c8f3b906f886df3ba3e6da3a1389}
 	modify port 'iv  #{72a60f345a1978fb40f28a2fa4}
+	modify port 'tag-length 0
 	plain: #{30d56ff2a25b83fee791110fcaea48e41db7c7f098a81000}
 	crypt: take write port plain
 	--assert crypt == #{55f068c0bbba8b598013dd1841fd740fda2902322148ab5e}
@@ -584,6 +640,7 @@ if find system/catalog/ciphers 'AES-256-CCM [
 	close port
 ===end-group===
 ] ;end if
+
 
 
 

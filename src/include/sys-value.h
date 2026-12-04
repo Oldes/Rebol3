@@ -1318,7 +1318,8 @@ typedef struct rebol_cipher_spec {
 	int  (*update)(void *ctx, const REBYTE *in, u32 len, REBYTE *out); // out gets len bytes
 	int  (*finish)(void *ctx, REBYTE *tag, u32 tag_len);              // AEAD: required
 	void (*free)  (void *ctx);                                        // optional
-} REBCIS;  // callbacks return 0 on success
+	int  (*lengths)(void *ctx, u32 aad_len, u32 data_len, u32 tag_len); // optional: whole message at once
+} REBCIS;
 
 
 /***********************************************************************
