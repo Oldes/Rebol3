@@ -114,7 +114,7 @@ x*/	static void Add_Checksum_Word(REBCNT sym)
 
 /***********************************************************************
 **
-x*/	static REBCNT Add_Checksum(REBCNT sym, const REBCSP *spec, REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *))
+x*/	static REBCNT Add_Checksum(REBCNT sym, const REBCSP *spec, REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *), REBFLG builtin)
 /*
 **		Enters a method into the registry and lists it in
 **		system/catalog/checksums. Returns its index, or NOT_FOUND when
@@ -136,9 +136,10 @@ x*/	static REBCNT Add_Checksum(REBCNT sym, const REBCSP *spec, REBYTE *(*digest)
 		Checksums = table;
 		Checksums_Size = size;
 	}
-	Checksums[Checksums_Count].sym    = sym;
-	Checksums[Checksums_Count].spec   = *spec;
-	Checksums[Checksums_Count].digest = digest;
+	Checksums[Checksums_Count].sym     = sym;
+	Checksums[Checksums_Count].spec    = *spec;
+	Checksums[Checksums_Count].digest  = digest;
+	Checksums[Checksums_Count].builtin = builtin;
 	Add_Checksum_Word(sym);
 	return Checksums_Count++;
 }
@@ -168,7 +169,7 @@ x*/	static REBCNT Add_Checksum(REBCNT sym, const REBCSP *spec, REBYTE *(*digest)
 		spec.init        = d->init;
 		spec.update      = d->update;
 		spec.final       = d->final;
-		Add_Checksum(d->index, &spec, d->digest);
+		Add_Checksum(d->index, &spec, d->digest, TRUE);
 	}
 
 	Add_Checksum_Word(SYM_TCP);
@@ -201,6 +202,59 @@ x*/	REBCSM *Find_Checksum(REBCNT sym)
 		if (Checksums[n].sym == sym) return &Checksums[n];
 	}
 	return NULL;
+}
+
+
+/***********************************************************************
+**
+*/	REBCNT Register_Checksum(REBCNT sym, REBCSP *spec)
+/*
+**		Registers a digest method (see RL_Register_Checksum).
+**		Returns its registry index, or NOT_FOUND when refused. Reports
+**		failure instead of trapping: extensions register from their init
+**		command.
+**
+***********************************************************************/
+{
+	REBCSM *m;
+
+	if (!sym || !spec) return NOT_FOUND;
+	sym = SYMBOL_TO_CANON(sym);
+
+	// Computed by CHECKSUM itself, not by the registry:
+	if (sym == SYM_ADLER32 || sym == SYM_CRC24 || sym == SYM_CRC32
+	 || sym == SYM_TCP || sym == SYM_HASH) return NOT_FOUND;
+
+	// HMAC hashes a long key down to digest_size and pads it to block_size,
+	// so a block must hold a digest; both fit the HMAC buffers.
+	if (spec->digest_size < 1 || spec->digest_size > CHECKSUM_MAX_SIZE
+	 || spec->ctx_size < 1
+	 || (spec->block_size && (spec->block_size < spec->digest_size
+	                       || spec->block_size > CHECKSUM_MAX_SIZE))
+	 || (spec->flags & ~CHECKSUM_KNOWN_FLAGS)
+	 || !spec->init || !spec->update || !spec->final
+	) return NOT_FOUND;
+
+	m = Find_Checksum(sym);
+	if (m) {
+		if (m->builtin) {
+			// A built-in wins, unless replacing it is asked for.
+			if (!(spec->flags & CHECKSUM_REPLACE)) return NOT_FOUND;
+			m->spec    = *spec;
+			m->digest  = NULL;
+			m->builtin = FALSE;
+			return (REBCNT)(m - Checksums);
+		}
+		// The same extension again (loaded twice, its init run again) gives
+		// the same spec; anything else is another method of the same name.
+		if (m->spec.digest_size != spec->digest_size || m->spec.ctx_size != spec->ctx_size
+		 || m->spec.block_size  != spec->block_size  || m->spec.flags    != spec->flags
+		 || m->spec.init   != spec->init   || m->spec.update != spec->update
+		 || m->spec.final  != spec->final
+		) return NOT_FOUND;
+		return (REBCNT)(m - Checksums);
+	}
+	return Add_Checksum(sym, spec, NULL, FALSE);
 }
 
 

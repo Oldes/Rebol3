@@ -715,7 +715,54 @@ codec's output) must come from `RL_Alloc`.
   structs of a registered spec. The spec must hold no Rebol values and be at
   most 255 bytes.
 
-## 12. Limitations
+## 12. Checksum methods *(matrix)*
+
+An extension can add a digest method. It then works everywhere a built-in
+one does: `checksum data 'name`, `checksum/with` (HMAC, computed by the core
+from the same callbacks), the checksum port (`open checksum:name`, `write`,
+`read`) and `file-checksum`, and its name is listed in
+`system/catalog/checksums`.
+
+```c
+static void My_Init  (void *ctx);
+static void My_Update(void *ctx, REBYTE *data, REBCNT len);
+static void My_Final (void *ctx, REBYTE *digest);
+
+REBCSP spec;
+CLEARS(&spec);
+spec.digest_size = 32;               // result size in bytes, 1..128
+spec.ctx_size    = sizeof(MY_STATE); // allocated by the core, 8-byte aligned
+spec.block_size  = 64;               // HMAC block size; 0 = no HMAC
+spec.flags       = 0;                // CHECKSUM_FINAL_KEEPS_STATE, CHECKSUM_REPLACE
+spec.init   = My_Init;
+spec.update = My_Update;
+spec.final  = My_Final;
+if (RL_REGISTER_CHECKSUM(cb_cast("my-hash"), &spec, sizeof(spec)) == NOT_FOUND)
+	return FALSE;   // e.g. from the extension's <Prefix>_Init
+```
+
+- All three callbacks are required. The core allocates the state; a method
+  needing stronger alignment than 8 bytes allocates more and aligns inside it.
+- `final` is called on a **copy** of the state, so it may destroy it - `read`
+  on a port does not end the computation. A method whose `final` leaves the
+  state intact sets `CHECKSUM_FINAL_KEEPS_STATE`, and no copy is made (needed
+  when the state must not move, like the xxHash family).
+- `block_size` must hold a digest (`digest_size..128`), as HMAC hashes a long
+  key down to `digest_size` and pads it to the block. With 0, `/with` is
+  refused for the method.
+- Registration follows the rules of handle types: the third argument is
+  `sizeof(REBCSP)` as the extension sees it, the same spec registered again
+  returns the same id, any other spec under a registered name is refused with
+  `NOT_FOUND`, and nothing raises an error.
+- The names of the integer checksums (`adler32`, `crc24`, `crc32`, `tcp`) and
+  `hash` cannot be registered. A **built-in** name is refused, unless
+  `CHECKSUM_REPLACE` is set - for example to provide a hardware-accelerated
+  SHA-256. The replacement then serves everything that uses that name,
+  including the core's own uses (such as RSA signatures), for the rest of the
+  session. An open checksum port of a replaced method raises an error and must
+  be reopened.
+
+## 13. Limitations
 
 These are deliberate, but extension authors should know about them.
 

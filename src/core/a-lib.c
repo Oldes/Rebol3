@@ -2078,6 +2078,52 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	return TRUE;
 }
 
+
+/***********************************************************************
+**
+*/	RL_API REBCNT RL_Register_Checksum(const REBYTE *name, REBCSP *spec, u32 spec_size)
+/*
+**	Registers a digest method for CHECKSUM, its /with (HMAC), the checksum
+**	port and FILE-CHECKSUM; the name is added to system/catalog/checksums.
+**
+**	Returns:
+**		symbol id of the name, or NOT_FOUND when refused: an invalid name,
+**		the name of an integer checksum (adler32, crc24, crc32, tcp, hash),
+**		a built-in method without CHECKSUM_REPLACE, a name registered with
+**		another spec, an invalid spec, fields this core does not know set,
+**		or no memory. The same spec registered again returns the same id.
+**	Arguments:
+**		name      - the method's name as a c-string
+**		spec      - digest_size (1..128), ctx_size, block_size (0 = no HMAC,
+**		            else digest_size..128), flags and the init, update and
+**		            final callbacks (all required)
+**		spec_size - sizeof(REBCSP) as the caller sees it
+**	Notes:
+**		The state (ctx_size bytes) is allocated by the core and is 8-byte
+**		aligned; a method needing more must align inside it. Unless
+**		CHECKSUM_FINAL_KEEPS_STATE is set, final is called on a copy of the
+**		state, so it may destroy it. A built-in replaced with CHECKSUM_REPLACE
+**		stays replaced for the rest of the session.
+*/
+{
+	REBCSP known;
+	REBCNT sym;
+	REBCNT n;
+
+	if (!name || !spec) return NOT_FOUND;
+	if (spec_size > sizeof(REBCSP)) {
+		const REBYTE *extra = (const REBYTE *)spec + sizeof(REBCSP);
+		for (n = 0; n < spec_size - sizeof(REBCSP); n++)
+			if (extra[n]) return NOT_FOUND;
+	}
+	CLEARS(&known);
+	COPY_MEM(&known, spec, MIN(spec_size, (u32)sizeof(REBCSP)));
+
+	sym = Scan_Word(name, LEN_BYTES(name));
+	if (!sym) return NOT_FOUND;
+	return (Register_Checksum(sym, &known) == NOT_FOUND) ? NOT_FOUND : sym;
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

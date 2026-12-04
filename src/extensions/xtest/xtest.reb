@@ -35,6 +35,8 @@ typedef struct XTest_Context {
 	REBCNT id;
 	REBCNT flags;
 } XTEST;
+void Xtest_Fnv_Spec(REBCSP *spec);
+
 }
 
 ;; ---------------------------------------------------------------------------
@@ -144,6 +146,7 @@ commands: [
 	xwide:       ["length and first unit of a string as RL_Get_String gives it" s [string!] /wide "ask for a wide string"]
 	xgetc:       ["character at a byte index, with the next index (none if none starts there)" s [string!] n [integer!]]
 	xsetc:       ["store a character at a byte index; returns the next index, or none if refused" s [string!] n [integer!] c [char!]]
+	xcsreg:      ["register a variant of the FNV checksum spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad size, 3 block < digest, 4 unknown field, 5 replace"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -843,6 +846,31 @@ mezzanine: [
 			;; ...and inside a character, or into a protected string, is refused.
 			[none? xsetc s3 2 #"x"]
 			[none? xsetc protect copy "abc" 0 #"x"]
+
+			;; --- checksum methods from an extension -----------------------
+			[did find system/catalog/checksums 'xt-fnv1a32]
+			[#{811C9DC5} = checksum "" 'xt-fnv1a32]
+			[#{E40C292C} = checksum "a" 'xt-fnv1a32]
+			[#{BF9CF968} = checksum "foobar" 'xt-fnv1a32]
+			;; streamed through the port; READ does not end the computation
+			[p: open checksum:xt-fnv1a32  write p "foo"  read p  write p "bar"  also #{BF9CF968} = read p close p]
+			;; HMAC from the same callbacks
+			[#{FAF6557C} = checksum/with "foobar" 'xt-fnv1a32 "key"]
+			;; the same spec again is accepted, anything else under a taken
+			;; name, or an invalid spec, is refused - without an error
+			[xcsreg "xt-fnv1a32" 0]
+			[not xcsreg "xt-fnv1a32" 1]
+			[not xcsreg "md5" 0]
+			[not xcsreg "crc32" 0]
+			[not xcsreg "xt-bad" 2]
+			[not xcsreg "xt-bad" 3]
+			[not xcsreg "xt-bad" 4]
+			[not error? try [xcsreg "md5" 0]]
+			;; a built-in is replaced only on purpose (xxh32 stays replaced
+			;; for the rest of this session)
+			[either find system/catalog/checksums 'xxh32 [
+				all [xcsreg "xxh32" 5  #{E40C292C} = checksum "a" 'xxh32]
+			][true]]
 		]
 		summary
 	]

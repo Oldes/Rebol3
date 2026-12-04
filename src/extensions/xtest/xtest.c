@@ -128,6 +128,13 @@ int Xtest_Init(void) {
 	spec.mold     = XTestContext_mold;
 	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
 
+	{
+		REBCSP spec;
+		Xtest_Fnv_Spec(&spec);
+		if (RL_REGISTER_CHECKSUM(cb_cast("xt-fnv1a32"), &spec, sizeof(spec)) == (REBCNT)-1)
+			return FALSE;
+	}
+	
 	// DEFINE_DEV leaves flags zeroed, so ask for polling before registering.
 	SET_FLAG(Dev_XTest.flags, RDO_AUTO_POLL);
 	Xtest_Dev_Id = RL_REGISTER_DEVICE(&Dev_XTest, sizeof(REBDEV));

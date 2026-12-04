@@ -1033,3 +1033,52 @@ COMMAND cmd_xtest_xdo(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1) = (REBYTE)(t < 0 ? -t : t);
 	return RXR_VALUE;
 }
+
+
+//== checksum method ==========================================================
+
+// FNV-1a 32, big-endian digest - small, with well-known test vectors.
+static void Xtest_Fnv_Init(void *c) { *(u32*)c = 0x811C9DC5u; }
+
+static void Xtest_Fnv_Update(void *c, REBYTE *data, REBCNT len) {
+	u32 h = *(u32*)c;
+	while (len--) { h ^= *data++; h *= 0x01000193u; }
+	*(u32*)c = h;
+}
+
+static void Xtest_Fnv_Final(void *c, REBYTE *out) {
+	u32 h = *(u32*)c;
+	out[0] = (REBYTE)(h >> 24); out[1] = (REBYTE)(h >> 16);
+	out[2] = (REBYTE)(h >> 8);  out[3] = (REBYTE)h;
+}
+
+void Xtest_Fnv_Spec(REBCSP *spec) {
+	CLEARS(spec);
+	spec->digest_size = 4;
+	spec->ctx_size    = sizeof(u32);
+	spec->block_size  = 64;
+	spec->init   = Xtest_Fnv_Init;
+	spec->update = Xtest_Fnv_Update;
+	spec->final  = Xtest_Fnv_Final;
+}
+
+// Registers a variant of the FNV spec under a name; true when accepted.
+COMMAND cmd_xtest_xcsreg(RXIFRM *frm, void *ctx) {
+	struct { REBCSP spec; REBYTE extra[8]; } buf;
+	REBYTE *name = NULL;
+	u32 size = sizeof(REBCSP);
+
+	CLEARS(&buf);
+	Xtest_Fnv_Spec(&buf.spec);
+	switch (RXA_INT64(frm, 2)) {
+	case 1: buf.spec.ctx_size = 8; break;                    // another spec
+	case 2: buf.spec.digest_size = 0; break;                 // invalid size
+	case 3: buf.spec.block_size = 2; break;                  // block < digest
+	case 4: size = sizeof(buf); buf.extra[0] = 1; break;     // unknown field set
+	case 5: buf.spec.flags |= CHECKSUM_REPLACE; break;       // replace a built-in
+	}
+	RL_GET_STRING(RXA_SERIES(frm, 1), 0, (void**)&name, FALSE);
+	RXA_LOGIC(frm, 1) = RL_REGISTER_CHECKSUM(name, &buf.spec, size) != (REBCNT)-1;
+	RXA_TYPE(frm, 1)  = RXT_LOGIC;
+	return RXR_VALUE;
+}

@@ -1276,7 +1276,9 @@ typedef struct Reb_Handle {
 
 enum Checksum_Flags {
 	CHECKSUM_FINAL_KEEPS_STATE = 1 << 0, // final does not modify the state (no copy is made for it)
+	CHECKSUM_REPLACE           = 1 << 1, // registration may replace a built-in method of the same name
 };
+#define CHECKSUM_KNOWN_FLAGS (CHECKSUM_FINAL_KEEPS_STATE | CHECKSUM_REPLACE)
 
 typedef struct rebol_checksum_spec {
 	u32  digest_size;  // result size in bytes, 1..CHECKSUM_MAX_SIZE
@@ -1289,7 +1291,6 @@ typedef struct rebol_checksum_spec {
 } REBCSP;
 
 #define CHECKSUM_MAX_SIZE 128
-
 
 /***********************************************************************
 **

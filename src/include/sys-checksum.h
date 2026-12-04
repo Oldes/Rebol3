@@ -143,6 +143,7 @@ typedef struct rebol_checksum_method {
 	REBCNT sym;                                        // canonical word
 	REBCSP spec;
 	REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *);     // optional one-shot
+	REBFLG builtin;                                    // not (yet) replaced by an extension
 } REBCSM;
 
 // A pointer from Find_Checksum is valid only until the next registration.

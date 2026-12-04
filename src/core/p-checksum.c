@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2024 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -106,6 +106,10 @@
 			Checksum_Open(port, method);
 			SET_OPEN(req);
 		}
+		// The state must be the method's: one replaced while the port was
+		// open would read past it. Reopening the port starts afresh.
+		if (!IS_BINARY(ctx) || VAL_TAIL(ctx) != ctx_size) Trap1(RE_INVALID_SPEC, word);
+
 		args = Find_Refines(ds, ALL_WRITE_REFS);
 		arg = D_ARG(2);
 		if (!ANY_BINSTR(arg)) Trap_Arg(arg);
@@ -135,7 +139,10 @@
 	case A_READ:
 	case A_UPDATE:
 		if (!IS_OPEN(req)) return R_NONE;
-
+		// The state must be the method's: one replaced while the port was
+		// open would read past it. Reopening the port starts afresh.
+		if (!IS_BINARY(ctx) || VAL_TAIL(ctx) != ctx_size) Trap1(RE_INVALID_SPEC, word);
+		
 		if (!IS_BINARY(data)) {
 			SET_BINARY(data, Make_Binary(blk_size));
 			VAL_TAIL(data) = blk_size;
