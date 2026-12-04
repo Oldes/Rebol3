@@ -755,5 +755,57 @@ if find system/catalog/ciphers 'AES-128-GCM [
 	]
 ===end-group===
 
+if find system/catalog/ciphers 'CHACHA20 [
+===start-group=== "ChaCha20: generic path"
+	k: #{1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0}
+	i: #{000000000000000000000002 0000002A} ; RFC 7539 #3, counter 42
+	p: #{2754776173206272696c6c69672c20616e642074686520736c6974687920746f7665730a44}
+	c: #{62e6347f95ed87a45ffae7426f27a1df5fb69110044c0d73118effa95b01e5cf166d3df2d7}
+
+	--test-- "Output comes at once, with the input's length"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: :k init-vector: :i]
+		--assert (copy/part c 5) = read write port copy/part p 5 ; no 16 byte buffering
+		--assert (skip c 5) = take write port skip p 5           ; no padding
+		close port
+
+	--test-- "A new message needs a new IV"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: :k init-vector: :i]
+		--assert c = take write port p
+		--assert all [
+			error? e: try [write port p]
+			e/id = 'crypt-failed
+			e/arg2 = 'init-vector
+		]
+		modify port 'iv :i
+		--assert c = take write port p
+		close port
+
+	--test-- "Decrypting is the same operation"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 direction: 'decrypt key: :k init-vector: :i]
+		--assert p = take write port c
+		close port
+
+	--test-- "12 byte IV starts with counter 0"
+		port: open [
+			scheme: 'crypt algorithm: 'CHACHA20
+			key: #{0000000000000000000000000000000000000000000000000000000000000000}
+			init-vector: #{000000000000000000000000}
+		]
+		--assert #{76B8E0ADA0F13D90405D6AE55386BD28} = take write port #{00000000000000000000000000000000}
+		close port
+
+	--test-- "Key and IV lengths"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: copy/part k 16 init-vector: :i]
+		--assert all [error? e: try [write port p]  e/arg2 = 'key]
+		modify port 'key :k
+		modify port 'iv #{0000000000000000}             ; too short
+		--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+		modify port 'iv #{00000000000000000000000000}   ; 13 bytes: refused by the cipher
+		--assert all [error? e: try [write port p]  e/id = 'crypt-failed]
+		modify port 'iv :i
+		--assert c = take write port p
+		close port
+===end-group===
+]
 
 ~~~end-file~~~

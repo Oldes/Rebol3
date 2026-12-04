@@ -228,6 +228,31 @@ static int des3_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
 static void des3_free(void *ctx) { mbedtls_des3_free(&((BLOCK_CTX *)ctx)->c.des3); }
 #endif
 
+#ifdef MBEDTLS_CHACHA20_C
+/***********************************************************************
+**
+**	ChaCha20 (stream): a 12 byte nonce starts with counter 0, or 16 bytes
+**	are the nonce followed by the initial counter (big endian).
+**
+***********************************************************************/
+static int chacha20_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc)
+{
+	mbedtls_chacha20_context *c = (mbedtls_chacha20_context *)ctx;
+	int r;
+	UNUSED(enc); // the same operation both ways
+	if (iv_len != 12 && iv_len != 16) return MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+	mbedtls_chacha20_init(c);
+	r = mbedtls_chacha20_setkey(c, key);
+	if (r) return r;
+	return mbedtls_chacha20_starts(c, iv, iv_len == 16 ? MBEDTLS_GET_UINT32_BE(iv, 12) : 0);
+}
+static int chacha20_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	return mbedtls_chacha20_update((mbedtls_chacha20_context *)ctx, len, in, out);
+}
+static void chacha20_free(void *ctx) { mbedtls_chacha20_free((mbedtls_chacha20_context *)ctx); }
+#endif
+
 // init wrappers: one per family, key size and mode
 #define BLOCK_INIT(fam, bits, cbc) \
 	static int fam##_##bits##_##cbc##_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc) \
@@ -297,6 +322,10 @@ static REBCIM Builtin_Ciphers[] = {
 	BLOCK_SPEC(SYM_DES_CBC,  des,  64,  1, 8),
 	BLOCK_SPEC(SYM_DES3_CBC, des3, 192, 1, 8),
 #endif
+#endif
+#ifdef MBEDTLS_CHACHA20_C
+	{SYM_CHACHA20, {sizeof(mbedtls_chacha20_context), 32, 12, 16, 0, 0, 0,
+	                chacha20_init, NULL, chacha20_update, NULL, chacha20_free}},
 #endif
 	{0}
 };
@@ -830,13 +859,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		return;
 	}
 	switch (type) {
-#ifdef MBEDTLS_CHACHA20_C
-	case SYM_CHACHA20:
-		mbedtls_chacha20_free((mbedtls_chacha20_context *)ctx->cipher_ctx);
-		break;
-#endif
-
-
 #ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
 		mbedtls_chachapoly_free((mbedtls_chachapoly_context *)ctx->cipher_ctx);
@@ -941,16 +963,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		ctx->cipher_block_size = 0;
 		break;
 #endif
-
-#ifdef MBEDTLS_CHACHA20_C
-	case SYM_CHACHA20:
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_chacha20_context));
-		mbedtls_chacha20_init((mbedtls_chacha20_context *)ctx->cipher_ctx);
-		ctx->cipher_block_size = 16U;
-		break;
-#endif
-
 
 #ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
@@ -1150,16 +1162,6 @@ failed:
 	}
 #endif
 
-#ifdef MBEDTLS_CHACHA20_C
-	case SYM_CHACHA20:
-		err = mbedtls_chacha20_update((mbedtls_chacha20_context *)ctx->cipher_ctx, len, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += len;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += len;
-		break;
-#endif
-
 #ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
 		if (ctx->state == CRYPT_PORT_NO_DATA) {
@@ -1278,15 +1280,6 @@ failed:
 		ctx->unprocessed_len = 0;
 		break;
 	}
-	#endif
-
-	#ifdef MBEDTLS_CHACHA20_C
-	case SYM_CHACHA20:
-		ret = mbedtls_chacha20_setkey((mbedtls_chacha20_context *)ctx->cipher_ctx, ctx->key);
-		if (ret) return ret;
-		REBCNT counter = MBEDTLS_GET_UINT32_BE(ctx->IV, 12);
-		ret = mbedtls_chacha20_starts((mbedtls_chacha20_context *)ctx->cipher_ctx, ctx->IV, counter);
-		break;
 	#endif
 
 	#ifdef MBEDTLS_CHACHAPOLY_C
