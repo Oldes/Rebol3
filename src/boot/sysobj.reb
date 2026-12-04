@@ -621,6 +621,15 @@ standard: object [
 		length:      ; number of bytes already available to read (from stdio) 
 	]
 
+	crypt-info: construct [
+		algorithm:
+		key-size:    ; exact key length in bytes
+		iv-min:      ; accepted IV lengths in bytes (0 = none)
+		iv-max:
+		block-size:  ; 0 = stream cipher
+		tag-size:    ; AEAD tag length; 0 = not AEAD
+	]
+
 	vector-info: construct [
 		element-type: ; concrete vector element datatype (uint8!, int32!, float64!, ...)
 		signed:       ; false if unsigned (always true for decimals)

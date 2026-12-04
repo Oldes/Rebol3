@@ -924,4 +924,47 @@ if find system/catalog/ciphers 'CHACHA20 [
 ===end-group===
 ]
 
+===start-group=== "QUERY crypt port"
+	--test-- "query an unopened port"
+		--assert 16 = query crypt:aes-128-cbc 'key-size
+		--assert 16 = query crypt:aes-128-cbc 'block-size
+		--assert [iv-min: 16 iv-max: 16 tag-size: 0] = query crypt:aes-128-cbc [iv-min iv-max tag-size]
+		--assert [iv-min: 0 iv-max: 0] = query crypt:aes-256-ecb [iv-min iv-max]
+		--assert 'aes-256-ecb = query crypt:aes-256-ecb 'algorithm
+		--assert [algorithm key-size iv-min iv-max block-size tag-size] = query crypt:aes-128-cbc none
+
+	if find system/catalog/ciphers 'AES-128-GCM [
+	--test-- "query AEAD ciphers"
+		--assert [key-size: 16 iv-min: 1 iv-max: 16 block-size: 0 tag-size: 16]
+			= query crypt:aes-128-gcm [key-size iv-min iv-max block-size tag-size]
+	]
+	if find system/catalog/ciphers 'AES-256-CCM [
+		--assert [key-size: 32 iv-min: 7 iv-max: 13 tag-size: 16]
+			= query crypt:aes-256-ccm [key-size iv-min iv-max tag-size]
+	]
+	if find system/catalog/ciphers 'CHACHA20 [
+		--assert [key-size: 32 iv-min: 12 iv-max: 16 block-size: 0]
+			= query crypt:chacha20 [key-size iv-min iv-max block-size]
+	]
+
+	--test-- "query an open port follows MODIFY"
+		port: open crypt:aes-128-cbc
+		--assert 16 = query port 'key-size
+		modify port 'algorithm 'aes-256-cbc
+		--assert 32 = query port 'key-size
+		--assert 'aes-256-cbc = query port 'algorithm
+		;; an unknown algorithm is refused and the port keeps its cipher
+		--assert false = modify port 'algorithm 'no-such-cipher
+		--assert 'aes-256-cbc = query port 'algorithm
+		;; key and IV of the reported sizes are accepted
+		modify port 'key #{000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F}
+		modify port 'iv  #{000102030405060708090A0B0C0D0E0F}
+		--assert 16 = length? take write port #{00}
+		close port
+
+	--test-- "unknown field"
+		--assert error? try [query crypt:aes-128-cbc 'foo]
+===end-group===
+
+
 ~~~end-file~~~

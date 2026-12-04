@@ -364,6 +364,11 @@ des3-cbc
 
 tag-length
 aad-length
+key-size
+iv-min
+iv-max
+block-size
+tag-size
 
 file-checksum
 

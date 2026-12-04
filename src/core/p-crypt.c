@@ -1181,6 +1181,28 @@ failed:
 
 /***********************************************************************
 **
+*/	static REBOOL Query_Crypt_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void *data)
+/*
+**		Fields of system/standard/crypt-info, from the cipher's spec.
+**
+***********************************************************************/
+{
+	REBCIM *c = (REBCIM *)data;
+	switch (VAL_WORD_CANON(word)) {
+	case SYM_ALGORITHM:  Init_Word(ret, c->sym);              break;
+	case SYM_KEY_SIZE:   SET_INTEGER(ret, c->spec.key_size);   break;
+	case SYM_IV_MIN:     SET_INTEGER(ret, c->spec.iv_min);     break;
+	case SYM_IV_MAX:     SET_INTEGER(ret, c->spec.iv_max);     break;
+	case SYM_BLOCK_SIZE: SET_INTEGER(ret, c->spec.block_size); break;
+	case SYM_TAG_SIZE:   SET_INTEGER(ret, c->spec.tag_size);   break;
+	default: return FALSE;
+	}
+	return TRUE;
+}
+
+
+/***********************************************************************
+**
 */	static int Crypt_Actor(REBVAL *ds, REBVAL *port_value, REBCNT action)
 /*
 ***********************************************************************/
@@ -1211,6 +1233,26 @@ failed:
 			Trap_Port(RE_CANNOT_OPEN, port, 0);
 		}
 		return R_ARG1;
+	}
+	if (action == A_QUERY) {
+		// Works also on a port which is not open: `query crypt:aes-128-gcm`
+		REBCIM  info;
+		REBCIM *c;
+		REBVAL *spec;
+		REBVAL *val;
+		REBCNT  sym = 0;
+		if (ctx) sym = ctx->cipher_type;
+		else {
+			spec = BLK_SKIP(port, STD_PORT_SPEC);
+			val = IS_OBJECT(spec) ? Obj_Value(spec, STD_PORT_SPEC_CRYPT_ALGORITHM) : NULL;
+			if (val && IS_WORD(val)) sym = VAL_WORD_CANON(val);
+		}
+		c = sym ? Find_Cipher(sym) : NULL;
+		if (!c) return R_NONE;
+		info = *c; // a copy: the registry may move while the result is made
+		Query_Fields(port_value, D_ARG(ARG_QUERY_FIELD), Get_System(SYS_STANDARD, STD_CRYPT_INFO),
+			Query_Crypt_Field, &info, D_RET);
+		return R_RET;
 	}
 	if (!ctx) {
 		Trap_Port(RE_NOT_OPEN, port, 0);

@@ -849,7 +849,10 @@ in bytes:
 | `chacha20`                               | 32         | 12, or 16 with the counter | - |
 | `chacha20-poly1305`                      | 32         | 12          | 1-16 (16)  |
 
-The key size is in the name (`-128-`, `-192-`, `-256-`). A 16 byte
+The same values are reported for any cipher, an extension's too, by
+`query`: `query crypt:aes-128-gcm 'key-size`, or `query port [iv-min
+iv-max]` (fields: `algorithm key-size iv-min iv-max block-size
+tag-size`). The key size is also in the name (`-128-`, `-192-`, `-256-`). A 16 byte
 ChaCha20 IV is the 12 byte nonce followed by the initial block counter
 (big endian). Block ciphers zero-pad the last block on `take`.
 
