@@ -54,6 +54,401 @@
 extern int mbedtls_ccm_compare_tags(const unsigned char *tag1, const unsigned char *tag2, size_t tag_len);
 
 
+static REBINT Crypt_Init(CRYPT_CTX *ctx);
+
+/***********************************************************************
+**
+**	Ciphers registered by extensions
+**
+**	A registered name is looked up before the built-in ones, and such a
+**	cipher runs through the generic Ext_* path below: the core buffers
+**	whole blocks, routes the first aad-length bytes to the AAD, holds back
+**	the tag when decrypting and compares it. The extension only transforms
+**	the data (see RL_Register_Cipher).
+**
+***********************************************************************/
+
+typedef struct rebol_cipher_method {
+	REBCNT sym;   // canonical word
+	REBCIS spec;
+} REBCIM;
+
+// Entries are found by name each time: the table may grow (and move).
+static REBCIM *Ciphers = NULL;
+static REBCNT  Ciphers_Size  = 0;
+static REBCNT  Ciphers_Count = 0;
+
+
+/***********************************************************************
+**
+x*/	static REBCIM *Find_Cipher(REBCNT sym)
+/*
+***********************************************************************/
+{
+	REBCNT n;
+	for (n = 0; n < Ciphers_Count; n++) {
+		if (Ciphers[n].sym == sym) return &Ciphers[n];
+	}
+	return NULL;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBFLG Is_Listed_Cipher(REBCNT sym)
+/*
+**		TRUE when the name is in system/catalog/ciphers (a built-in cipher
+**		of this build, or one registered already).
+**
+***********************************************************************/
+{
+	REBVAL *blk = Get_System(SYS_CATALOG, CAT_CIPHERS);
+	REBVAL *val;
+	if (!blk || !IS_BLOCK(blk)) return FALSE;
+	for (val = VAL_BLK_DATA(blk); NOT_END(val); val++) {
+		if (IS_WORD(val) && VAL_WORD_CANON(val) == sym) return TRUE;
+	}
+	return FALSE;
+}
+
+
+/***********************************************************************
+**
+*/	REBCNT Register_Cipher(REBCNT sym, REBCIS *spec)
+/*
+**		Registers a cipher (see RL_Register_Cipher). Returns its registry
+**		index, or NOT_FOUND when refused. Reports failure instead of
+**		trapping: extensions register from their init command.
+**
+***********************************************************************/
+{
+	REBCIM *m;
+	REBCIM *table;
+	REBCNT  size;
+	REBVAL *blk;
+	REBVAL  word;
+
+	if (!sym || !spec) return NOT_FOUND;
+	sym = SYMBOL_TO_CANON(sym);
+
+	if (spec->ctx_size < 1
+	 || spec->key_size < 1 || spec->key_size > MBEDTLS_MAX_KEY_LENGTH
+	 || spec->iv_min > spec->iv_max || spec->iv_max > MBEDTLS_MAX_IV_LENGTH
+	 || spec->block_size > MBEDTLS_MAX_BLOCK_LENGTH
+	 || spec->tag_size > CIPHER_MAX_TAG
+	 || (spec->flags & ~CIPHER_KNOWN_FLAGS)
+	 || !spec->init || !spec->update
+	 || (spec->tag_size && (!spec->aad || !spec->finish))
+	) return NOT_FOUND;
+
+	m = Find_Cipher(sym);
+	if (m) {
+		// The same extension again (loaded twice, its init run again) gives
+		// the same spec; anything else is another cipher of the same name.
+		if (m->spec.ctx_size != spec->ctx_size || m->spec.key_size   != spec->key_size
+		 || m->spec.iv_min   != spec->iv_min   || m->spec.iv_max     != spec->iv_max
+		 || m->spec.block_size != spec->block_size || m->spec.tag_size != spec->tag_size
+		 || m->spec.flags    != spec->flags
+		 || m->spec.init   != spec->init   || m->spec.aad  != spec->aad
+		 || m->spec.update != spec->update || m->spec.finish != spec->finish
+		 || m->spec.free   != spec->free
+		) return NOT_FOUND;
+		return (REBCNT)(m - Ciphers);
+	}
+	// A built-in cipher wins, unless replacing it is asked for. (A name
+	// compiled out of this build is not listed, so it may be provided.)
+	if (Is_Listed_Cipher(sym) && !(spec->flags & CIPHER_REPLACE)) return NOT_FOUND;
+
+	if (Ciphers_Count >= Ciphers_Size) {
+		size  = Ciphers_Size ? Ciphers_Size * 2 : 8;
+		table = (REBCIM *)Make_Clear_Mem(size, sizeof(REBCIM));
+		if (!table) return NOT_FOUND;
+		if (Ciphers) {
+			COPY_MEM(table, Ciphers, Ciphers_Count * sizeof(REBCIM));
+			Free_Mem(Ciphers, Ciphers_Size * sizeof(REBCIM));
+		}
+		Ciphers = table;
+		Ciphers_Size = size;
+	}
+	Ciphers[Ciphers_Count].sym  = sym;
+	Ciphers[Ciphers_Count].spec = *spec;
+
+	if (!Is_Listed_Cipher(sym)) {
+		blk = Get_System(SYS_CATALOG, CAT_CIPHERS);
+		if (blk && IS_BLOCK(blk)) {
+			Init_Word(&word, sym);
+			VAL_SET_LINE(&word);
+			Append_Val(VAL_SERIES(blk), &word);
+		}
+	}
+	return Ciphers_Count++;
+}
+
+
+/***********************************************************************
+**
+*/	void Dispose_Ciphers(void)
+/*
+***********************************************************************/
+{
+	if (Ciphers) Free_Mem(Ciphers, Ciphers_Size * sizeof(REBCIM));
+	Ciphers = NULL;
+	Ciphers_Size = Ciphers_Count = 0;
+}
+
+
+/***********************************************************************
+**
+x*/	static void Ext_Free(CRYPT_CTX *ctx)
+/*
+***********************************************************************/
+{
+	REBCIM *c = Find_Cipher(ctx->cipher_type);
+	if (!ctx->cipher_ctx) return;
+	if (c && c->spec.free) c->spec.free(ctx->cipher_ctx);
+	CLEAR(ctx->cipher_ctx, ctx->ext_ctx_size);
+	free(ctx->cipher_ctx);
+	ctx->cipher_ctx = NULL;
+	ctx->ext_ctx_size = 0;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
+/*
+**		Checks the parameters against the spec - wrong lengths are refused,
+**		never padded - and starts a new message.
+**
+***********************************************************************/
+{
+	REBCIM *c = Find_Cipher(ctx->cipher_type);
+	REBCIS *s;
+
+	if (!c) return CRYPT_ERROR_CIPHER;
+	s = &c->spec;
+	if (ctx->key_given != s->key_size) return CRYPT_ERROR_BAD_KEY;
+	if (ctx->iv_given < s->iv_min || ctx->iv_given > s->iv_max) return CRYPT_ERROR_BAD_IV;
+	if (s->tag_size) {
+		if (ctx->tag_len == 0) ctx->tag_len = s->tag_size;
+		if (ctx->tag_len > s->tag_size) return CRYPT_ERROR_BAD_TAG_LENGTH;
+	}
+	else {
+		if (ctx->tag_len) return CRYPT_ERROR_BAD_TAG_LENGTH;
+		if (ctx->aad_len) return CRYPT_ERROR_BAD_AAD;
+	}
+
+	Ext_Free(ctx); // a previous message
+	ctx->cipher_ctx = calloc(1, s->ctx_size);
+	if (!ctx->cipher_ctx) return CRYPT_ERROR_NO_MEMORY;
+	ctx->ext_ctx_size = s->ctx_size;
+	ctx->cipher_block_size = s->block_size;
+	ctx->aad_left = ctx->aad_len;
+	ctx->held_len = 0;
+	ctx->ext_done = FALSE;
+	ctx->state = CRYPT_PORT_NO_DATA;
+
+	if (s->init(ctx->cipher_ctx, ctx->key, ctx->iv_given ? ctx->IV : NULL,
+			ctx->iv_given, ctx->operation == MBEDTLS_ENCRYPT))
+		return CRYPT_ERROR_CIPHER;
+	return CRYPT_OK;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBINT Ext_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCNT len)
+/*
+**		Passes data to the cipher in whole blocks; the rest waits in
+**		unprocessed_data. The output is appended to the port's buffer.
+**
+***********************************************************************/
+{
+	REBSER *bin = ctx->buffer;
+	REBCNT  blk = s->block_size;
+	REBCNT  n;
+
+	if (len == 0) return CRYPT_OK;
+	if (blk <= 1) {
+		Extend_Series(bin, len);
+		if (s->update(ctx->cipher_ctx, in, len, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		SERIES_TAIL(bin) += len;
+		ctx->state = CRYPT_PORT_HAS_DATA;
+		return CRYPT_OK;
+	}
+	if (ctx->unprocessed_len > 0) {
+		n = MIN(blk - ctx->unprocessed_len, len);
+		COPY_MEM(ctx->unprocessed_data + ctx->unprocessed_len, in, n);
+		ctx->unprocessed_len += n;
+		in  += n;
+		len -= n;
+		if (ctx->unprocessed_len < blk) return CRYPT_OK;
+		Extend_Series(bin, blk);
+		if (s->update(ctx->cipher_ctx, ctx->unprocessed_data, blk, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		SERIES_TAIL(bin) += blk;
+		ctx->unprocessed_len = 0;
+		ctx->state = CRYPT_PORT_HAS_DATA;
+	}
+	n = len - (len % blk);
+	if (n > 0) {
+		Extend_Series(bin, n);
+		if (s->update(ctx->cipher_ctx, in, n, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		SERIES_TAIL(bin) += n;
+		in  += n;
+		len -= n;
+		ctx->state = CRYPT_PORT_HAS_DATA;
+	}
+	if (len > 0) {
+		COPY_MEM(ctx->unprocessed_data, in, len);
+		ctx->unprocessed_len = len;
+	}
+	return CRYPT_OK;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
+/*
+***********************************************************************/
+{
+	REBCIM *c = Find_Cipher(ctx->cipher_type);
+	REBCIS *s;
+	REBCNT  n, total, from_held;
+	REBINT  ret;
+
+	if (!c) return CRYPT_ERROR_CIPHER;
+	s = &c->spec;
+	if (ctx->ext_done) return CRYPT_ERROR_FINISHED;
+
+	// The first aad-length bytes are the additional authenticated data.
+	if (ctx->aad_left > 0) {
+		n = MIN(ctx->aad_left, len);
+		if (s->aad(ctx->cipher_ctx, input, n)) return CRYPT_ERROR_CIPHER;
+		ctx->aad_left -= n;
+		input += n;
+		len   -= n;
+	}
+	if (len == 0) return CRYPT_OK;
+
+	if (ctx->operation == MBEDTLS_ENCRYPT || ctx->tag_len == 0)
+		return Ext_Feed(ctx, s, input, len);
+
+	// Decrypting with a tag: the input ends with it, so the last tag-length
+	// bytes seen so far are held back - they may turn out to be the tag.
+	total = ctx->held_len + len;
+	if (total <= ctx->tag_len) {
+		COPY_MEM(ctx->held + ctx->held_len, input, len);
+		ctx->held_len = total;
+		return CRYPT_OK;
+	}
+	n = total - ctx->tag_len;               // bytes now known to be ciphertext
+	from_held = MIN(ctx->held_len, n);
+	ret = Ext_Feed(ctx, s, ctx->held, from_held);
+	if (ret) return ret;
+	memmove(ctx->held, ctx->held + from_held, ctx->held_len - from_held);
+	ctx->held_len -= from_held;
+	ret = Ext_Feed(ctx, s, input, n - from_held);
+	if (ret) return ret;
+	input += n - from_held;
+	len   -= n - from_held;
+	COPY_MEM(ctx->held + ctx->held_len, input, len);
+	ctx->held_len += len;                   // == tag_len
+	return CRYPT_OK;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
+/*
+**		Ends the message: the last (zero padded) block, then the tag -
+**		appended when encrypting, compared when decrypting.
+**
+***********************************************************************/
+{
+	REBCIM *c = Find_Cipher(ctx->cipher_type);
+	REBCIS *s;
+	REBSER *bin = ctx->buffer;
+	REBYTE  tag[CIPHER_MAX_TAG];
+	REBYTE  diff = 0;
+	REBCNT  n;
+	REBINT  ret;
+
+	if (!c) return CRYPT_ERROR_CIPHER;
+	s = &c->spec;
+	if (ctx->state == CRYPT_PORT_NEEDS_INIT) {
+		ret = Crypt_Init(ctx);     // an empty message
+		if (ret) return ret;
+	}
+	if (ctx->ext_done) return CRYPT_OK;
+	ctx->ext_done = TRUE;          // also when failing below: a new message needs a new init
+	if (ctx->aad_left > 0) return CRYPT_ERROR_BAD_AAD;
+
+	if (ctx->unprocessed_len > 0) {
+		// pad with zeros (as the built-in block ciphers do)
+		CLEAR(ctx->unprocessed_data + ctx->unprocessed_len, s->block_size - ctx->unprocessed_len);
+		Extend_Series(bin, s->block_size);
+		if (s->update(ctx->cipher_ctx, ctx->unprocessed_data, s->block_size, BIN_TAIL(bin)))
+			return CRYPT_ERROR_CIPHER;
+		SERIES_TAIL(bin) += s->block_size;
+		ctx->unprocessed_len = 0;
+	}
+	if (ctx->tag_len > 0) {
+		if (s->finish(ctx->cipher_ctx, tag, ctx->tag_len)) return CRYPT_ERROR_CIPHER;
+		if (ctx->operation == MBEDTLS_ENCRYPT) {
+			Extend_Series(bin, ctx->tag_len);
+			COPY_MEM(BIN_TAIL(bin), tag, ctx->tag_len);
+			SERIES_TAIL(bin) += ctx->tag_len;
+		}
+		else {
+			if (ctx->held_len != ctx->tag_len) diff = 1;  // input shorter than a tag
+			for (n = 0; n < ctx->held_len && n < ctx->tag_len; n++)
+				diff |= tag[n] ^ ctx->held[n];             // constant time
+		}
+		CLEAR(tag, sizeof(tag));
+		if (diff) return CRYPT_ERROR_AUTH;
+	}
+	ctx->state = CRYPT_PORT_HAS_DATA;  // also when there is no output (empty message)
+	return CRYPT_OK;
+}
+
+
+/***********************************************************************
+**
+x*/	static void Ext_Raise(CRYPT_CTX *ctx)
+/*
+**		Errors of an extension cipher are raised, not left for READ to
+**		report as none.
+**
+***********************************************************************/
+{
+	REBCNT why;
+
+	switch (ctx->error) {
+	case CRYPT_ERROR_AUTH:
+		// Output which failed authentication must not be handed out.
+		CLEAR(BIN_HEAD(ctx->buffer), SERIES_TAIL(ctx->buffer));
+		SERIES_TAIL(ctx->buffer) = 0;
+		ctx->state = CRYPT_PORT_NO_DATA;
+		Trap0(RE_CRYPT_AUTH);
+	case CRYPT_ERROR_NO_MEMORY:
+		Trap0(RE_NO_MEMORY);
+	case CRYPT_ERROR_BAD_KEY:        why = SYM_KEY; break;
+	case CRYPT_ERROR_BAD_IV:
+	case CRYPT_ERROR_FINISHED:       why = SYM_INIT_VECTOR; break; // a new message needs a new IV
+	case CRYPT_ERROR_BAD_TAG_LENGTH: why = SYM_TAG_LENGTH; break;
+	case CRYPT_ERROR_BAD_AAD:        why = SYM_AAD_LENGTH; break;
+	default:                         why = SYM_ALGORITHM;
+	}
+	DS_SKIP;
+	Init_Word(DS_TOP, ctx->cipher_type);
+	DS_SKIP;
+	Init_Word(DS_TOP, why);
+	Trap2(RE_CRYPT_FAILED, DS_TOP - 1, DS_TOP);
+}
+
+
 /***********************************************************************
 **
 */	static mbedtls_cipher_id_t get_cipher_id(REBCNT sym)
@@ -119,6 +514,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 	ctx->state = CRYPT_PORT_NEEDS_INIT;
 	if (IS_NONE(val)) {
 		CLEAR(&ctx->key, MBEDTLS_MAX_KEY_LENGTH);
+		ctx->key_given = 0;
 		return TRUE;
 	}
 	if (IS_STRING(val) || IS_BINARY(val)) {
@@ -126,6 +522,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		bin = VAL_BIN_AT(val);
 	}
 	if (bin && len > 0) {
+		ctx->key_given = len; // as given: extension ciphers refuse a wrong length
 		if (len > MBEDTLS_MAX_KEY_LENGTH)
 			len = MBEDTLS_MAX_KEY_LENGTH;
 		CLEAR(&ctx->key, MBEDTLS_MAX_KEY_LENGTH);
@@ -148,10 +545,12 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		CLEAR(&ctx->IV, MBEDTLS_MAX_IV_LENGTH);
 		CLEAR(&ctx->nonce, MBEDTLS_MAX_IV_LENGTH);
 		ctx->IV_len = 0;
+		ctx->iv_given = 0;
 		return TRUE;
 	}
 	if (IS_BINARY(val)) {
 		len = VAL_LEN(val);
+		ctx->iv_given = len; // as given: extension ciphers refuse a wrong length
 		if (len > 0) {
 			if (len > MBEDTLS_MAX_IV_LENGTH)
 				len = MBEDTLS_MAX_IV_LENGTH;
@@ -195,6 +594,10 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 	REBCNT type = ctx->cipher_type;
 	if (ctx->cipher_ctx == NULL) return;
 	ctx->state = CRYPT_PORT_CLOSED;
+	if (ctx->ext) {
+		Ext_Free(ctx);
+		return;
+	}
 	switch (type) {
 	case SYM_AES_128_ECB:
 	case SYM_AES_192_ECB:
@@ -263,6 +666,16 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		free_crypt_cipher_context(ctx);
 	}
 	ctx->state = CRYPT_PORT_NEEDS_INIT;
+
+	// A registered cipher is looked up first (it may replace a built-in one).
+	if (Find_Cipher(type)) {
+		ctx->ext = TRUE;
+		ctx->cipher_type = type;
+		ctx->cipher_block_size = Find_Cipher(type)->spec.block_size;
+		return TRUE;
+	}
+	ctx->ext = FALSE;
+
 	switch (type) {
 
 	case SYM_AES_128_ECB:
@@ -810,6 +1223,8 @@ failed:
 	ctx->state = CRYPT_PORT_NO_DATA;
 	ctx->error = 0;
 
+	if (ctx->ext) return Ext_Init(ctx);
+
 	switch (ctx->cipher_type) {
 
 	case SYM_AES_128_ECB:
@@ -968,6 +1383,8 @@ failed:
 	REBINT  ret = CRYPT_OK;
 	size_t  olen = 0;
 
+	if (ctx->ext) return Ext_Update(ctx);
+
 	bin = ctx->buffer;
 
 #ifdef MBEDTLS_CHACHAPOLY_C
@@ -1029,6 +1446,8 @@ failed:
 		ret = Crypt_Init(ctx);
 		if (ret) return ret;
 	}
+
+	if (ctx->ext) return Ext_Write(ctx, input, len);
 
 	if (len == 0) {
 		// it is valid to encrypt empty message
@@ -1133,12 +1552,14 @@ failed:
 			Trap_Port(RE_FEATURE_NA, port, 0);
 		}
 		ctx->error = Crypt_Write(ctx, VAL_BIN_AT(arg1), VAL_LEN(arg1));
+		if (ctx->ext && ctx->error) Ext_Raise(ctx);
 		break;
 
 	case A_TAKE:
 		// `take` is same like `read`, but also calls `update` to process also
 		//  yet not processed data from the unprocessed buffer
 		ctx->error = Crypt_Update(ctx);
+		if (ctx->ext && ctx->error) Ext_Raise(ctx);
 	case A_READ:
 		if (ctx->state == CRYPT_PORT_FINISHED) {
 			// result of chacha20-poly1305 is in two steps...
@@ -1162,6 +1583,7 @@ failed:
 
 	case A_UPDATE:
 		ctx->error = Crypt_Update(ctx);
+		if (ctx->ext && ctx->error) Ext_Raise(ctx);
 		return R_ARG1;
 
 	case A_CLOSE:

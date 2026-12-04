@@ -1198,6 +1198,9 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
+#ifdef INCLUDE_MBEDTLS
+		Dispose_Ciphers();
+#endif
 		Dispose_Checksums();
 		Free_Mem(PG_Boot_Strs, RS_MAX * sizeof(REBYTE*));
 	}

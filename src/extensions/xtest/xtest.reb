@@ -36,7 +36,7 @@ typedef struct XTest_Context {
 	REBCNT flags;
 } XTEST;
 void Xtest_Fnv_Spec(REBCSP *spec);
-
+void Xtest_Xor_Spec(REBCIS *spec);
 }
 
 ;; ---------------------------------------------------------------------------
@@ -147,13 +147,14 @@ commands: [
 	xgetc:       ["character at a byte index, with the next index (none if none starts there)" s [string!] n [integer!]]
 	xsetc:       ["store a character at a byte index; returns the next index, or none if refused" s [string!] n [integer!] c [char!]]
 	xcsreg:      ["register a variant of the FNV checksum spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad size, 3 block < digest, 4 unknown field, 5 replace"]
+	xcireg:      ["register a variant of the toy cipher spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad key size, 3 key too long, 4 no finish, 5 unknown field"]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: none
+	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: cx: ct: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -871,6 +872,62 @@ mezzanine: [
 			[either find system/catalog/checksums 'xxh32 [
 				all [xcsreg "xxh32" 5  #{E40C292C} = checksum "a" 'xxh32]
 			][true]]
+
+			;; --- ciphers from an extension (with the crypt port only) -----
+			[cx: did find system/catalog/ciphers 'xt-xor  ct: #{78545E5F5F1D12695D5B555719393A33D2D20751}  true]
+			;; encrypt in uneven pieces: the first 2 bytes are AAD, whole blocks
+			;; go to the cipher, the last one is zero padded, the tag appended
+			[any [not cx  all [
+				c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'encrypt key: "12345678" init-vector: #{01020304}]
+				modify c 'aad-length 2
+				write c #{AABB48}  write c to binary! "ello, Rebol!"
+				ct = take c
+			]]]
+			;; without AAD only the tag differs
+			[any [not cx  all [
+				c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'encrypt key: "12345678" init-vector: #{01020304}]
+				write c to binary! "Hello, Rebol!"
+				#{78545E5F5F1D12695D5B555719393A331648F276} = take c
+			]]]
+			;; decrypt: the tag is held back from the input and checked on TAKE
+			[any [not cx  all [
+				c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'decrypt key: "12345678" init-vector: #{01020304}]
+				modify c 'aad-length 2
+				write c #{AABB}  write c copy/part ct 7  write c skip ct 7
+				(append to binary! "Hello, Rebol!" #{000000}) = take c
+			]]]
+			;; a modified message (here its tag) fails authentication - an error
+			[any [not cx  all [
+				c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'decrypt key: "12345678" init-vector: #{01020304}]
+				modify c 'aad-length 2
+				write c #{AABB}  write c head change back tail copy ct #{00}
+				e: try [take c]
+				all [error? e  e/id = 'crypt-auth]
+			]]]
+			;; wrong lengths are refused, never padded
+			[any [not cx  all [
+				e: try [c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'encrypt key: "1234567"]  write c #{00}]
+				all [e/id = 'crypt-failed  e/arg2 = 'key]
+			]]]
+			[any [not cx  all [
+				e: try [c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'encrypt key: "12345678" init-vector: #{000102030405060708}]  write c #{00}]
+				all [e/id = 'crypt-failed  e/arg2 = 'init-vector]
+			]]]
+			;; a new message after TAKE needs a new init (IV)
+			[any [not cx  all [
+				c: open [scheme: 'crypt algorithm: 'xt-xor direction: 'encrypt key: "12345678"]
+				write c #{00}  take c
+				e: try [write c #{00}]
+				all [e/id = 'crypt-failed  e/arg2 = 'init-vector]
+			]]]
+			;; registration rules - like checksum methods
+			[any [not cx  xcireg "xt-xor" 0]]
+			[any [not cx  not xcireg "xt-xor" 1]]
+			[any [not cx  not xcireg "aes-128-cbc" 0]]
+			[any [not cx  not xcireg "xt-bad" 2]]
+			[any [not cx  not xcireg "xt-bad" 3]]
+			[any [not cx  not xcireg "xt-bad" 4]]
+			[any [not cx  not xcireg "xt-bad" 5]]
 		]
 		summary
 	]

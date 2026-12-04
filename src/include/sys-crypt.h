@@ -94,6 +94,15 @@ typedef enum {
 	CRYPT_ERROR_BAD_BLOCK_SIZE,
 	CRYPT_ERROR_BAD_PROCESSED_SIZE,
 	CRYPT_ERROR_BAD_UNPROCESSED_SIZE,
+	// extension ciphers:
+	CRYPT_ERROR_BAD_KEY,         // key of a wrong length
+	CRYPT_ERROR_BAD_IV,          // IV of a wrong length
+	CRYPT_ERROR_BAD_TAG_LENGTH,
+	CRYPT_ERROR_BAD_AAD,         // AAD for a non-AEAD cipher, or not all of it given
+	CRYPT_ERROR_AUTH,            // tag mismatch
+	CRYPT_ERROR_FINISHED,        // written after TAKE
+	CRYPT_ERROR_CIPHER,          // a callback reported an error
+	CRYPT_ERROR_NO_MEMORY,
 } crypt_port_error_t;
 
 typedef struct crypt_ctx {
@@ -109,6 +118,14 @@ typedef struct crypt_ctx {
 	unsigned int        IV_len;
 	unsigned int        tag_len;
 	unsigned int        aad_len;
+	unsigned int        key_given;   // key and IV lengths as given (extension
+	unsigned int        iv_given;    // ciphers refuse wrong ones)
+	REBFLG              ext;         // a cipher registered by an extension
+	REBFLG              ext_done;    // its message was ended by TAKE
+	size_t              ext_ctx_size;
+	unsigned int        aad_left;    // AAD bytes still to come
+	unsigned int        held_len;    // decrypting: possible tag bytes held back
+	unsigned char       held[CIPHER_MAX_TAG];
 	unsigned int        unprocessed_len;
 	unsigned char       nonce[MBEDTLS_MAX_IV_LENGTH]; // nonce may be changed, like in Camellia cipher!
 	unsigned char       IV[MBEDTLS_MAX_IV_LENGTH];

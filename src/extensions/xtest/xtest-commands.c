@@ -1082,3 +1082,84 @@ COMMAND cmd_xtest_xcsreg(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1)  = RXT_LOGIC;
 	return RXR_VALUE;
 }
+
+//== cipher (a toy - for testing the plumbing only!) ===========================
+
+typedef struct {
+	REBYTE key[8];
+	REBYTE iv[16];
+	u32    iv_len, pos, tag;
+	int    encrypt;
+} XTEST_XOR;
+
+static void Xor_Absorb(XTEST_XOR *x, const REBYTE *d, u32 len) {
+	while (len--) { x->tag ^= *d++; x->tag *= 0x01000193u; }
+}
+static int Xor_Init(void *c, const REBYTE *key, const REBYTE *iv, u32 iv_len, int encrypt) {
+	XTEST_XOR *x = (XTEST_XOR*)c;
+	memcpy(x->key, key, 8);
+	if (iv_len) memcpy(x->iv, iv, iv_len);
+	x->iv_len  = iv_len;
+	x->pos     = 0;
+	x->tag     = 0x811C9DC5u;
+	x->encrypt = encrypt;
+	return 0;
+}
+static int Xor_Aad(void *c, const REBYTE *d, u32 len) {
+	Xor_Absorb((XTEST_XOR*)c, d, len);
+	return 0;
+}
+static int Xor_Update(void *c, const REBYTE *in, u32 len, REBYTE *out) {
+	XTEST_XOR *x = (XTEST_XOR*)c;
+	u32 i;
+	for (i = 0; i < len; i++, x->pos++) {
+		REBYTE k = x->key[x->pos % 8] ^ (x->iv_len ? x->iv[x->pos % x->iv_len] : 0) ^ (REBYTE)x->pos;
+		out[i] = in[i] ^ k;
+		Xor_Absorb(x, x->encrypt ? &out[i] : &in[i], 1);  // tag over the ciphertext
+	}
+	return 0;
+}
+static int Xor_Finish(void *c, REBYTE *tag, u32 tag_len) {
+	XTEST_XOR *x = (XTEST_XOR*)c;
+	REBYTE t[4];
+	u32 i;
+	t[0] = (REBYTE)(x->tag >> 24); t[1] = (REBYTE)(x->tag >> 16);
+	t[2] = (REBYTE)(x->tag >> 8);  t[3] = (REBYTE)x->tag;
+	for (i = 0; i < tag_len; i++) tag[i] = t[i];
+	return 0;
+}
+
+void Xtest_Xor_Spec(REBCIS *spec) {
+	CLEARS(spec);
+	spec->ctx_size   = sizeof(XTEST_XOR);
+	spec->key_size   = 8;
+	spec->iv_min     = 0;
+	spec->iv_max     = 8;
+	spec->block_size = 4;
+	spec->tag_size   = 4;
+	spec->init   = Xor_Init;
+	spec->aad    = Xor_Aad;
+	spec->update = Xor_Update;
+	spec->finish = Xor_Finish;
+}
+
+// Registers a variant of the toy cipher spec under a name; true when accepted.
+COMMAND cmd_xtest_xcireg(RXIFRM *frm, void *ctx) {
+	struct { REBCIS spec; REBYTE extra[8]; } buf;
+	REBYTE *name = NULL;
+	u32 size = sizeof(REBCIS);
+
+	CLEARS(&buf);
+	Xtest_Xor_Spec(&buf.spec);
+	switch (RXA_INT64(frm, 2)) {
+	case 1: buf.spec.block_size = 8; break;                 // another spec
+	case 2: buf.spec.key_size = 0; break;                   // invalid key size
+	case 3: buf.spec.key_size = 100; break;                 // key too long
+	case 4: buf.spec.finish = NULL; break;                  // AEAD without finish
+	case 5: size = sizeof(buf); buf.extra[0] = 1; break;    // unknown field set
+	}
+	RL_GET_STRING(RXA_SERIES(frm, 1), 0, (void**)&name, FALSE);
+	RXA_LOGIC(frm, 1) = RL_REGISTER_CIPHER(name, &buf.spec, size) != (REBCNT)-1;
+	RXA_TYPE(frm, 1)  = RXT_LOGIC;
+	return RXR_VALUE;
+}

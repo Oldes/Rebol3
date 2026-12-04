@@ -1292,6 +1292,35 @@ typedef struct rebol_checksum_spec {
 
 #define CHECKSUM_MAX_SIZE 128
 
+
+/***********************************************************************
+**
+**	CIPHER - a cipher registered for the crypt port
+**
+***********************************************************************/
+
+enum Cipher_Flags {
+	CIPHER_REPLACE = 1 << 0,  // registration may replace a built-in cipher of the same name
+};
+#define CIPHER_KNOWN_FLAGS (CIPHER_REPLACE)
+#define CIPHER_MAX_TAG 16
+
+typedef struct rebol_cipher_spec {
+	u32  ctx_size;    // state size, allocated (zeroed) and freed by the core
+	u32  key_size;    // exact key length in bytes (at most 32; 64 with XTS builds)
+	u32  iv_min;      // accepted IV/nonce lengths in bytes (0 = none), at most 16
+	u32  iv_max;
+	u32  block_size;  // 0 = stream cipher; else only whole blocks are passed (at most 16)
+	u32  tag_size;    // AEAD: tag length (at most 16); 0 = not AEAD
+	u32  flags;       // Cipher_Flags
+	int  (*init)  (void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int encrypt);
+	int  (*aad)   (void *ctx, const REBYTE *data, u32 len);           // AEAD: required
+	int  (*update)(void *ctx, const REBYTE *in, u32 len, REBYTE *out); // out gets len bytes
+	int  (*finish)(void *ctx, REBYTE *tag, u32 tag_len);              // AEAD: required
+	void (*free)  (void *ctx);                                        // optional
+} REBCIS;  // callbacks return 0 on success
+
+
 /***********************************************************************
 **
 **	LIBRARY -- External library management structures

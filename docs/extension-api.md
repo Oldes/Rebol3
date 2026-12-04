@@ -762,7 +762,73 @@ if (RL_REGISTER_CHECKSUM(cb_cast("my-hash"), &spec, sizeof(spec)) == NOT_FOUND)
   session. An open checksum port of a replaced method raises an error and must
   be reopened.
 
-## 13. Limitations
+## 13. Ciphers *(matrix)*
+
+An extension can add a cipher - block, stream or AEAD - for the crypt port.
+It is used like a built-in one and listed in `system/catalog/ciphers`:
+
+```rebol
+port: open [scheme: 'crypt algorithm: 'my-cipher direction: 'encrypt key: key init-vector: iv]
+modify port 'aad-length 16      ; AEAD: the first 16 bytes written are AAD
+write port aad-and-plaintext
+ciphertext-and-tag: take port
+```
+
+```c
+REBCIS spec;
+CLEARS(&spec);
+spec.ctx_size   = sizeof(MY_STATE); // allocated (zeroed) and freed by the core
+spec.key_size   = 32;               // exact key length (at most 32; 64 with XTS builds)
+spec.iv_min     = 12;               // accepted IV/nonce lengths (0..16)
+spec.iv_max     = 12;
+spec.block_size = 0;                // 0 = stream; else whole blocks only (at most 16)
+spec.tag_size   = 16;               // AEAD tag length (at most 16); 0 = not AEAD
+spec.init   = My_Init;    // (ctx, key, iv, iv_len, encrypt)
+spec.aad    = My_Aad;     // (ctx, data, len)            - required for AEAD
+spec.update = My_Update;  // (ctx, in, len, out)         - out gets len bytes
+spec.finish = My_Finish;  // (ctx, tag, tag_len)         - required for AEAD
+spec.free   = My_Free;    // (ctx)                       - optional
+if (RL_REGISTER_CIPHER(cb_cast("my-cipher"), &spec, sizeof(spec)) == NOT_FOUND)
+	...; // refused - or a build without the crypt port
+```
+
+All callbacks return 0 on success. The extension only transforms data; the
+core does the rest, the same way for every registered cipher:
+
+- **Parameters.** The key and IV must have exactly the accepted lengths -
+  they are refused, never padded or cut. `tag-length` defaults to
+  `tag_size` and may be set shorter; a non-AEAD cipher refuses `tag-length`
+  and `aad-length`.
+- **Data.** The first `aad-length` bytes written go to `aad`. `update` gets
+  whole blocks only (any length for a stream cipher); the rest is buffered.
+  On `take` the last partial block is zero-padded, as with the built-in
+  block ciphers - padding schemes are the caller's job.
+- **Encrypting.** `take` calls `finish` and appends the tag to the output.
+- **Decrypting.** The input is the ciphertext followed by the tag. The core
+  holds back the last `tag-length` bytes, and on `take` compares them with
+  the tag from `finish` in constant time. A mismatch raises `crypt-auth`
+  and the output is wiped. Output returned by `read` before `take` is **not
+  authenticated yet** - do not use it before `take` succeeded.
+- **Messages.** After `take` the message is finished: writing again raises
+  `crypt-failed` naming `init-vector`, as a new message needs a new IV (set
+  it with `modify`, or reopen the port).
+- **Errors.** Wrong parameters, or a callback returning nonzero, raise
+  `crypt-failed` with the cipher's name and the field at fault (`key`,
+  `init-vector`, `tag-length`, `aad-length`, or `algorithm`).
+- **Registration** follows the rules of checksum methods: `sizeof(REBCIS)`
+  as the third argument, the same spec again returns the same id, another
+  spec under a registered name is refused, nothing raises an error. A name in
+  `system/catalog/ciphers` (a built-in cipher of this build) is refused unless
+  `CIPHER_REPLACE` is set; a cipher compiled out of the build is not listed,
+  so an extension may provide it. Registering returns `NOT_FOUND` in builds
+  without the crypt port.
+- `free` runs when the port is closed or collected, possibly during garbage
+  collection: it must not call into Rebol.
+
+The built-in ciphers keep their own behaviours, which differ by mode (for
+example the built-in GCM appends the computed tag also when decrypting).
+
+## 14. Limitations
 
 These are deliberate, but extension authors should know about them.
 

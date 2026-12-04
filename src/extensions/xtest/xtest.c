@@ -134,7 +134,11 @@ int Xtest_Init(void) {
 		if (RL_REGISTER_CHECKSUM(cb_cast("xt-fnv1a32"), &spec, sizeof(spec)) == (REBCNT)-1)
 			return FALSE;
 	}
-	
+	{
+		REBCIS cis;
+		Xtest_Xor_Spec(&cis);
+		RL_REGISTER_CIPHER(cb_cast("xt-xor"), &cis, sizeof(cis)); // NOT_FOUND without the crypt port
+	}
 	// DEFINE_DEV leaves flags zeroed, so ask for polling before registering.
 	SET_FLAG(Dev_XTest.flags, RDO_AUTO_POLL);
 	Xtest_Dev_Id = RL_REGISTER_DEVICE(&Dev_XTest, sizeof(REBDEV));

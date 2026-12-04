@@ -2124,6 +2124,54 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	return (Register_Checksum(sym, &known) == NOT_FOUND) ? NOT_FOUND : sym;
 }
 
+
+/***********************************************************************
+**
+*/	RL_API REBCNT RL_Register_Cipher(const REBYTE *name, REBCIS *spec, u32 spec_size)
+/*
+**	Registers a cipher for the crypt port; the name is added to
+**	system/catalog/ciphers.
+**
+**	Returns:
+**		symbol id of the name, or NOT_FOUND when refused: an invalid name,
+**		a built-in cipher without CIPHER_REPLACE, a name registered with
+**		another spec, an invalid spec, fields this core does not know set,
+**		no memory, or a build without the crypt port. The same spec
+**		registered again returns the same id.
+**	Arguments:
+**		name      - the cipher's name as a c-string
+**		spec      - sizes, flags and callbacks (see REBCIS)
+**		spec_size - sizeof(REBCIS) as the caller sees it
+**	Notes:
+**		The core checks the key and IV lengths, buffers whole blocks,
+**		routes the first aad-length bytes to aad, zero-pads the last block
+**		on TAKE, and appends the tag (encrypting) or holds it back from the
+**		input and compares it in constant time (decrypting). Output READ
+**		before TAKE is not authenticated yet.
+*/
+{
+#ifdef INCLUDE_MBEDTLS
+	REBCIS known;
+	REBCNT sym;
+	REBCNT n;
+
+	if (!name || !spec) return NOT_FOUND;
+	if (spec_size > sizeof(REBCIS)) {
+		const REBYTE *extra = (const REBYTE *)spec + sizeof(REBCIS);
+		for (n = 0; n < spec_size - sizeof(REBCIS); n++)
+			if (extra[n]) return NOT_FOUND;
+	}
+	CLEARS(&known);
+	COPY_MEM(&known, spec, MIN(spec_size, (u32)sizeof(REBCIS)));
+
+	sym = Scan_Word(name, LEN_BYTES(name));
+	if (!sym) return NOT_FOUND;
+	return (Register_Cipher(sym, &known) == NOT_FOUND) ? NOT_FOUND : sym;
+#else
+	return NOT_FOUND;
+#endif
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************
