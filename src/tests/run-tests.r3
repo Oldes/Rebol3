@@ -89,6 +89,7 @@ dt [ ;- delta time
 		%chacha20-test.r3
 		%checksum-test.r3
 		%dh-test.r3
+		%mlkem-test.r3
 		%crypt-test.r3
 		%crypt-port-test.r3
 		%crypt-port-camelia-test.r3

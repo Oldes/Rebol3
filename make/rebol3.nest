@@ -17,7 +17,7 @@ include:  %src/include/
 stack-size: 4194304 ;= 4MB (4 * 1024 * 1024)
 optimize:   2
 
-version: 3.22.20
+version: 3.22.21
 extension-abi: 1
 remove-docstrings: off
 
@@ -651,6 +651,12 @@ include-curves-x: [
 	config: MBEDTLS_ECP_DP_CURVE25519_ENABLED  ; costs 7.6kB
 	config: MBEDTLS_ECP_DP_CURVE448_ENABLED    ; costs 7.6kB; together with CURVE25519 8.1!
 ]
+include-mlkem: [
+	; ML-KEM-768 and ML-KEM-1024 (FIPS 203) using mlkem-native; costs cca 18-24kB
+	define: INCLUDE_MLKEM
+	include: %src/core/mlkem/
+	core-files: %core/u-mlkem.c
+]
 include-des: [
 	config: MBEDTLS_DES_C        ; The DES block cipher.
 	core-files: %core/mbedtls/des.c
@@ -705,6 +711,7 @@ include-cryptography: [
 	:include-curves-x
 
 	:include-rsa
+	:include-mlkem
 	
 	:include-cipher-mode-gcm ; By default just GCM as it is the most secure.
 	:include-pbkdf2          ; Password-Based Key Derivation Function 2

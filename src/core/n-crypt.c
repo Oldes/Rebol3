@@ -40,6 +40,9 @@
 #include "sys-chacha20.h"
 #include "sys-poly1305.h"
 #endif
+#ifdef INCLUDE_MLKEM
+#include "sys-mlkem.h"
+#endif
 
 
 static mbedtls_entropy_context entropy;
@@ -837,6 +840,44 @@ error:
 #endif
 
 
+#ifdef INCLUDE_MLKEM
+/***********************************************************************
+**
+*/	static int MLKEM_Level(const REBVAL *word, MLKEM_SIZES *sizes)
+/*
+**		Returns 768 or 1024 for ML-KEM-768 or ML-KEM-1024, else 0.
+**
+***********************************************************************/
+{
+	int level;
+	switch (VAL_WORD_CANON(word)) {
+	case SYM_ML_KEM_768:  level = 768;  break;
+	case SYM_ML_KEM_1024: level = 1024; break;
+	default: return 0;
+	}
+	return MLKEM_Sizes(level, sizes) ? level : 0;
+}
+
+/***********************************************************************
+**
+*/	static int MLKEM_Level_Of_Key(REBCNT len, REBOOL private_key, MLKEM_SIZES *sizes)
+/*
+**		The level is known from the key length, as all sizes differ.
+**
+***********************************************************************/
+{
+	static const int levels[] = {768, 1024};
+	int n;
+	for (n = 0; n < 2; n++) {
+		if (MLKEM_Sizes(levels[n], sizes)
+			&& len == (private_key ? sizes->private_key : sizes->public_key))
+			return levels[n];
+	}
+	return 0;
+}
+#endif
+
+
 /***********************************************************************
 **
 */	REBNATIVE(generate)
@@ -847,10 +888,11 @@ error:
 **		to make a handle:
 **			RSA: [n: e: d: p: q:] -> rsa-init/private n e d p q
 **			EC:  [private: public:] -> ecdh/init private curve
+**			ML-KEM: [private: public:] -> used directly by MLKEM
 **
 //  generate: native [
 //		"Generates a new key pair and returns its parts as binaries"
-//		type [word!] "RSA, or one of system/catalog/elliptic-curves"
+//		type [word!] "RSA, ML-KEM-768, ML-KEM-1024, or one of system/catalog/elliptic-curves"
 //		/size "RSA modulus size in bits (default 2048)"
 //			bits [integer!]
 //  ]
@@ -861,6 +903,10 @@ error:
 	REBVAL *val_bits = D_ARG(3);
 	REBSER *blk = NULL;
 	REBINT  err = 0;
+#ifdef INCLUDE_MLKEM
+	MLKEM_SIZES ks;
+	int level = MLKEM_Level(val_type, &ks);
+#endif
 
 	if (VAL_WORD_CANON(val_type) == SYM_RSA) {
 #if !defined(INCLUDE_RSA) || !defined(MBEDTLS_GENPRIME)
@@ -891,6 +937,32 @@ error:
 		mbedtls_rsa_free(&rsa);
 #endif
 	}
+#ifdef INCLUDE_MLKEM
+	else if (level) {
+		REBYTE coins[MLKEM_COINS_KEYPAIR];
+		REBSER *pk, *sk;
+		if (ref_size) Trap0(RE_BAD_REFINES); // the level sets the size
+		pk = Make_Binary(ks.public_key);
+		SAVE_SERIES(pk);
+		sk = Make_Binary(ks.private_key);
+		SAVE_SERIES(sk);
+		Crypt_Random_Bytes(coins, sizeof(coins));
+		err = MLKEM_Keypair(level, BIN_DATA(pk), BIN_DATA(sk), coins);
+		CLEAR(coins, sizeof(coins));
+		if (!err) {
+			BIN_LEN(pk) = ks.public_key;
+			BIN_LEN(sk) = ks.private_key;
+			blk = Make_Block(4);
+			SAVE_SERIES(blk);
+			Append_Key_Part(blk, SYM_PRIVATE, BIN_DATA(sk), ks.private_key);
+			Append_Key_Part(blk, SYM_PUBLIC,  BIN_DATA(pk), ks.public_key);
+			UNSAVE_SERIES(blk);
+		}
+		CLEAR(BIN_DATA(sk), ks.private_key);
+		UNSAVE_SERIES(sk);
+		UNSAVE_SERIES(pk);
+	}
+#endif
 	else {
 		mbedtls_ecp_keypair kp;
 		mbedtls_ecp_group_id gid = ECP_GROUP_ID_VAL(val_type);
@@ -919,6 +991,77 @@ error:
 	Set_Block(D_RET, blk);
 	return R_RET;
 }
+
+/***********************************************************************
+**
+*/	REBNATIVE(mlkem)
+/*
+**
+**		Encapsulation returns [ciphertext: shared:], where the ciphertext
+**		is sent to the owner of the private key and the shared secret is
+**		kept. Decapsulation returns the same 32 byte shared secret.
+**		The level (ML-KEM-768 or ML-KEM-1024) is known from the key length.
+**
+**		A modified ciphertext is not reported: decapsulation then returns
+**		another (pseudorandom) secret, as FIPS 203 requires.
+**
+//  mlkem: native [
+//		"ML-KEM key encapsulation (FIPS 203)"
+//		key [binary!] "Public key, or private key with /decaps (both from GENERATE)"
+//		/decaps "Recovers the shared secret from a ciphertext"
+//			ciphertext [binary!]
+//  ]
+***********************************************************************/
+{
+	REBVAL *val_key  = D_ARG(1);
+	REBOOL  ref_dec  = D_REF(2);
+	REBVAL *val_ct   = D_ARG(3);
+#ifndef INCLUDE_MLKEM
+	UNUSED(val_key); UNUSED(ref_dec); UNUSED(val_ct);
+	Trap0(RE_FEATURE_NA);
+	return R_NONE;
+#else
+	MLKEM_SIZES ks;
+	REBYTE ss[MLKEM_SHARED_BYTES];
+	REBYTE *key = VAL_BIN_AT(val_key);
+	int level = MLKEM_Level_Of_Key(VAL_LEN(val_key), ref_dec, &ks);
+	int err;
+
+	if (!level) Trap_Arg(val_key);
+
+	if (ref_dec) {
+		if (VAL_LEN(val_ct) != ks.ciphertext) Trap_Arg(val_ct);
+		err = MLKEM_Decaps(level, ss, VAL_BIN_AT(val_ct), key);
+		// fails only when the private key does not pass its hash check
+		if (err) Trap_Arg(val_key);
+		SET_BINARY(D_RET, Copy_Bytes(ss, MLKEM_SHARED_BYTES));
+	}
+	else {
+		REBYTE coins[MLKEM_COINS_ENCAPS];
+		REBSER *ct = Make_Binary(ks.ciphertext);
+		REBSER *blk;
+		SAVE_SERIES(ct);
+		Crypt_Random_Bytes(coins, sizeof(coins));
+		err = MLKEM_Encaps(level, BIN_DATA(ct), ss, key, coins);
+		CLEAR(coins, sizeof(coins));
+		// fails only when the public key does not pass its modulus check
+		if (err) {
+			UNSAVE_SERIES(ct);
+			Trap_Arg(val_key);
+		}
+		blk = Make_Block(4);
+		SAVE_SERIES(blk);
+		Append_Key_Part(blk, SYM_CIPHERTEXT, BIN_DATA(ct), ks.ciphertext);
+		Append_Key_Part(blk, SYM_SHARED, ss, MLKEM_SHARED_BYTES);
+		UNSAVE_SERIES(blk);
+		UNSAVE_SERIES(ct);
+		Set_Block(D_RET, blk);
+	}
+	CLEAR(ss, sizeof(ss));
+	return R_RET;
+#endif
+}
+
 
 /***********************************************************************
 **

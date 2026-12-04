@@ -316,6 +316,12 @@ secp224k1      ; 224-bit "Koblitz" curve
 secp256k1      ; 256-bit "Koblitz" curve
 curve448       ; Curve448
 
+; key encapsulation (FIPS 203)
+ml-kem-768
+ml-kem-1024
+ciphertext
+shared
+
 init-vector
 
 ; the order is important!
