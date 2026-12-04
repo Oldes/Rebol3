@@ -1,10 +1,10 @@
 REBOL [
-    version: 0.13.0
+    version: 0.14.0
     title: "TLS Protocol"
-    name: 'tls
-    type: 'module
+    name: tls
+    type: module
     options: [delay]
-    date: 28-Oct-2026
+    date: 4-Dec-2026
     file: %tls.reb
     author: "Oldes"
     License: MIT
@@ -747,11 +747,18 @@ decrypt-tls-record: func [
             nonce: nonce xor seq-bytes
             modify decrypt-port 'iv nonce
             write decrypt-port :aad
-            mac: take/last/part data 16
-            data: read write decrypt-port data
-            unless equal? mac take decrypt-port [
-                log-error "Failed to validate MAC after decryption!"
-                cause-TLS-error 'Bad_record_MAC
+            either crypt-method = 'CHACHA20-POLY1305 [
+                mac: take/last/part data 16
+                data: read write decrypt-port data
+                unless equal? mac take decrypt-port [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
+            ] [
+                if error? data: try [take write decrypt-port data] [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
             ]
             trim/tail data
         ] [
@@ -769,13 +776,21 @@ decrypt-tls-record: func [
                 binary/write tail aad reduce ['UI16 (length? data) - 16]
                 write decrypt-port aad
                 log-more ["AAD:      ^[[32m" aad]
-                mac: take/last/part data 16
-                data: read write decrypt-port data
-                unless equal? mac tag: take decrypt-port [
-                    log-debug "Failed to validate MAC after decryption!"
-                    log-debug ["Expected:" mac]
-                    log-debug ["Counted: " tag]
-                    critical-error: 'Bad_record_MAC
+                either crypt-method = 'CHACHA20-POLY1305 [
+                    mac: take/last/part data 16
+                    data: read write decrypt-port data
+                    unless equal? mac tag: take decrypt-port [
+                        log-debug "Failed to validate MAC after decryption!"
+                        log-debug ["Expected:" mac]
+                        log-debug ["Counted: " tag]
+                        critical-error: 'Bad_record_MAC
+                    ]
+                ] [
+                    if error? data: try [take write decrypt-port data] [
+                        log-debug "Failed to validate MAC after decryption!"
+                        critical-error: 'Bad_record_MAC
+                        data: copy #{}
+                    ]
                 ]
             ] [
                 if block-size [

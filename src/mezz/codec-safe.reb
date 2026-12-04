@@ -92,6 +92,7 @@ register-codec [
 		if plen > 0 [
 			port: open [scheme: 'crypt algorithm: :cipher key: :enc-key]
 			modify port 'init-vector iv
+			modify port 'tag-length 0 ;; no AEAD tag: the file has its own HMAC
 			data: take write port data
 			close port
 		]
@@ -184,6 +185,7 @@ register-codec [
 		either plen > 0 [
 			port: open [scheme: 'crypt direction: 'decrypt algorithm: :cipher key: :enc-key]
 			modify port 'init-vector iv
+			modify port 'tag-length 0
 			output: take write/part port at data pos clen
 			close port
 			clear skip output plen
@@ -214,6 +216,16 @@ register-codec [
 			password: checksum password 'sha256
 		]
 
+		;; v1 files were written when the crypt port cut the key and IV
+		;; to the cipher's sizes; it now refuses other lengths
+		name: form cipher
+		password: copy/part password any [
+			all [find name "-128-" 16]
+			all [find name "-192-" 24]
+			32
+		]
+		iv: either find name "-ecb" [none][copy/part head data 16]
+
 		either bytes > 0 [
 			port: open [
 				scheme:    'crypt
@@ -221,7 +233,8 @@ register-codec [
 				algorithm: :cipher
 				key:       :password
 			]
-			modify port 'init-vector copy/part head data 16
+			modify port 'init-vector :iv
+			modify port 'tag-length 0
 
 			output: take write/part port at head data :pos :length; decrypt the data
 			clear skip output bytes ; remove optional padding

@@ -589,53 +589,82 @@ if find system/catalog/ciphers 'AES-256-CCM [
 
 if find system/catalog/ciphers 'AES-128-GCM [
 ===start-group=== "AES-128-GCM"
---test-- "Encrypt/decrypt AES-128-GCM"
-	key:   #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
-	iv:    #{00000003020100A0A1A2A3A4A5}
-	aad:   #{00000000000000011703030528}
-	plain: #{DEADBEAFDEADBEAF}
-	port: open crypt://aes-128-gcm
-	modify port 'key :key
-	modify port 'iv  :iv
-	modify port 'tag-length 16
+	k:    #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
+	i:    #{00000003020100A0A1A2A3A4A5}
+	aad:  #{00000000000000011703030528}
+	p:    #{DEADBEAFDEADBEAF}
+	c:    #{E647A20A318C2C9D}
+	tag:  #{BF0C5A7A09E536B0234153A2E0EE010A}
+
+--test-- "Encrypt: ciphertext from READ, the tag from TAKE"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
 	modify port 'aad-length length? aad
-	write  port :aad
-	write  port :plain
-	crypt: read port
-	tag1:  take port
-	--assert all [crypt = #{E647A20A318C2C9D} tag1 = #{BF0C5A7A09E536B0234153A2E0EE010A}]
-
-	modify port 'direction 'decrypt
 	write port :aad
-	write port :crypt
-	res:   read port
-	tag2:  take port
-	--assert all [res = plain tag2 = tag1]
-
-	modify port 'direction 'encrypt
-	; using shorter AAD this time
-	modify port 'aad-length length? aad: #{decafe00}
-	write port :aad
-	; writing data as multipart...
-	write port #{DEADBEAF}
-	write port #{DEADBEAF}
-	; reading all data at once..
-	crypt: read port
-	tag1:  take port
-
-	modify port 'direction 'decrypt
-	write port :aad
-	write port :crypt
-	res:   read port
-	tag2:  take port
-	--assert all [res = plain tag2 = tag1]
-
+	write port :p
+	--assert c   = read port
+	--assert tag = take port
 	close port
 
---test-- "Encrypt/decrypt AES-128-GCM (no auth)"
+--test-- "Encrypt: TAKE returns ciphertext and tag"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length length? aad
+	--assert (join c tag) = take write port join aad p
+	close port
+
+--test-- "Decrypt: the input ends with the tag, which is checked"
+	port: open [scheme: 'crypt direction: 'decrypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length length? aad
+	write port :aad
+	--assert p = take write port join c tag
+	;; a modified tag
+	modify port 'iv :i
+	write port :aad
+	--assert all [
+		error? e: try [take write port rejoin [c #{00} skip tag 1]]
+		e/id = 'crypt-auth
+	]
+	--assert none? read port ; nothing unauthenticated is left
+	;; a modified AAD
+	modify port 'iv :i
+	write port join #{FF} skip aad 1
+	--assert error? try [take write port join c tag]
+	;; input in pieces: the tag may be split too
+	modify port 'iv :i
+	foreach part reduce [aad copy/part c 3 join skip c 3 copy/part tag 5 skip tag 5] [
+		write port part
+	]
+	--assert p = take port
+	close port
+
+--test-- "Shorter AAD and data in pieces"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length 4
+	write port #{decafe00}
+	write port #{DEADBEAF}
+	write port #{DEADBEAF}
+	--assert (join c #{834EDE070B5E17D8030223ADD27ACED1}) = take port
+	close port
+
+--test-- "Shorter tag"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'tag-length 8
+	--assert #{F6894D1252B4FFD3} = take port ; empty message: only the tag
+	modify port 'tag-length 17
+	modify port 'iv :i
+	--assert all [error? e: try [take write port p]  e/arg2 = 'tag-length]
+	close port
+
+--test-- "A new message needs a new IV"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	take write port p
+	--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+	close port
+
+--test-- "Encrypt/decrypt AES-128-GCM (explicit tag-length 0: no tag)"
 	port: open crypt://aes-128-gcm
 	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
 	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	modify port 'tag-length 0
 	plain: #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
 	crypt: take write port plain
 	--assert crypt == #{F67D24DEA38559C1AAF75406642EB0D3EE83F18A10E321BF}
@@ -643,8 +672,25 @@ if find system/catalog/ciphers 'AES-128-GCM [
 	modify port 'direction 'decrypt
 	--assert plain == take write port :crypt
 	close port
+
+--test-- "The default tag is 16 bytes"
+	port: open crypt://aes-128-gcm
+	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
+	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	--assert #{F67D24DEA38559C1AAF75406642EB0D3EE83F18A10E321BF 3492C58C0FD689BD31FCCBD5799BDF9C}
+		== take write port #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
+	close port
+
+--test-- "Key and IV lengths"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: #{0011} init-vector: :i]
+	--assert all [error? e: try [write port p]  e/arg2 = 'key]
+	modify port 'key :k
+	modify port 'iv #{}
+	--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+	close port
 ===end-group===
 ] ;end if
+
 
 
 ===start-group=== "DES and 3DES"

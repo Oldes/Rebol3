@@ -123,6 +123,7 @@ typedef struct crypt_ctx {
 	REBFLG              ext;         // a cipher registered by an extension
 	REBFLG              ext_done;    // its message was ended by TAKE
 	REBCIS              cis;         // spec of the running cipher, copied at init
+	REBFLG              tag_set;     // tag-length given explicitly (0 = no tag)
 	unsigned int        aad_left;    // AAD bytes still to come
 	unsigned int        held_len;    // decrypting: possible tag bytes held back
 	unsigned char       held[CIPHER_MAX_TAG];
