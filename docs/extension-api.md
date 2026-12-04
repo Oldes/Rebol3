@@ -167,7 +167,7 @@ generator refuses such a spec as well.
 | `RXR_VALUE` | 4 | slot 1, typed by `RXA_TYPE(frm, 1)` |
 | `RXR_BLOCK` | 5 | a block built from slots `1..count` |
 | `RXR_ERROR` | 6 | raises a `command-fail` error with a message (section 7) |
-| `RXR_BAD_ARGS` | 7 | same as `RXR_ERROR` |
+| `RXR_BAD_ARGS` | 7 | raises `invalid-arg` with the message as `arg1` *(matrix)* |
 | `RXR_NO_COMMAND` | 8 | raises `bad-command` *(matrix)* |
 | `RXR_ERROR_VALUE` | 9 | raises the `error!` in slot 1 (section 7) *(matrix)* |
 
@@ -289,10 +289,17 @@ make a malicious extension safe - it is native code in the same process.
   until the next garbage collection (see "When the GC can run" below).
 
 `RL_Get_String(series, index, &ptr, needs_wide)` returns a negative length
-for byte data and a positive one for wide data; with `needs_wide` it widens
-the series **in place**, which changes the argument the caller passed.
+(`-bytes`) for UTF-8 data and a positive one for wide data:
 
-Neither function copies for the byte case, and neither NUL-terminates a view
+- Without `needs_wide`, `ptr` points into the series - the same borrowed
+  view as above.
+- *(matrix)* With `needs_wide`, `ptr` points into a **temporary UTF-16 copy**
+  (native byte order, NUL-terminated, characters past U+FFFF as surrogate
+  pairs) and the length counts 16-bit units. Like the converted copy above,
+  it lives only until the next garbage collection. The caller's series is
+  never changed.
+
+Neither function copies for the UTF-8 case, and neither NUL-terminates a view
 that does not end at the tail. Use the returned length.
 
 ### Forming values
@@ -430,20 +437,18 @@ My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec, sizeof(spec));
 - The fields are **copied** into the host table (`Register_Handle_Spec` in
   `c-handle.c`), so a stack-allocated spec is fine.
 - The return value is the handle name's **word id** (not a table index), or
-  `NOT_FOUND` for an invalid name or a refused spec. Pass this id to
-  `RL_Make_Handle_Context` and compare it with `RXA_HANDLE_TYPE` to
-  type-check arguments.
-- One extension may register several handle types.
-- **Names are global** across the whole interpreter, and registration is
-  first-wins:
-  - Same name, same `size`: the existing registration is returned
-    **unchanged**. The new callbacks are silently ignored.
-  - Same name, different `size`: raises a `handle-exists` error.
-
-  Use names unlikely to collide, such as a prefix with your extension's
-  name. `system/catalog/handles` lists what is registered.
-- At most **64** handle types can be registered in total; the 65th
-  registration **crashes** the interpreter (`RP_MAX_HANDLES`).
+  `NOT_FOUND` for an invalid name, a refused spec or no memory. It never
+  raises an error. Pass this id to `RL_Make_Handle_Context` and compare it
+  with `RXA_HANDLE_TYPE` to type-check arguments.
+- One extension may register several handle types. There is no limit on
+  their number *(matrix)*.
+- **Names are global** across the whole interpreter. *(matrix)* A name may be
+  registered again only with exactly the same spec - size, flags and all
+  callbacks - which is what the same extension does when it is loaded twice
+  or its init runs again; the same id is returned. Any other spec under a
+  registered name is refused with `NOT_FOUND`, so neither extension is
+  silently broken. Use names unlikely to collide, such as a prefix with your
+  extension's name. `system/catalog/handles` lists what is registered.
 
 ### The context's data *(matrix)*
 
@@ -537,8 +542,11 @@ return RXR_ERROR;
 The host copies the bytes into a new string and raises `command-fail` with it
 (`Do_Command` in `f-extension.c`), so a static string is safe. A `NULL`
 message raises the error with `none`. The error is catchable with `try`.
-`RXR_BAD_ARGS` behaves exactly like `RXR_ERROR`. The type of slot 1 is not
-looked at.
+The type of slot 1 is not looked at.
+
+`RXR_BAD_ARGS` takes the message the same way, but raises `script/invalid-arg`
+*(matrix)*, so code can tell bad arguments from other failures by the error's
+id.
 
 ### An error value *(matrix)*
 
@@ -698,7 +706,6 @@ about. They are worth fixing upstream.
 
 - **`RL_Get_Char` is not UTF-8 aware** (it reads a byte of a UTF-8 string),
   while `RL_Set_Char` is.
-- **`RL_Get_String` with `needs_wide`** widens the caller's series in place.
 - **Typesets with types that have no RXT code come back as a superset**
   (section 3).
 - **`RL_Reset` does nothing.** It used to reset the data stack, which was
