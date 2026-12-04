@@ -768,35 +768,47 @@ RL_API void RL_Protect_GC(REBSER *series, u32 flags)
 
 RL_API int RL_Get_String(REBSER *series, u32 index, void **str, REBOOL needs_wide)
 /*
-**	Obtain a pointer into a string (bytes or unicode).
+**	Obtain a pointer into a string, as UTF-8 bytes or as wide (UTF-16) units.
 **
 **	Returns:
-**		The length and type of string. When len > 0, string is unicode.
-**		When len < 0, string is bytes.
+**		The length and kind of the string: len < 0 means -len UTF-8 bytes,
+**		len > 0 means len 16-bit units (REBUNI).
 **  Arguments:
 **		series - string series pointer
-**		index - index from beginning (zero-based)
-**		str   - pointer to first character
-**		needs_wide - unicode string is required, converts if needed
+**		index - index from beginning (zero-based, in bytes for UTF-8)
+**		str   - receives a pointer to the first byte or unit
+**		needs_wide - a wide string is required
 **	Notes:
-**		If the len is less than zero, then the string is optimized to
-**		codepoints (chars) 255 or less for ASCII and LATIN-1 charsets.
-**		Strings are allowed to move in memory. Therefore, you will want
-**		to make a copy of the string if needed.
+**		Strings are UTF-8, and without needs_wide the pointer is into the
+**		series itself. With needs_wide it points into a temporary UTF-16
+**		copy (terminated, in native byte order; characters past U+FFFF are
+**		surrogate pairs), which is not referenced by anything and lives only
+**		until the next garbage collection. The caller's series is never
+**		changed. Strings are allowed to move in memory, so copy the data if
+**		it is needed later.
 */
 {	// ret: len or -len
 	int len = (index >= series->tail) ? 0 : series->tail - index;
+	REBSER *wide;
+#ifdef ENDIAN_LITTLE
+	REBFLG little_endian = TRUE;
+#else
+	REBFLG little_endian = FALSE;
+#endif
 
-	if (BYTE_SIZE(series)) {
-		if (needs_wide) {
-			Widen_String(series);
-		} else {
-			*str = BIN_SKIP(series, index);
-			return -len;
-		}
+	if (!BYTE_SIZE(series)) {
+		// A wide series (only temporary ones are made now) - as it is.
+		*str = UNI_SKIP(series, index);
+		return len;
 	}
-	*str = UNI_SKIP(series, index);
-	return len;
+	if (!needs_wide) {
+		*str = BIN_SKIP(series, index);
+		return -len;
+	}
+	// A copy - widening the series itself would break the UTF-8 string.
+	wide = UTF8_To_UTF16(NULL, BIN_SKIP(series, index), len, little_endian);
+	*str = BIN_HEAD(wide);
+	return SERIES_TAIL(wide) / sizeof(REBUNI);
 }
 
 RL_API int RL_Get_UTF8_String(REBSER *series, u32 index, void **str)
@@ -813,7 +825,9 @@ RL_API int RL_Get_UTF8_String(REBSER *series, u32 index, void **str)
 **		Strings are allowed to move in memory. Therefore, you will want
 **		to make a copy of the string if needed.
 **
-**	This function should be DEPRECATED! All strings should be UTF-8 encoded now.
+**	All strings are UTF-8, so the pointer is into the series itself; only
+**	a (temporary) wide series is converted, into a copy which lives until
+**	the next garbage collection.
 */
 {
 	int len = (index >= series->tail) ? 0 : series->tail - index;

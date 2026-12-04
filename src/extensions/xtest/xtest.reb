@@ -141,13 +141,14 @@ commands: [
 	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
 	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
 	xbadargs:    ["return RXR_BAD_ARGS with a message"]
+	xwide:       ["length and first unit of a string as RL_Get_String gives it" s [string!] /wide "ask for a wide string"]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: none
+	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -808,6 +809,19 @@ mezzanine: [
 			[e: try [do-commands [xbadargs]]  e/id = 'invalid-arg]
 			;; ...while RXR_ERROR stays command-fail.
 			[h: hndl1  e: try [hob2 h]  e/id = 'command-fail]
+
+			;; --- RL_Get_String --------------------------------------------
+			;; UTF-8 bytes from the series itself (ž and ť are 2 bytes each)...
+			[[-6 197] = xwide "žluť"]
+			;; ...or wide units: characters, ž is U+017E...
+			[[4 382] = xwide/wide "žluť"]
+			;; ...counted from the (byte) index...
+			[[3 108] = xwide/wide next "žluť"]
+			;; ...with a character past U+FFFF as a surrogate pair.
+			[[3 97] = xwide/wide "a😀"]
+			;; The caller's string is not touched (it used to be widened byte
+			;; by byte, which broke it).
+			[s2: "žluť"  xwide/wide s2  all [s2 = "žluť"  4 = length? s2]]
 		]
 		summary
 	]
