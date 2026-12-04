@@ -50,21 +50,17 @@
     )
 #endif
 
-// This function was defined as `static` in the mbedtls sources, but I want to use it here as well.
-
-
 static REBINT Crypt_Init(CRYPT_CTX *ctx);
 
 /***********************************************************************
 **
-**	Ciphers registered by extensions, and the built-in ones moved to
-**	the same path
+**	Ciphers: the built-in ones and those registered by extensions
 **
-**	A registered name is looked up before the built-in ones, and such a
-**	cipher runs through the generic Ext_* path below: the core buffers
-**	whole blocks, routes the first aad-length bytes to the AAD, holds back
-**	the tag when decrypting and compares it. The extension only transforms
-**	the data (see RL_Register_Cipher).
+**	A registered name is looked up before the built-in ones. Every cipher
+**	runs through the same Cipher_* path below: the core checks the key and
+**	IV lengths, buffers whole blocks, routes the first aad-length bytes to
+**	the AAD, holds back the tag when decrypting and compares it. A cipher
+**	only transforms the data (see RL_Register_Cipher).
 **
 ***********************************************************************/
 
@@ -432,7 +428,7 @@ BLOCK_INIT(des, 64, 1) BLOCK_INIT(des3, 192, 1)
 #endif
 #endif
 
-// {sym, {ctx_size, key_size, iv_min, iv_max, block_size, tag_size, flags, init, aad, update, finish, free}}
+// {sym, {ctx_size, key_size, iv_min, iv_max, block_size, tag_size, flags, init, aad, update, finish, free, lengths}}
 #define BLOCK_SPEC(sym, fam, bits, cbc, blk) \
 	{sym, {sizeof(BLOCK_CTX), bits / 8, cbc ? blk : 0, cbc ? blk : 0, blk, 0, 0, \
 	       fam##_##bits##_##cbc##_init, NULL, fam##_update, NULL, fam##_free}}
@@ -653,7 +649,7 @@ x*/	static REBFLG Is_Listed_Cipher(REBCNT sym)
 
 /***********************************************************************
 **
-x*/	static void Ext_Free(CRYPT_CTX *ctx)
+x*/	static void Cipher_Free(CRYPT_CTX *ctx)
 /*
 ***********************************************************************/
 {
@@ -667,7 +663,7 @@ x*/	static void Ext_Free(CRYPT_CTX *ctx)
 
 /***********************************************************************
 **
-x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
+x*/	static REBINT Cipher_Init(CRYPT_CTX *ctx)
 /*
 **		Checks the parameters against the spec - wrong lengths are refused,
 **		never padded - and starts a new message. The spec is copied, so
@@ -680,32 +676,31 @@ x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
 
 	if (!c) return CRYPT_ERROR_CIPHER;
 	s = &c->spec;
-	if (ctx->key_given != s->key_size) return CRYPT_ERROR_BAD_KEY;
-	if (ctx->iv_given < s->iv_min || ctx->iv_given > s->iv_max) return CRYPT_ERROR_BAD_IV;
+	if (ctx->key_len != s->key_size) return CRYPT_ERROR_BAD_KEY;
+	if (ctx->iv_len < s->iv_min || ctx->iv_len > s->iv_max) return CRYPT_ERROR_BAD_IV;
 	if (s->tag_size) {
 		// tag-length defaults to the full tag; an explicit 0 means no tag
 		// (no authentication), so `finish` is not called
-		if (!ctx->tag_set) ctx->tag_len = s->tag_size;
+		if (!(ctx->flags & CRYPT_TAG_SET)) ctx->tag_len = s->tag_size;
 		if (ctx->tag_len > s->tag_size) return CRYPT_ERROR_BAD_TAG_LENGTH;
 	}
 	else {
-		if (ctx->tag_set && ctx->tag_len) return CRYPT_ERROR_BAD_TAG_LENGTH;
+		if ((ctx->flags & CRYPT_TAG_SET) && ctx->tag_len) return CRYPT_ERROR_BAD_TAG_LENGTH;
 		if (ctx->aad_len) return CRYPT_ERROR_BAD_AAD;
 		ctx->tag_len = 0;
 	}
 
-	Ext_Free(ctx); // a previous message
+	Cipher_Free(ctx); // a previous message
 	ctx->cis = *s;
 	ctx->cipher_ctx = calloc(1, s->ctx_size);
 	if (!ctx->cipher_ctx) return CRYPT_ERROR_NO_MEMORY;
-	ctx->cipher_block_size = s->block_size;
 	ctx->aad_left = ctx->aad_len;
 	ctx->held_len = 0;
-	ctx->ext_done = FALSE;
+	ctx->flags &= ~CRYPT_DONE;
 	ctx->state = CRYPT_PORT_NO_DATA;
 
-	if (s->init(ctx->cipher_ctx, ctx->key, ctx->iv_given ? ctx->IV : NULL,
-			ctx->iv_given, ctx->operation == MBEDTLS_ENCRYPT))
+	if (s->init(ctx->cipher_ctx, ctx->key, ctx->iv_len ? ctx->IV : NULL,
+			ctx->iv_len, ctx->operation == MBEDTLS_ENCRYPT))
 		return CRYPT_ERROR_CIPHER;
 	return CRYPT_OK;
 }
@@ -713,7 +708,7 @@ x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
 
 /***********************************************************************
 **
-x*/	static REBINT Ext_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCNT len)
+x*/	static REBINT Cipher_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCNT len)
 /*
 **		Passes data to the cipher in whole blocks; the rest waits in
 **		unprocessed_data. The output is appended to the port's buffer.
@@ -764,7 +759,7 @@ x*/	static REBINT Ext_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCNT l
 
 /***********************************************************************
 **
-x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
+x*/	static REBINT Cipher_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 /*
 ***********************************************************************/
 {
@@ -772,16 +767,16 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 	REBCNT  n, total, from_held;
 	REBINT  ret;
 
-	if (ctx->ext_done) {
+	if (ctx->flags & CRYPT_DONE) {
 		// a new message needs a new IV; without an IV it just starts
 		if (s->iv_max > 0) return CRYPT_ERROR_FINISHED;
-		ret = Ext_Init(ctx);
+		ret = Cipher_Init(ctx);
 		if (ret) return ret;
 		if (SERIES_TAIL(ctx->buffer) > 0) ctx->state = CRYPT_PORT_HAS_DATA; // not read yet
 	}
 
 	if (s->lengths) {
-		// collected in the output buffer (empty since init), see Ext_One_Shot
+		// collected in the output buffer (empty since init), see Cipher_One_Shot
 		Extend_Series(ctx->buffer, len);
 		COPY_MEM(BIN_TAIL(ctx->buffer), input, len);
 		SERIES_TAIL(ctx->buffer) += len;
@@ -799,7 +794,7 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 	if (len == 0) return CRYPT_OK;
 
 	if (ctx->operation == MBEDTLS_ENCRYPT || ctx->tag_len == 0)
-		return Ext_Feed(ctx, s, input, len);
+		return Cipher_Feed(ctx, s, input, len);
 
 	// Decrypting with a tag: the input ends with it, so the last tag-length
 	// bytes seen so far are held back - they may turn out to be the tag.
@@ -811,11 +806,11 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 	}
 	n = total - ctx->tag_len;               // bytes now known to be ciphertext
 	from_held = MIN(ctx->held_len, n);
-	ret = Ext_Feed(ctx, s, ctx->held, from_held);
+	ret = Cipher_Feed(ctx, s, ctx->held, from_held);
 	if (ret) return ret;
 	memmove(ctx->held, ctx->held + from_held, ctx->held_len - from_held);
 	ctx->held_len -= from_held;
-	ret = Ext_Feed(ctx, s, input, n - from_held);
+	ret = Cipher_Feed(ctx, s, input, n - from_held);
 	if (ret) return ret;
 	input += n - from_held;
 	len   -= n - from_held;
@@ -827,7 +822,7 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 
 /***********************************************************************
 **
-x*/	static REBINT Ext_One_Shot(CRYPT_CTX *ctx)
+x*/	static REBINT Cipher_One_Shot(CRYPT_CTX *ctx)
 /*
 **		A cipher with `lengths` gets the whole message at once: the input
 **		collected in the buffer is replaced by the output.
@@ -884,7 +879,7 @@ done:
 
 /***********************************************************************
 **
-x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
+x*/	static REBINT Cipher_Update(CRYPT_CTX *ctx)
 /*
 **		Ends the message: the last (zero padded) block, then the tag -
 **		appended when encrypting, compared when decrypting.
@@ -902,9 +897,9 @@ x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
 		ret = Crypt_Init(ctx);     // an empty message
 		if (ret) return ret;
 	}
-	if (ctx->ext_done) return CRYPT_OK;
-	ctx->ext_done = TRUE;          // also when failing below: a new message needs a new init
-	if (s->lengths) return Ext_One_Shot(ctx);
+	if (ctx->flags & CRYPT_DONE) return CRYPT_OK;
+	ctx->flags |= CRYPT_DONE;      // also when failing below: a new message needs a new init
+	if (s->lengths) return Cipher_One_Shot(ctx);
 	if (ctx->aad_left > 0) return CRYPT_ERROR_BAD_AAD;
 
 	if (ctx->unprocessed_len > 0) {
@@ -938,10 +933,9 @@ x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
 
 /***********************************************************************
 **
-x*/	static void Ext_Raise(CRYPT_CTX *ctx)
+x*/	static void Crypt_Raise(CRYPT_CTX *ctx)
 /*
-**		Errors of an extension cipher are raised, not left for READ to
-**		report as none.
+**		Errors are raised, not left for READ to report as none.
 **
 ***********************************************************************/
 {
@@ -971,7 +965,6 @@ x*/	static void Ext_Raise(CRYPT_CTX *ctx)
 }
 
 
-static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 
 
 /***********************************************************************
@@ -987,7 +980,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		CLEAR(crypt->buffer->data, crypt->buffer->rest);
 		Free_Series(crypt->buffer);
 	}
-	free_crypt_cipher_context(crypt);
+	Cipher_Free(crypt);
 	CLEARS(crypt);
 }
 
@@ -1004,7 +997,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 	ctx->state = CRYPT_PORT_NEEDS_INIT;
 	if (IS_NONE(val)) {
 		CLEAR(&ctx->key, MBEDTLS_MAX_KEY_LENGTH);
-		ctx->key_given = 0;
+		ctx->key_len = 0;
 		return TRUE;
 	}
 	if (IS_STRING(val) || IS_BINARY(val)) {
@@ -1012,7 +1005,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		bin = VAL_BIN_AT(val);
 	}
 	if (bin && len > 0) {
-		ctx->key_given = len; // as given: extension ciphers refuse a wrong length
+		ctx->key_len = len; // as given: a wrong length is refused on init
 		if (len > MBEDTLS_MAX_KEY_LENGTH)
 			len = MBEDTLS_MAX_KEY_LENGTH;
 		CLEAR(&ctx->key, MBEDTLS_MAX_KEY_LENGTH);
@@ -1033,22 +1026,16 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 	ctx->state = CRYPT_PORT_NEEDS_INIT;
 	if (IS_NONE(val)) {
 		CLEAR(&ctx->IV, MBEDTLS_MAX_IV_LENGTH);
-		CLEAR(&ctx->nonce, MBEDTLS_MAX_IV_LENGTH);
-		ctx->IV_len = 0;
-		ctx->iv_given = 0;
+		ctx->iv_len = 0;
 		return TRUE;
 	}
 	if (IS_BINARY(val)) {
 		len = VAL_LEN(val);
-		ctx->iv_given = len; // as given: extension ciphers refuse a wrong length
-		if (len > 0) {
-			if (len > MBEDTLS_MAX_IV_LENGTH)
-				len = MBEDTLS_MAX_IV_LENGTH;
-			CLEAR(&ctx->IV, MBEDTLS_MAX_IV_LENGTH);
-			CLEAR(&ctx->nonce, MBEDTLS_MAX_IV_LENGTH);
-			COPY_MEM(&ctx->IV, VAL_BIN_AT(val), len);
-			ctx->IV_len = len;
-		}
+		ctx->iv_len = len; // as given: a wrong length is refused on init
+		CLEAR(&ctx->IV, MBEDTLS_MAX_IV_LENGTH);
+		if (len > MBEDTLS_MAX_IV_LENGTH)
+			len = MBEDTLS_MAX_IV_LENGTH;
+		COPY_MEM(&ctx->IV, VAL_BIN_AT(val), len);
 		return TRUE;
 	}
 	return FALSE;
@@ -1077,47 +1064,22 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 
 /***********************************************************************
 **
-*/	static void free_crypt_cipher_context(CRYPT_CTX *ctx)
-/*
-***********************************************************************/
-{
-	REBCNT type = ctx->cipher_type;
-	if (ctx->cipher_ctx == NULL) return;
-	ctx->state = CRYPT_PORT_CLOSED;
-	if (ctx->ext) {
-		Ext_Free(ctx);
-		return;
-	}
-	free(ctx->cipher_ctx);
-	ctx->cipher_ctx = NULL;
-}
-
-
-
-/***********************************************************************
-**
 */	static REBOOL init_crypt_algorithm(CRYPT_CTX *ctx, REBVAL *val)
 /*
+**		A registered cipher is looked up first (it may replace a built-in
+**		one). An unknown name leaves the port as it is.
+**
 ***********************************************************************/
 {
 	REBCNT type;
 
 	if (!IS_WORD(val)) return FALSE;
 	type = VAL_WORD_CANON(val);
-	if (type != ctx->cipher_type) {
-		free_crypt_cipher_context(ctx);
-	}
+	if (!Find_Cipher(type)) return FALSE;  // not a cipher of this build
+	if (type != ctx->cipher_type) Cipher_Free(ctx);
+	ctx->cipher_type = type;
 	ctx->state = CRYPT_PORT_NEEDS_INIT;
-
-	// A registered cipher is looked up first (it may replace a built-in one).
-	if (Find_Cipher(type)) {
-		ctx->ext = TRUE;
-		ctx->cipher_type = type;
-		ctx->cipher_block_size = Find_Cipher(type)->spec.block_size;
-		return TRUE;
-	}
-	ctx->ext = FALSE;
-	return FALSE;  // not a cipher of this build
+	return TRUE;
 }
 
 
@@ -1180,40 +1142,13 @@ failed:
 
 /***********************************************************************
 **
-*/	static REBINT Crypt_Crypt(CRYPT_CTX *ctx, REBYTE *input, REBCNT len, REBCNT *olen)
-/*
-***********************************************************************/
-{
-	REBSER *bin;
-	REBCNT  blk;
-	REBYTE *start = input;
-
-	*olen = 0;
-
-	bin = ctx->buffer;
-	blk = ctx->cipher_block_size;
-
-	// make sure, that input is not less than required block size
-	// unhandled input data are stored later in the ctx->unprocessed_data
-	if (blk > 0 && len < blk) return 0;
-
-	// make space at tail if needed...
-	Extend_Series(bin, len);
-
-
-
-	*olen = input - start;
-	return CRYPT_OK;
-}
-
-
-/***********************************************************************
-**
 */	static REBINT Crypt_Init(CRYPT_CTX *ctx)
 /*
+**		Starts a new message: the output buffer is emptied.
+**
 ***********************************************************************/
 {
-	REBINT  ret = CRYPT_OK;
+	REBINT ret;
 
 	CLEAR_SERIES(ctx->buffer);
 	SERIES_TAIL(ctx->buffer) = 0;
@@ -1222,44 +1157,11 @@ failed:
 	ctx->state = CRYPT_PORT_NO_DATA;
 	ctx->error = 0;
 
-	if (!ctx->ext && !ctx->tag_set) ctx->tag_len = 0; // not a default from an AEAD used before
-	if (ctx->ext) {
-		ret = Ext_Init(ctx);
-		if (ret) ctx->state = CRYPT_PORT_NEEDS_INIT; // no usable cipher state
-		return ret;
-	}
-
+	ret = Cipher_Init(ctx);
+	if (ret) ctx->state = CRYPT_PORT_NEEDS_INIT; // no usable cipher state
 	return ret;
 }
 
-/***********************************************************************
-**
-*/	static REBINT Crypt_Update(CRYPT_CTX* ctx)
-/*
-***********************************************************************/
-{
-	REBSER* bin;
-	REBCNT  len, ofs, blk;
-	REBINT  ret = CRYPT_OK;
-
-	if (ctx->ext) return Ext_Update(ctx);
-
-	bin = ctx->buffer;
-
-	if (ctx->unprocessed_len > 0) {
-		blk = ctx->cipher_block_size;
-		Extend_Series(bin, blk);
-
-		if (ctx->unprocessed_len > blk) abort();
-		len = blk - ctx->unprocessed_len;
-		// pad with zeros...
-		CLEAR(ctx->unprocessed_data + ctx->unprocessed_len, len);
-
-		ret = Crypt_Crypt(ctx, ctx->unprocessed_data, blk, &ofs);
-		ctx->unprocessed_len = 0;
-	}
-	return ret;
-}
 
 /***********************************************************************
 **
@@ -1267,64 +1169,13 @@ failed:
 /*
 ***********************************************************************/
 {
-	REBINT ret = CRYPT_OK;
-	REBCNT blk, olen;
-	REBCNT unprocessed_free;
+	REBINT ret;
 
 	if (ctx->state == CRYPT_PORT_NEEDS_INIT) {
 		ret = Crypt_Init(ctx);
 		if (ret) return ret;
 	}
-
-	if (ctx->ext) return Ext_Write(ctx, input, len);
-
-	if (len == 0) return ret;
-
-	blk = ctx->cipher_block_size;
-	if (blk > MBEDTLS_MAX_BLOCK_LENGTH) return CRYPT_ERROR_BAD_BLOCK_SIZE;
-
-
-	unprocessed_free = blk - ctx->unprocessed_len;
-	if (len < unprocessed_free) {
-		// input has not enough bytes to fill the block!
-		COPY_MEM(ctx->unprocessed_data + ctx->unprocessed_len, input, len);
-		ctx->unprocessed_len += len;
-		if (ctx->unprocessed_len < blk)	return CRYPT_OK;
-	}
-
-	if (ctx->unprocessed_len > 0) {
-		if (ctx->unprocessed_len > blk)
-			return CRYPT_ERROR_BAD_UNPROCESSED_SIZE;
-		// complete the block using the current input
-		COPY_MEM(ctx->unprocessed_data + ctx->unprocessed_len, input, unprocessed_free);
-		// complete the block
-		ret = Crypt_Crypt(ctx, ctx->unprocessed_data, blk, &olen);
-		input += unprocessed_free;
-		len -= unprocessed_free;
-		// make the processed block empty again
-		ctx->unprocessed_len = 0;
-	}
-	// input data could be already consumed on the unprocessed buffer
-	if (len == 0) {
-		return ret;
-	}
-	// test if input have enough data to do the block crypt
-	if (len >= blk) {
-		// we have enough data to call crypt
-		ret = Crypt_Crypt(ctx, input, len, &olen);
-		if (ret) return ret;
-		if (olen > len) return CRYPT_ERROR_BAD_PROCESSED_SIZE;
-		input += olen;
-		len -= olen;
-	}
-	// test if there are some unprocessed data
-	if (len > 0) {
-		if (len > MBEDTLS_MAX_BLOCK_LENGTH) return CRYPT_ERROR_BAD_UNPROCESSED_SIZE;
-		COPY_MEM(ctx->unprocessed_data, input, len);
-		ctx->unprocessed_len = len;
-	}
-	// done
-	return ret;
+	return Cipher_Write(ctx, input, len);
 }
 
 
@@ -1375,20 +1226,15 @@ failed:
 			Trap_Port(RE_FEATURE_NA, port, 0);
 		}
 		ctx->error = Crypt_Write(ctx, VAL_BIN_AT(arg1), VAL_LEN(arg1));
-		if (ctx->ext && ctx->error) Ext_Raise(ctx);
+		if (ctx->error) Crypt_Raise(ctx);
 		break;
 
 	case A_TAKE:
 		// `take` is same like `read`, but also calls `update` to process also
 		//  yet not processed data from the unprocessed buffer
-		ctx->error = Crypt_Update(ctx);
-		if (ctx->ext && ctx->error) Ext_Raise(ctx);
+		ctx->error = Cipher_Update(ctx);
+		if (ctx->error) Crypt_Raise(ctx);
 	case A_READ:
-		if (ctx->state == CRYPT_PORT_FINISHED) {
-			// result of chacha20-poly1305 is in two steps...
-			// TODO: make it in one as with the CCM mode?
-			ctx->state = CRYPT_PORT_HAS_DATA;
-		}
 		if (ctx->state != CRYPT_PORT_HAS_DATA || ctx->error) {
 			return R_NONE;
 		}
@@ -1405,8 +1251,8 @@ failed:
 		return R_RET;
 
 	case A_UPDATE:
-		ctx->error = Crypt_Update(ctx);
-		if (ctx->ext && ctx->error) Ext_Raise(ctx);
+		ctx->error = Cipher_Update(ctx);
+		if (ctx->error) Crypt_Raise(ctx);
 		return R_ARG1;
 
 	case A_CLOSE:
@@ -1442,12 +1288,13 @@ failed:
 		case SYM_TAG_LENGTH:
 			if (!ctx) return R_FALSE;
 			ctx->tag_len = VAL_UNT32(arg2);
-			ctx->tag_set = TRUE;
+			ctx->flags |= CRYPT_TAG_SET;
 			ctx->state = CRYPT_PORT_NEEDS_INIT;
 			break;
 		case SYM_AAD_LENGTH:
 			if (!ctx) return R_FALSE;
 			ctx->aad_len = VAL_UNT32(arg2);
+			ctx->state = CRYPT_PORT_NEEDS_INIT;
 			break;
 		default:
 			Trap1(RE_INVALID_ARG, arg1);

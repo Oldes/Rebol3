@@ -765,7 +765,8 @@ if (RL_REGISTER_CHECKSUM(cb_cast("my-hash"), &spec, sizeof(spec)) == NOT_FOUND)
 ## 13. Ciphers *(matrix)*
 
 An extension can add a cipher - block, stream or AEAD - for the crypt port.
-It is used like a built-in one and listed in `system/catalog/ciphers`:
+It runs through the same code as the built-in ciphers, follows the same
+rules, and is listed in `system/catalog/ciphers`:
 
 ```rebol
 port: open [scheme: 'crypt algorithm: 'my-cipher direction: 'encrypt key: key init-vector: iv]
@@ -788,6 +789,7 @@ spec.aad    = My_Aad;     // (ctx, data, len)            - required for AEAD
 spec.update = My_Update;  // (ctx, in, len, out)         - out gets len bytes
 spec.finish = My_Finish;  // (ctx, tag, tag_len)         - required for AEAD
 spec.free   = My_Free;    // (ctx)                       - optional
+spec.lengths = NULL;      // (ctx, aad_len, data_len, tag_len) - optional, see below
 if (RL_REGISTER_CIPHER(cb_cast("my-cipher"), &spec, sizeof(spec)) == NOT_FOUND)
 	...; // refused - or a build without the crypt port
 ```
@@ -797,8 +799,10 @@ core does the rest, the same way for every registered cipher:
 
 - **Parameters.** The key and IV must have exactly the accepted lengths -
   they are refused, never padded or cut. `tag-length` defaults to
-  `tag_size` and may be set shorter; a non-AEAD cipher refuses `tag-length`
-  and `aad-length`.
+  `tag_size` and may be set shorter; an explicit `tag-length 0` means no tag
+  (no authentication, `finish` is not called). A non-AEAD cipher refuses a
+  non-zero `tag-length` and any `aad-length`. Changing the key, IV,
+  direction, `tag-length` or `aad-length` starts a new message.
 - **Data.** The first `aad-length` bytes written go to `aad`. `update` gets
   whole blocks only (any length for a stream cipher); the rest is buffered.
   On `take` the last partial block is zero-padded, as with the built-in
@@ -811,7 +815,13 @@ core does the rest, the same way for every registered cipher:
   authenticated yet** - do not use it before `take` succeeded.
 - **Messages.** After `take` the message is finished: writing again raises
   `crypt-failed` naming `init-vector`, as a new message needs a new IV (set
-  it with `modify`, or reopen the port).
+  it with `modify`, or reopen the port). A cipher without an IV (`iv_max`
+  0, like ECB) simply starts the next message.
+- **Whole messages.** A cipher which must know all lengths before the
+  first byte (like CCM) sets `lengths`. The core then collects the whole
+  message and, on `take`, calls `lengths`, `aad` (once, if there is AAD),
+  `update` (once, if there is data) and `finish`. Nothing can be `read`
+  before `take`.
 - **Errors.** Wrong parameters, or a callback returning nonzero, raise
   `crypt-failed` with the cipher's name and the field at fault (`key`,
   `init-vector`, `tag-length`, `aad-length`, or `algorithm`).
@@ -825,8 +835,23 @@ core does the rest, the same way for every registered cipher:
 - `free` runs when the port is closed or collected, possibly during garbage
   collection: it must not call into Rebol.
 
-The built-in ciphers keep their own behaviours, which differ by mode (for
-example the built-in GCM appends the computed tag also when decrypting).
+The built-in ciphers (depending on the build) and their accepted lengths
+in bytes:
+
+| Cipher                                   | Key        | IV          | Tag        |
+|------------------------------------------|------------|-------------|------------|
+| `aes-*-ecb`, `camellia-*-ecb`, `aria-*-ecb` | 16, 24, 32 | -        | -          |
+| `aes-*-cbc`, `camellia-*-cbc`, `aria-*-cbc` | 16, 24, 32 | 16       | -          |
+| `aes-*-gcm`, `camellia-*-gcm`, `aria-*-gcm` | 16, 24, 32 | 1-16     | 4-16 (16)  |
+| `aes-*-ccm`, `camellia-*-ccm`, `aria-*-ccm` | 16, 24, 32 | 7-13     | 4-16 even (16), 0 = CCM* |
+| `des-ecb` / `des-cbc`                    | 8          | - / 8       | -          |
+| `des3-ecb` / `des3-cbc`                  | 24         | - / 8       | -          |
+| `chacha20`                               | 32         | 12, or 16 with the counter | - |
+| `chacha20-poly1305`                      | 32         | 12          | 1-16 (16)  |
+
+The key size is in the name (`-128-`, `-192-`, `-256-`). A 16 byte
+ChaCha20 IV is the 12 byte nonce followed by the initial block counter
+(big endian). Block ciphers zero-pad the last block on `take`.
 
 ## 14. Limitations
 
