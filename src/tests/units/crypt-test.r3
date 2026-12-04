@@ -327,4 +327,70 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 	--assert error? try [pbkdf2 "p" "s" 1 32 'nonsense]
 ===end-group===
 
+
+===start-group=== "GENERATE"
+	--test-- "generate RSA"
+	either error? key: try [generate/size 'rsa 1024] [
+		--assert key/id = 'feature-na ; a build without RSA or prime generation
+	][
+		--assert [n: e: d: p: q:] = extract key 2
+		set [n e d p q] extract/index key 2 2
+		--assert 128 = length? n
+		--assert #{010001} = e
+		--assert all [64 = length? p  64 = length? q]
+		;; the parts make a handle, with no new function needed
+		priv: rsa-init/private n e d p q
+		pub:  rsa-init n e
+		--assert handle? priv
+		--assert handle? pub
+		sig: rsa/sign priv "hello"
+		--assert rsa/verify pub "hello" sig
+		--assert not rsa/verify pub "hello!" sig
+		--assert #{0102} = rsa/decrypt priv rsa/encrypt pub #{0102}
+		;; another key every time
+		--assert n <> second generate/size 'rsa 1024
+		--assert 256 = length? second generate 'rsa ; 2048 bits by default
+	]
+	--test-- "generate RSA - invalid size"
+		--assert error? try [generate/size 'rsa 512]
+		--assert error? try [generate/size 'rsa 1025]
+		--assert error? try [generate/size 'rsa 8192]
+
+	--test-- "generate EC keys of all curves"
+	foreach curve system/catalog/elliptic-curves [
+		key: generate curve
+		--assert [private: public:] = extract key 2
+		;; a handle made from the private key has the generated public key
+		--assert all [
+			handle? h: ecdh/init key/2 curve
+			key/4 = ecdh/public h
+			curve = ecdh/curve h
+		]
+	]
+	--test-- "ECDH and ECDSA with generated keys"
+	if find system/catalog/elliptic-curves 'secp256r1 [
+		a: generate 'secp256r1
+		b: generate 'secp256r1
+		ha: ecdh/init a/2 'secp256r1
+		hb: ecdh/init b/2 'secp256r1
+		--assert (ecdh/secret ha b/4) = (ecdh/secret hb a/4)
+		hash: checksum "message" 'sha256
+		sig: ecdsa/sign ha hash
+		--assert ecdsa/verify/curve a/4 hash sig 'secp256r1  ; the public key alone
+		--assert not ecdsa/verify/curve b/4 hash sig 'secp256r1
+	]
+	if find system/catalog/elliptic-curves 'curve25519 [
+		a: generate 'curve25519
+		b: generate 'curve25519
+		--assert (ecdh/secret ecdh/init a/2 'curve25519 b/4)
+		       = (ecdh/secret ecdh/init b/2 'curve25519 a/4)
+	]
+	--test-- "generate - invalid use"
+		--assert error? try [generate 'foo]
+		--assert error? try [generate/size 'secp256r1 256] ; the curve sets the size
+		--assert error? try [ecdh #{0102}]                 ; a private key only with /init
+		--assert error? try [ecdh/init #{} 'secp256r1]
+===end-group===
+
+
 ~~~end-file~~~

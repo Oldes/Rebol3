@@ -666,7 +666,7 @@ error:
 /*
 //  ecdh: native [
 //		"Elliptic-curve Diffie-Hellman key exchange"
-//		key [handle! none!] "Keypair to work with, may be NONE for /init refinement"
+//		key [handle! binary! none!] "Keypair to work with; with /init NONE (a new key) or a private key"
 //		/init   "Initialize ECC keypair."
 //			type [word!] "One of supported curves: system/catalog/elliptic-curves"
 //		/curve  "Returns handles curve type"
@@ -691,6 +691,8 @@ error:
 	mbedtls_ecp_group_id gid;
 	mbedtls_ecdh_context_mbed *mbed;
 	size_t olen = 0;
+	REBYTE priv[MBEDTLS_ECP_MAX_BYTES]; // a copy: the binary may be collected
+	REBCNT priv_len = 0;
 
 	// make sure that only valid combination of refinements is used!
 	if (
@@ -701,6 +703,12 @@ error:
 		Trap0(RE_BAD_REFINES);
 	}
 
+	if (IS_BINARY(val_handle)) {
+		// a private key, from which a keypair is made
+		priv_len = VAL_LEN(val_handle);
+		if (!ref_init || priv_len == 0 || priv_len > sizeof(priv)) Trap_Arg(val_handle);
+		COPY_MEM(priv, VAL_BIN_AT(val_handle), priv_len);
+	}
 	if (ref_init) {
 		gid = ECP_GROUP_ID_VAL(val_curve);
 		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
@@ -714,13 +722,26 @@ error:
 
 	if (ref_init) {
 		mbedtls_ecdh_init(ctx);
-		err = mbedtls_ecdh_setup(ctx, gid);
-		if (err) goto error;
-		mbed = &ctx->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
-		err = mbedtls_ecdh_gen_public(
-			&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d), &mbed->MBEDTLS_PRIVATE(Q),
-			Crypt_Random, &ctr_drbg);
-		if (err) goto error;
+		if (priv_len) {
+			// the given private key (for example from GENERATE) and its public key
+			mbedtls_ecp_keypair kp;
+			mbedtls_ecp_keypair_init(&kp);
+			err = mbedtls_ecp_read_key(gid, &kp, priv, priv_len);
+			if (!err) err = mbedtls_ecp_keypair_calc_public(&kp, Crypt_Random, &ctr_drbg);
+			if (!err) err = mbedtls_ecdh_get_params(ctx, &kp, MBEDTLS_ECDH_OURS);
+			mbedtls_ecp_keypair_free(&kp);
+			CLEAR(priv, sizeof(priv));
+			if (err) goto error;
+		}
+		else {
+			err = mbedtls_ecdh_setup(ctx, gid);
+			if (err) goto error;
+			mbed = &ctx->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
+			err = mbedtls_ecdh_gen_public(
+				&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d), &mbed->MBEDTLS_PRIVATE(Q),
+				Crypt_Random, &ctr_drbg);
+			if (err) goto error;
+		}
 		if (!(ref_type || ref_public || ref_secret)) return R_ARG1;
 	}
 
@@ -780,45 +801,123 @@ error:
 
 /***********************************************************************
 **
+*/	static void Append_Key_Part(REBSER *blk, REBCNT sym, const REBYTE *data, REBCNT len)
+/*
+**		Appends `name: #{...}` to a block made by GENERATE.
+**
+***********************************************************************/
+{
+	REBVAL *val;
+	REBSER *bin = Make_Binary(len);
+	COPY_MEM(BIN_DATA(bin), data, len);
+	BIN_LEN(bin) = len;
+
+	val = Append_Value(blk);
+	Init_Word(val, sym);
+	VAL_TYPE(val) = REB_SET_WORD;
+	VAL_SET_LINE(val);
+	val = Append_Value(blk);
+	SET_BINARY(val, bin);
+}
+
+#if defined(INCLUDE_RSA) && defined(MBEDTLS_GENPRIME)
+/***********************************************************************
+**
+*/	static REBOOL Append_Mpi(REBSER *blk, REBCNT sym, const mbedtls_mpi *x)
+/*
+***********************************************************************/
+{
+	REBYTE buf[MBEDTLS_MPI_MAX_SIZE];
+	size_t len = mbedtls_mpi_size(x);
+	if (len == 0 || len > sizeof(buf) || mbedtls_mpi_write_binary(x, buf, len)) return FALSE;
+	Append_Key_Part(blk, sym, buf, (REBCNT)len);
+	CLEAR(buf, len);
+	return TRUE;
+}
+#endif
+
+
+/***********************************************************************
+**
 */	REBNATIVE(generate)
 /*
+**
+**		The private part of a key is never readable from a key handle, so
+**		this is the only place where it exists as data. The result is used
+**		to make a handle:
+**			RSA: [n: e: d: p: q:] -> rsa-init/private n e d p q
+**			EC:  [private: public:] -> ecdh/init private curve
+**
 //  generate: native [
-//		"Generate specified cryptographic key"
-//		type [word!] "Key type: system/catalog/elliptic-curves"
+//		"Generates a new key pair and returns its parts as binaries"
+//		type [word!] "RSA, or one of system/catalog/elliptic-curves"
+//		/size "RSA modulus size in bits (default 2048)"
+//			bits [integer!]
 //  ]
 ***********************************************************************/
 {
 	REBVAL *val_type = D_ARG(1);
-	REBINT  err;
-	REBSER *bin = NULL;
-	
-	mbedtls_ecdsa_context ctx;
-	mbedtls_ecp_group_id gid;
+	REBOOL  ref_size = D_REF(2);
+	REBVAL *val_bits = D_ARG(3);
+	REBSER *blk = NULL;
+	REBINT  err = 0;
 
-	gid = ECP_GROUP_ID_VAL(val_type);
-	if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
-		Trap_Arg(val_type);
+	if (VAL_WORD_CANON(val_type) == SYM_RSA) {
+#if !defined(INCLUDE_RSA) || !defined(MBEDTLS_GENPRIME)
+		Trap0(RE_FEATURE_NA);
+#else
+		RSA_CTX rsa;
+		mbedtls_mpi N, P, Q, D, E;
+		REBI64 bits = ref_size ? VAL_INT64(val_bits) : 2048;
 
-	mbedtls_ecdsa_init(&ctx);
+		if (bits < 1024 || bits > 4096 || (bits & 1)) Trap_Arg(val_bits);
 
-	//err = mbedtls_ecdsa_genkey(&ctx, gid, mbedtls_ctr_drbg_random, &ctr_drbg);
-	//if (err) goto exit;
-	err = mbedtls_ecp_group_load(&ctx.MBEDTLS_PRIVATE(grp), MBEDTLS_ECP_DP_SECP192R1);
-	//err = mbedtls_ecp_gen_keypair(&ctx.MBEDTLS_PRIVATE(grp), &ctx->d, &ctx->Q, f_rng, p_rng);
-	size_t len;
-	bin = Make_Binary(300);
-	err = mbedtls_ecp_point_write_binary(&ctx.MBEDTLS_PRIVATE(grp), &ctx.MBEDTLS_PRIVATE(Q),
-		MBEDTLS_ECP_PF_UNCOMPRESSED, &len, BIN_DATA(bin), SERIES_REST(bin));
-	if (err) {
-		FREE_SERIES(bin);
+		mbedtls_rsa_init(&rsa);
+		mbedtls_mpi_init(&N); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
+		mbedtls_mpi_init(&D); mbedtls_mpi_init(&E);
+
+		err = mbedtls_rsa_gen_key(&rsa, Crypt_Random, &ctr_drbg, (unsigned int)bits, 65537);
+		if (!err) err = mbedtls_rsa_export(&rsa, &N, &P, &Q, &D, &E);
+		if (!err) {
+			blk = Make_Block(10);
+			SAVE_SERIES(blk);
+			if (!Append_Mpi(blk, SYM_N, &N) || !Append_Mpi(blk, SYM_E, &E)
+			 || !Append_Mpi(blk, SYM_D, &D) || !Append_Mpi(blk, SYM_P, &P)
+			 || !Append_Mpi(blk, SYM_Q, &Q)) err = 1;
+			UNSAVE_SERIES(blk);
+		}
+		mbedtls_mpi_free(&N); mbedtls_mpi_free(&P); mbedtls_mpi_free(&Q); // (zeroized)
+		mbedtls_mpi_free(&D); mbedtls_mpi_free(&E);
+		mbedtls_rsa_free(&rsa);
+#endif
 	}
 	else {
-		SET_BINARY(D_RET, bin);
-		BIN_LEN(bin) = (REBLEN)len;
+		mbedtls_ecp_keypair kp;
+		mbedtls_ecp_group_id gid = ECP_GROUP_ID_VAL(val_type);
+		REBYTE priv[MBEDTLS_ECP_MAX_BYTES];
+		REBYTE pub[MBEDTLS_ECP_MAX_PT_LEN];
+		size_t priv_len = 0, pub_len = 0;
+
+		if (ref_size) Trap0(RE_BAD_REFINES); // the curve sets the size
+		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX) Trap_Arg(val_type);
+
+		mbedtls_ecp_keypair_init(&kp);
+		err = mbedtls_ecp_gen_key(gid, &kp, Crypt_Random, &ctr_drbg);
+		if (!err) err = mbedtls_ecp_write_key_ext(&kp, &priv_len, priv, sizeof(priv));
+		if (!err) err = mbedtls_ecp_write_public_key(&kp, MBEDTLS_ECP_PF_UNCOMPRESSED, &pub_len, pub, sizeof(pub));
+		if (!err) {
+			blk = Make_Block(4);
+			SAVE_SERIES(blk);
+			Append_Key_Part(blk, SYM_PRIVATE, priv, (REBCNT)priv_len);
+			Append_Key_Part(blk, SYM_PUBLIC,  pub,  (REBCNT)pub_len);
+			UNSAVE_SERIES(blk);
+		}
+		CLEAR(priv, sizeof(priv));
+		mbedtls_ecp_keypair_free(&kp);
 	}
-//exit:
-	mbedtls_ecdsa_free(&ctx);
-	return (err) ? R_NONE : R_RET;
+	if (err || !blk) return R_NONE;
+	Set_Block(D_RET, blk);
+	return R_RET;
 }
 
 /***********************************************************************
@@ -869,7 +968,7 @@ error:
 		mbedtls_ecdh_init(ctx_ecdh);
 		err = mbedtls_ecdh_setup(ctx_ecdh, gid);
 		if (err) goto failed_init;
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		err = mbedtls_ecp_point_read_binary(
 			&mbed->MBEDTLS_PRIVATE(grp),
 			&mbed->MBEDTLS_PRIVATE(Q),
@@ -892,7 +991,7 @@ error:
 	}
 
 	if (ref_sign) {
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		mbedtls_mpi_init(&r);
 		mbedtls_mpi_init(&s);
 		// sign with the existing private key (never generate a new one!)
@@ -917,7 +1016,7 @@ error:
 		BIN_LEN(bin) = (REBLEN)len;
 	}
 	if (ref_verify) {
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		unsigned char *p = VAL_BIN_AT(val_sign);
 		const unsigned char *end = VAL_BIN_TAIL(val_sign);
 		mbedtls_mpi_init(&r);

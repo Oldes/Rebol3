@@ -733,6 +733,8 @@ include-cryptography-bulk: [
 	:include-cipher-aria
 	:include-cipher-camelia
 	:include-cipher-chachapoly
+
+	define: MBEDTLS_GENPRIME ;; enables RSA generation
 ]
 
 ;- native additional checksums:                                                 
