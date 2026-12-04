@@ -961,45 +961,77 @@ RL_API REBUPT RL_Series(REBSER *series, REBCNT what)
 	return 0;
 }
 
-RL_API REBU32 RL_Get_Char(REBSER *series, u32 index)
+RL_API REBU32 RL_Get_Char(REBSER *series, u32 index, u32 *next)
 /*
-**	Get a character from UTF8 encoded string.
+**	Get a character from a string.
 **
 **	Returns:
-**		A Unicode character point from string. If index is
-**		at or past the tail, a -1 is returned.
+**		The Unicode code point at index, or -1 (NOT_FOUND) when index is
+**		at or past the tail, or inside a character.
 **	Arguments:
 **		series - string series pointer
-**		index - zero based index of character
+**		index - zero based byte index of the character (UTF-8)
+**		next  - receives the index of the following character (may be NULL)
 **	Notes:
-**		This function works for byte and unicoded strings.
-**		The maximum size of a Unicode char is determined by
-**		R3 build options. The default is 16 bits.
+**		Invalid UTF-8 is returned as U+FFFD. A (temporary) wide series is
+**		indexed by units.
 */
 {
+	const REBYTE *bp, *src;
+	REBCNT len;
+	REBU32 chr;
+
 	if (index >= series->tail) return NOT_FOUND;
-	return GET_ANY_CHAR(series, index);
+	if (!BYTE_SIZE(series)) {
+		if (next) *next = index + 1;
+		return UNI_HEAD(series)[index];
+	}
+	bp = BIN_SKIP(series, index);
+	if ((*bp & 0xC0) == 0x80) return NOT_FOUND;   // no character starts here
+	src = bp;
+	len = series->tail - index;                    // bounded by the tail, not by NUL
+	chr = UTF8_Decode_Codepoint(&src, &len);
+	if (chr == UNI_ERROR) chr = UNI_REPLACEMENT_CHAR;
+	if (next) *next = index + (u32)(src - bp);
+	return chr;
 }
 
 RL_API u32 RL_Set_Char(REBSER *series, u32 index, u32 chr)
 /*
-**	Set a character into a byte or unicode string.
+**	Store a character into a string.
 **
 **	Returns:
-**		The index passed as an argument.
+**		The byte index after the stored character, or -1 (NOT_FOUND) when
+**		refused: index inside a character, chr not a valid code point, a
+**		protected series, or a size change of a fixed-size series.
 **	Arguments:
-**		series - string series pointer
-**		index - where to store the character. If past the tail,
-**			the string will be auto-expanded by one and the char
-**			will be appended.
+**		series - string series pointer (UTF-8)
+**		index - zero based byte index of the character to replace; at or
+**			past the tail, the character is appended
+**		chr   - the Unicode code point
 */
 {
+	REBYTE buf[4];
+	REBCNT size;
+
+	if (!BYTE_SIZE(series) || IS_PROTECT_SERIES(series)) return NOT_FOUND;
+	if (chr > 0x10FFFF || (chr >= 0xD800 && chr <= 0xDFFF)) return NOT_FOUND;
+	size = UTF8_Codepoint_Size(chr);
+
 	if (index >= series->tail) {
+		if (IS_FIXED_SIZE(series)) return NOT_FOUND;
 		index = series->tail;
-		EXPAND_SERIES_TAIL(series, 1);
+		Encode_UTF8_Char(buf, chr);
+		Append_Bytes_Len(series, buf, size);       // also terminates
 	}
-	SET_ANY_CHAR(series, index, chr);
-	return index;
+	else {
+		if ((BIN_HEAD(series)[index] & 0xC0) == 0x80) return NOT_FOUND;
+		if (IS_FIXED_SIZE(series) && size != UTF8_Next_Char_Size(BIN_HEAD(series), index))
+			return NOT_FOUND;
+		UTF8_Replace_Codepoint(series, index, chr);
+	}
+	if (chr > 0x7F) UTF8_SERIES(series);
+	return index + size;
 }
 
 RL_API int RL_Get_Value_Resolved(REBSER *series, u32 index, RXIARG *result)

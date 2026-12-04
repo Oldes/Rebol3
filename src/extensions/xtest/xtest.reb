@@ -142,13 +142,15 @@ commands: [
 	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
 	xbadargs:    ["return RXR_BAD_ARGS with a message"]
 	xwide:       ["length and first unit of a string as RL_Get_String gives it" s [string!] /wide "ask for a wide string"]
+	xgetc:       ["character at a byte index, with the next index (none if none starts there)" s [string!] n [integer!]]
+	xsetc:       ["store a character at a byte index; returns the next index, or none if refused" s [string!] n [integer!] c [char!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: none
+	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -822,6 +824,25 @@ mezzanine: [
 			;; The caller's string is not touched (it used to be widened byte
 			;; by byte, which broke it).
 			[s2: "žluť"  xwide/wide s2  all [s2 = "žluť"  4 = length? s2]]
+
+			;; --- RL_Get_Char and RL_Set_Char ------------------------------
+			;; Whole characters at byte indexes, with the next index
+			;; ("žluť" is ž 0-1, l 2, u 3, ť 4-5)...
+			[[#"ž" 2] = xgetc "žluť" 0]
+			[[#"l" 3] = xgetc "žluť" 2]
+			[[#"ť" 6] = xgetc "žluť" 4]
+			[[#"😀" 5] = xgetc "a😀" 1]
+			;; ...none inside a character or at the tail.
+			[none? xgetc "žluť" 1]
+			[none? xgetc "žluť" 6]
+			;; Replacing changes the size as needed...
+			[s3: copy "žluť"  all [1 = xsetc s3 0 #"z"  s3 = "zluť"]]
+			[all [3 = xsetc s3 1 #"ů"  s3 = "zůuť"]]
+			;; ...appending past the tail adds the whole character...
+			[all [7 = xsetc s3 100 #"!"  s3 = "zůuť!"]]
+			;; ...and inside a character, or into a protected string, is refused.
+			[none? xsetc s3 2 #"x"]
+			[none? xsetc protect copy "abc" 0 #"x"]
 		]
 		summary
 	]

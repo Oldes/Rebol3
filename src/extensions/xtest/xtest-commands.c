@@ -189,6 +189,26 @@ COMMAND cmd_xtest_xwide(RXIFRM *frm, void *ctx) {
 	return RXR_BLOCK;
 }
 
+COMMAND cmd_xtest_xgetc(RXIFRM *frm, void *ctx) {
+	u32 next = 0;
+	REBU32 c = RL_GET_CHAR(RXA_SERIES(frm, 1), RXA_INDEX(frm, 1) + (u32)RXA_INT64(frm, 2), &next);
+
+	if (c == (REBU32)-1) return RXR_NONE;
+	RXA_CHAR(frm, 1)  = c;     RXA_TYPE(frm, 1) = RXT_CHAR;
+	RXA_INT64(frm, 2) = next;  RXA_TYPE(frm, 2) = RXT_INTEGER;
+	RXA_COUNT(frm) = 2;
+	return RXR_BLOCK;
+}
+
+COMMAND cmd_xtest_xsetc(RXIFRM *frm, void *ctx) {
+	u32 r = RL_SET_CHAR(RXA_SERIES(frm, 1), RXA_INDEX(frm, 1) + (u32)RXA_INT64(frm, 2), (u32)RXA_CHAR(frm, 3));
+
+	if (r == (u32)-1) return RXR_NONE;
+	RXA_INT64(frm, 1) = r;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
 //== invalid return types =====================================================
 
 // Hands back whatever type code it is given, as a careless extension would:

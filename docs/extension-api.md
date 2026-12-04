@@ -302,6 +302,22 @@ make a malicious extension safe - it is native code in the same process.
 Neither function copies for the UTF-8 case, and neither NUL-terminates a view
 that does not end at the tail. Use the returned length.
 
+### Single characters *(matrix)*
+
+Both functions take a **byte** index, like everything else in the API.
+
+- `RL_Get_Char(series, index, &next)` returns the code point of the
+  character starting at `index` and stores the index of the following
+  character in `next` (which may be `NULL`), so a string can be walked
+  character by character. It returns -1 at or past the tail, and for an
+  index inside a character. Invalid UTF-8 reads as U+FFFD.
+- `RL_Set_Char(series, index, chr)` replaces the character at `index`
+  (growing or shrinking the string as the encodings differ), or appends it
+  when `index` is at or past the tail. It returns the index after the stored
+  character, or -1 when refused: an index inside a character, an invalid code
+  point (above U+10FFFF or a surrogate), a protected series, or a size change
+  of a fixed-size series.
+
 ### Forming values
 
 `RL_Form_Value(dst, value, type, limit, flags)` forms (or molds) a value into
@@ -699,13 +715,10 @@ codec's output) must come from `RL_Alloc`.
   structs of a registered spec. The spec must hold no Rebol values and be at
   most 255 bytes.
 
-## 12. Known issues
+## 12. Limitations
 
-These are behaviours of the current host that extension authors should know
-about. They are worth fixing upstream.
+These are deliberate, but extension authors should know about them.
 
-- **`RL_Get_Char` is not UTF-8 aware** (it reads a byte of a UTF-8 string),
-  while `RL_Set_Char` is.
 - **Typesets with types that have no RXT code come back as a superset**
   (section 3).
 - **`RL_Reset` does nothing.** It used to reset the data stack, which was
