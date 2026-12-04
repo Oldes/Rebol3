@@ -134,7 +134,7 @@ TLS-init-cipher-suite: func [
         opt "TLS_"
         opt [copy key-method to "_WITH_" 6 skip (ctx/key-method: to word! key-method)]
         copy cipher [
-            "CHACHA20-POLY1305" (ctx/crypt-size: 32 ctx/IV-size: 12 ctx/block-size: 16)
+            "CHACHA20-POLY1305" (ctx/crypt-size: 32 ctx/IV-size: 12 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13)
             | "AES-256-GCM" (ctx/crypt-size: 32 ctx/IV-size: 4 ctx/IV-size-dynamic: 8 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13)
             | "AES-128-GCM" (ctx/crypt-size: 16 ctx/IV-size: 4 ctx/IV-size-dynamic: 8 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13)
             | "AES-128-CBC" (ctx/crypt-size: 16 ctx/IV-size: 16 ctx/block-size: 16)
@@ -654,14 +654,12 @@ wrap-record: func [
         UI16 :legacy-version
         UI16 :length
     ]
-    if crypt-method != 'CHACHA20-POLY1305 [
-        nonce: append clear #{} locale-IV
-        seq-bytes: #{000000000000000000000000}
-        binary/write seq-bytes [ATz 4 UI64BE :seq-write]
-        nonce: nonce xor seq-bytes
-        modify encrypt-port 'iv nonce
-        write encrypt-port aad
-    ]
+    nonce: append clear #{} locale-IV
+    seq-bytes: #{000000000000000000000000}
+    binary/write seq-bytes [ATz 4 UI64BE :seq-write]
+    nonce: nonce xor seq-bytes
+    modify encrypt-port 'iv nonce
+    write encrypt-port aad
     ++ seq-write
     read update write encrypt-port :plaintext
 ]]
@@ -684,6 +682,9 @@ encrypt-tls-record: function [
         either is-aead? [
             aad: bin/buffer
             either crypt-method = 'CHACHA20-POLY1305 [
+                nonce: copy #{000000000000000000000000}
+                binary/write nonce [ATz 4 UI64BE :seq-write]
+                modify encrypt-port 'iv locale-hs-IV xor nonce
                 write encrypt-port :aad
                 encrypted: read update write encrypt-port content
             ] [
@@ -747,18 +748,9 @@ decrypt-tls-record: func [
             nonce: nonce xor seq-bytes
             modify decrypt-port 'iv nonce
             write decrypt-port :aad
-            either crypt-method = 'CHACHA20-POLY1305 [
-                mac: take/last/part data 16
-                data: read write decrypt-port data
-                unless equal? mac take decrypt-port [
-                    log-error "Failed to validate MAC after decryption!"
-                    cause-TLS-error 'Bad_record_MAC
-                ]
-            ] [
-                if error? data: try [take write decrypt-port data] [
-                    log-error "Failed to validate MAC after decryption!"
-                    cause-TLS-error 'Bad_record_MAC
-                ]
+            try/with [data: take write decrypt-port data] [
+                log-error "Failed to validate MAC after decryption!"
+                cause-TLS-error 'Bad_record_MAC
             ]
             trim/tail data
         ] [
@@ -768,7 +760,11 @@ decrypt-tls-record: func [
                 UI16 :legacy-version
             ]
             either is-aead? [
-                if crypt-method <> 'CHACHA20-POLY1305 [
+                either crypt-method = 'CHACHA20-POLY1305 [
+                    nonce: copy #{000000000000000000000000}
+                    binary/write nonce [ATz 4 UI64BE :seq-read]
+                    modify decrypt-port 'iv remote-hs-IV xor nonce
+                ] [
                     change/part skip remote-hs-IV 4 take/part data 8 8
                     modify decrypt-port 'iv remote-hs-IV
                     log-more ["Remote IV:^[[32m" remote-hs-IV]
@@ -776,21 +772,10 @@ decrypt-tls-record: func [
                 binary/write tail aad reduce ['UI16 (length? data) - 16]
                 write decrypt-port aad
                 log-more ["AAD:      ^[[32m" aad]
-                either crypt-method = 'CHACHA20-POLY1305 [
-                    mac: take/last/part data 16
-                    data: read write decrypt-port data
-                    unless equal? mac tag: take decrypt-port [
-                        log-debug "Failed to validate MAC after decryption!"
-                        log-debug ["Expected:" mac]
-                        log-debug ["Counted: " tag]
-                        critical-error: 'Bad_record_MAC
-                    ]
-                ] [
-                    if error? data: try [take write decrypt-port data] [
-                        log-debug "Failed to validate MAC after decryption!"
-                        critical-error: 'Bad_record_MAC
-                        data: copy #{}
-                    ]
+                try/with [data: take write decrypt-port data] [
+                    log-debug "Failed to validate MAC after decryption!"
+                    critical-error: 'Bad_record_MAC
+                    data: copy #{}
                 ]
             ] [
                 if block-size [

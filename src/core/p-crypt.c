@@ -368,6 +368,42 @@ CCM_INIT(aria, MBEDTLS_CIPHER_ID_ARIA, 128) CCM_INIT(aria, MBEDTLS_CIPHER_ID_ARI
 	       fam##_##bits##_ccm_init, ccm_aad, ccm_update, ccm_finish, ccm_free, ccm_lengths}}
 #endif
 
+#ifdef MBEDTLS_CHACHAPOLY_C
+/***********************************************************************
+**
+**	ChaCha20-Poly1305 (RFC 8439): 12 byte nonce, tag of up to 16 bytes
+**	(a shorter one is the full tag cut).
+**
+***********************************************************************/
+static int chachapoly_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc)
+{
+	mbedtls_chachapoly_context *c = (mbedtls_chachapoly_context *)ctx;
+	int r;
+	UNUSED(iv_len);
+	mbedtls_chachapoly_init(c);
+	r = mbedtls_chachapoly_setkey(c, key);
+	if (r) return r;
+	return mbedtls_chachapoly_starts(c, iv, enc ? MBEDTLS_CHACHAPOLY_ENCRYPT : MBEDTLS_CHACHAPOLY_DECRYPT);
+}
+static int chachapoly_aad(void *ctx, const REBYTE *data, u32 len)
+{
+	return mbedtls_chachapoly_update_aad((mbedtls_chachapoly_context *)ctx, data, len);
+}
+static int chachapoly_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	return mbedtls_chachapoly_update((mbedtls_chachapoly_context *)ctx, len, in, out);
+}
+static int chachapoly_finish(void *ctx, REBYTE *tag, u32 tag_len)
+{
+	REBYTE full[16];
+	int r = mbedtls_chachapoly_finish((mbedtls_chachapoly_context *)ctx, full);
+	if (!r) COPY_MEM(tag, full, tag_len);
+	CLEAR(full, sizeof(full));
+	return r;
+}
+static void chachapoly_free(void *ctx) { mbedtls_chachapoly_free((mbedtls_chachapoly_context *)ctx); }
+#endif
+
 // init wrappers: one per family, key size and mode
 #define BLOCK_INIT(fam, bits, cbc) \
 	static int fam##_##bits##_##cbc##_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc) \
@@ -467,6 +503,10 @@ static REBCIM Builtin_Ciphers[] = {
 	CCM_SPEC(SYM_ARIA_192_CCM, aria, 192),
 	CCM_SPEC(SYM_ARIA_256_CCM, aria, 256),
 #endif
+#endif
+#ifdef MBEDTLS_CHACHAPOLY_C
+	{SYM_CHACHA20_POLY1305, {sizeof(mbedtls_chachapoly_context), 32, 12, 12, 0, 16, 0,
+	                         chachapoly_init, chachapoly_aad, chachapoly_update, chachapoly_finish, chachapoly_free}},
 #endif
 #ifdef MBEDTLS_CHACHA20_C
 	{SYM_CHACHA20, {sizeof(mbedtls_chacha20_context), 32, 12, 16, 0, 0, 0,
@@ -1048,13 +1088,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		Ext_Free(ctx);
 		return;
 	}
-	switch (type) {
-#ifdef MBEDTLS_CHACHAPOLY_C
-	case SYM_CHACHA20_POLY1305:
-		mbedtls_chachapoly_free((mbedtls_chachapoly_context *)ctx->cipher_ctx);
-		break;
-#endif
-	}
 	free(ctx->cipher_ctx);
 	ctx->cipher_ctx = NULL;
 }
@@ -1084,23 +1117,7 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		return TRUE;
 	}
 	ctx->ext = FALSE;
-
-	switch (type) {
-
-#ifdef MBEDTLS_CHACHAPOLY_C
-	case SYM_CHACHA20_POLY1305:
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(CHACHAPOLY_CTX));
-		mbedtls_chachapoly_init((CHACHAPOLY_CTX *)ctx->cipher_ctx);
-		ctx->cipher_block_size = 0;
-		break;
-#endif
-
-	default:
-		return FALSE;
-	}
-	ctx->cipher_type = type;
-	return TRUE;
+	return FALSE;  // not a cipher of this build
 }
 
 
@@ -1167,7 +1184,6 @@ failed:
 /*
 ***********************************************************************/
 {
-	REBINT  err;
 	REBSER *bin;
 	REBCNT  blk;
 	REBYTE *start = input;
@@ -1184,44 +1200,6 @@ failed:
 	// make space at tail if needed...
 	Extend_Series(bin, len);
 
-	switch (ctx->cipher_type) {
-
-#ifdef MBEDTLS_CHACHAPOLY_C
-	case SYM_CHACHA20_POLY1305:
-		if (ctx->state == CRYPT_PORT_NO_DATA) {
-			size_t i;
-			size_t dynamic_iv_len = len < 8 ? len : 8;
-			unsigned char *dst_iv;
-			dst_iv = ctx->nonce;
-			memset(dst_iv, 0, 12);
-			memcpy(dst_iv, ctx->IV, 12);
-			dst_iv += 12 - dynamic_iv_len;
-			for (i = 0; i < dynamic_iv_len; i++)
-				dst_iv[i] ^= input[i];
-
-			// https://github.com/ARMmbed/mbedtls/issues/5474
-			mbedtls_chachapoly_mode_t mode = ctx->operation == MBEDTLS_ENCRYPT ? MBEDTLS_CHACHAPOLY_ENCRYPT : MBEDTLS_CHACHAPOLY_DECRYPT;
-			
-			err = mbedtls_chachapoly_starts((CHACHAPOLY_CTX *)ctx->cipher_ctx, ctx->nonce, mode);
-			if (err) return err;
-
-			err = mbedtls_chachapoly_update_aad((mbedtls_chachapoly_context *)ctx->cipher_ctx, input, len);
-			if (err) return err;
-			*olen = len;
-			ctx->state = CRYPT_PORT_READY;
-			// exit, because aad is not part of the output
-			return CRYPT_OK;
-		}
-		else {
-			err = mbedtls_chachapoly_update((CHACHAPOLY_CTX *)ctx->cipher_ctx, len, input, BIN_TAIL(bin));
-		}
-		if (err) return err;
-		SERIES_TAIL(bin) += len;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += len;
-		break;
-#endif
-	}
 
 
 	*olen = input - start;
@@ -1251,15 +1229,6 @@ failed:
 		return ret;
 	}
 
-	switch (ctx->cipher_type) {
-
-	#ifdef MBEDTLS_CHACHAPOLY_C
-	case SYM_CHACHA20_POLY1305:
-		ret = mbedtls_chachapoly_setkey((CHACHAPOLY_CTX *)ctx->cipher_ctx, ctx->key);
-		break;
-	#endif
-
-	}
 	return ret;
 }
 
@@ -1276,16 +1245,6 @@ failed:
 	if (ctx->ext) return Ext_Update(ctx);
 
 	bin = ctx->buffer;
-
-#ifdef MBEDTLS_CHACHAPOLY_C
-	if (ctx->cipher_type == SYM_CHACHA20_POLY1305) {
-		Extend_Series(bin, 16);
-		ret = mbedtls_chachapoly_finish((mbedtls_chachapoly_context*)ctx->cipher_ctx, BIN_TAIL(bin));
-		SERIES_TAIL(bin) += 16;
-		ctx->state = CRYPT_PORT_FINISHED;
-		return ret;
-	}
-#endif
 
 	if (ctx->unprocessed_len > 0) {
 		blk = ctx->cipher_block_size;
