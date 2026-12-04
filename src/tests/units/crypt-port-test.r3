@@ -647,4 +647,113 @@ if find system/catalog/ciphers 'AES-128-GCM [
 ] ;end if
 
 
+===start-group=== "DES and 3DES"
+	tests: [
+		;; FIPS 46-3 worked example, and SP 800-67 keys with "The quick brown fox jump"
+		DES-ECB  #{133457799BBCDFF1} #(none) #{0123456789ABCDEF} #{85E813540F0AB405}
+		DES-CBC  #{133457799BBCDFF1} #{1234567890ABCDEF}
+			#{0123456789ABCDEFFEDCBA9876543210}
+			#{F02B595EB219AB977C54C51FCFB4A206}
+		DES3-ECB #{0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123} #(none)
+			#{54686520717569636B2062726F776E20666F78206A756D70}
+			#{1CCF23869D09333ECCE21C8112256FE668D5C05DD9B6B900}
+		DES3-CBC #{0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123} #{1234567890ABCDEF}
+			#{54686520717569636B2062726F776E20666F78206A756D70}
+			#{5BA523A59A5109710DA06400F058192A743DC4DF1C592655}
+	]
+	foreach [cipher k i plain crypted] tests [
+		unless find system/catalog/ciphers cipher [continue]
+		--test-- join "Crypt port: " cipher
+		port: open [scheme: 'crypt algorithm: cipher key: k init-vector: i]
+		--assert crypted = take write port plain
+		modify port 'direction 'decrypt
+		modify port 'init-vector i
+		--assert plain = take write port crypted
+		close port
+	]
+===end-group===
+
+
+===start-group=== "Block ciphers: parameters"
+	k: #{2B7E151628AED2A6ABF7158809CF4F3C}
+	i:  #{000102030405060708090A0B0C0D0E0F}
+
+	--test-- "Key must have the exact length"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: #{0011} init-vector: :i]
+		--assert all [
+			error? e: try [write port #{6BC1BEE22E409F96E93D7E117393172A}]
+			e/id = 'crypt-failed
+			e/arg2 = 'key
+		]
+		;; a longer key is refused too (it used to be cut)
+		modify port 'key join k #{00}
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'key]
+		;; no key at all
+		modify port 'key none
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'key]
+		;; a failed init is retried, not used
+		modify port 'key k
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		close port
+
+	--test-- "CBC needs an IV of the block size"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k]
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		modify port 'iv #{0001020304050607}
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		close port
+
+	--test-- "ECB takes no IV"
+		port: open [scheme: 'crypt algorithm: 'AES-128-ECB key: :k init-vector: :i]
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		close port
+
+	--test-- "CBC: a new message needs a new IV"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k init-vector: :i]
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		--assert all [
+			error? e: try [write port #{6BC1BEE22E409F96E93D7E117393172A}]
+			e/id = 'crypt-failed
+			e/arg2 = 'init-vector
+		]
+		modify port 'iv :i
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		close port
+
+	--test-- "ECB: a new message starts by itself"
+		port: open [scheme: 'crypt algorithm: 'AES-128-ECB key: :k]
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		;; output not read yet is kept
+		update write port #{6BC1BEE22E409F96E93D7E117393172A}
+		write port #{AE2D8A571E03AC9C9EB76FAC45AF8E51}
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97 F5D3D58503B9699DE785895A96FDBAAF} = read port
+		close port
+
+	--test-- "CBC: the caller's IV is not changed by chaining"
+		port: open [scheme: 'crypt algorithm: 'CAMELLIA-128-CBC key: :k init-vector: :i]
+		c1: take write port #{6BC1BEE22E409F96E93D7E117393172A AE2D8A571E03AC9C9EB76FAC45AF8E51}
+		--assert c1 = #{1607CF494B36BBF00DAEB0B503C831AB A2F2CF671629EF7840C5A5DFB5074887}
+		modify port 'direction 'decrypt ; reinit with the same IV
+		--assert #{6BC1BEE22E409F96E93D7E117393172A AE2D8A571E03AC9C9EB76FAC45AF8E51} = take write port c1
+		close port
+
+	--test-- "Data in pieces of any size"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k init-vector: :i]
+		data: #{6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E51}
+		forall data [write port copy/part data 1]
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D5086CB9B507219EE95DB113A917678B2} = take port
+		close port
+
+	if find system/catalog/ciphers 'ARIA-128-ECB [
+	--test-- "ARIA-128-ECB (RFC 5794)"
+		port: open [scheme: 'crypt algorithm: 'ARIA-128-ECB key: #{000102030405060708090A0B0C0D0E0F}]
+		--assert #{D718FBD6AB644C739DA95F3BE6451778} = take write port #{00112233445566778899AABBCCDDEEFF}
+		modify port 'direction 'decrypt
+		--assert #{00112233445566778899AABBCCDDEEFF} = take write port #{D718FBD6AB644C739DA95F3BE6451778}
+		close port
+	]
+===end-group===
+
+
 ~~~end-file~~~

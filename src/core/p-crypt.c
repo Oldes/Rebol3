@@ -58,7 +58,8 @@ static REBINT Crypt_Init(CRYPT_CTX *ctx);
 
 /***********************************************************************
 **
-**	Ciphers registered by extensions
+**	Ciphers registered by extensions, and the built-in ones moved to
+**	the same path
 **
 **	A registered name is looked up before the built-in ones, and such a
 **	cipher runs through the generic Ext_* path below: the core buffers
@@ -81,13 +82,252 @@ static REBCNT  Ciphers_Count = 0;
 
 /***********************************************************************
 **
-x*/	static REBCIM *Find_Cipher(REBCNT sym)
+**	Built-in block ciphers (ECB and CBC modes)
+**
+**	They run through the same generic path as the registered ciphers.
+**	One context serves all families; `init` gets no key length, so it
+**	is wrapped for each key size and mode.
+**
+***********************************************************************/
+
+typedef struct block_cipher_ctx {
+	union {
+		mbedtls_aes_context      aes;
+#ifdef MBEDTLS_CAMELLIA_C
+		mbedtls_camellia_context camellia;
+#endif
+#ifdef MBEDTLS_ARIA_C
+		mbedtls_aria_context     aria;
+#endif
+#ifdef MBEDTLS_DES_C
+		mbedtls_des_context      des;
+		mbedtls_des3_context     des3;
+#endif
+	} c;
+	REBYTE iv[16];  // CBC chaining value
+	int    cbc;
+	int    enc;
+} BLOCK_CTX;
+
+#define BLOCK_LOOP(n, call) \
+	u32 o; int r; \
+	for (o = 0; o < len; o += n) { r = call; if (r) return r; } \
+	return 0;
+
+static int aes_start(void *ctx, const REBYTE *key, u32 bits, const REBYTE *iv, int enc, int cbc)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	mbedtls_aes_init(&b->c.aes);
+	b->enc = enc;
+	b->cbc = cbc;
+	if (cbc) COPY_MEM(b->iv, iv, 16);
+	return enc ? mbedtls_aes_setkey_enc(&b->c.aes, key, bits)
+	           : mbedtls_aes_setkey_dec(&b->c.aes, key, bits);
+}
+static int aes_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	int mode = b->enc ? MBEDTLS_AES_ENCRYPT : MBEDTLS_AES_DECRYPT;
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	if (b->cbc) return mbedtls_aes_crypt_cbc(&b->c.aes, mode, len, b->iv, in, out);
+#endif
+	BLOCK_LOOP(16, mbedtls_aes_crypt_ecb(&b->c.aes, mode, in + o, out + o))
+}
+static void aes_free(void *ctx) { mbedtls_aes_free(&((BLOCK_CTX *)ctx)->c.aes); }
+
+#ifdef MBEDTLS_CAMELLIA_C
+static int camellia_start(void *ctx, const REBYTE *key, u32 bits, const REBYTE *iv, int enc, int cbc)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	mbedtls_camellia_init(&b->c.camellia);
+	b->enc = enc;
+	b->cbc = cbc;
+	if (cbc) COPY_MEM(b->iv, iv, 16);
+	return enc ? mbedtls_camellia_setkey_enc(&b->c.camellia, key, bits)
+	           : mbedtls_camellia_setkey_dec(&b->c.camellia, key, bits);
+}
+static int camellia_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	int mode = b->enc ? MBEDTLS_CAMELLIA_ENCRYPT : MBEDTLS_CAMELLIA_DECRYPT;
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	if (b->cbc) return mbedtls_camellia_crypt_cbc(&b->c.camellia, mode, len, b->iv, in, out);
+#endif
+	BLOCK_LOOP(16, mbedtls_camellia_crypt_ecb(&b->c.camellia, mode, in + o, out + o))
+}
+static void camellia_free(void *ctx) { mbedtls_camellia_free(&((BLOCK_CTX *)ctx)->c.camellia); }
+#endif
+
+#ifdef MBEDTLS_ARIA_C
+static int aria_start(void *ctx, const REBYTE *key, u32 bits, const REBYTE *iv, int enc, int cbc)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	mbedtls_aria_init(&b->c.aria);
+	b->enc = enc;
+	b->cbc = cbc;
+	if (cbc) COPY_MEM(b->iv, iv, 16);
+	return enc ? mbedtls_aria_setkey_enc(&b->c.aria, key, bits)
+	           : mbedtls_aria_setkey_dec(&b->c.aria, key, bits);
+}
+static int aria_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	if (b->cbc) return mbedtls_aria_crypt_cbc(&b->c.aria,
+		b->enc ? MBEDTLS_ARIA_ENCRYPT : MBEDTLS_ARIA_DECRYPT, len, b->iv, in, out);
+#endif
+	// ECB direction is given by the key schedule
+	BLOCK_LOOP(16, mbedtls_aria_crypt_ecb(&b->c.aria, in + o, out + o))
+}
+static void aria_free(void *ctx) { mbedtls_aria_free(&((BLOCK_CTX *)ctx)->c.aria); }
+#endif
+
+#ifdef MBEDTLS_DES_C
+static int des_start(void *ctx, const REBYTE *key, u32 bits, const REBYTE *iv, int enc, int cbc)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	UNUSED(bits);
+	mbedtls_des_init(&b->c.des);
+	b->enc = enc;
+	b->cbc = cbc;
+	if (cbc) COPY_MEM(b->iv, iv, 8);
+	return enc ? mbedtls_des_setkey_enc(&b->c.des, key)
+	           : mbedtls_des_setkey_dec(&b->c.des, key);
+}
+static int des_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	if (b->cbc) return mbedtls_des_crypt_cbc(&b->c.des,
+		b->enc ? MBEDTLS_DES_ENCRYPT : MBEDTLS_DES_DECRYPT, len, b->iv, in, out);
+#endif
+	BLOCK_LOOP(8, mbedtls_des_crypt_ecb(&b->c.des, in + o, out + o))
+}
+static void des_free(void *ctx) { mbedtls_des_free(&((BLOCK_CTX *)ctx)->c.des); }
+
+static int des3_start(void *ctx, const REBYTE *key, u32 bits, const REBYTE *iv, int enc, int cbc)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+	UNUSED(bits);
+	mbedtls_des3_init(&b->c.des3);
+	b->enc = enc;
+	b->cbc = cbc;
+	if (cbc) COPY_MEM(b->iv, iv, 8);
+	return enc ? mbedtls_des3_set3key_enc(&b->c.des3, key)
+	           : mbedtls_des3_set3key_dec(&b->c.des3, key);
+}
+static int des3_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
+{
+	BLOCK_CTX *b = (BLOCK_CTX *)ctx;
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	if (b->cbc) return mbedtls_des3_crypt_cbc(&b->c.des3,
+		b->enc ? MBEDTLS_DES_ENCRYPT : MBEDTLS_DES_DECRYPT, len, b->iv, in, out);
+#endif
+	BLOCK_LOOP(8, mbedtls_des3_crypt_ecb(&b->c.des3, in + o, out + o))
+}
+static void des3_free(void *ctx) { mbedtls_des3_free(&((BLOCK_CTX *)ctx)->c.des3); }
+#endif
+
+// init wrappers: one per family, key size and mode
+#define BLOCK_INIT(fam, bits, cbc) \
+	static int fam##_##bits##_##cbc##_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int enc) \
+	{ UNUSED(iv_len); return fam##_start(ctx, key, bits, iv, enc, cbc); }
+
+BLOCK_INIT(aes, 128, 0) BLOCK_INIT(aes, 192, 0) BLOCK_INIT(aes, 256, 0)
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+BLOCK_INIT(aes, 128, 1) BLOCK_INIT(aes, 192, 1) BLOCK_INIT(aes, 256, 1)
+#endif
+#ifdef MBEDTLS_CAMELLIA_C
+BLOCK_INIT(camellia, 128, 0) BLOCK_INIT(camellia, 192, 0) BLOCK_INIT(camellia, 256, 0)
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+BLOCK_INIT(camellia, 128, 1) BLOCK_INIT(camellia, 192, 1) BLOCK_INIT(camellia, 256, 1)
+#endif
+#endif
+#ifdef MBEDTLS_ARIA_C
+BLOCK_INIT(aria, 128, 0) BLOCK_INIT(aria, 192, 0) BLOCK_INIT(aria, 256, 0)
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+BLOCK_INIT(aria, 128, 1) BLOCK_INIT(aria, 192, 1) BLOCK_INIT(aria, 256, 1)
+#endif
+#endif
+#ifdef MBEDTLS_DES_C
+BLOCK_INIT(des, 64, 0) BLOCK_INIT(des3, 192, 0)
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+BLOCK_INIT(des, 64, 1) BLOCK_INIT(des3, 192, 1)
+#endif
+#endif
+
+// {sym, {ctx_size, key_size, iv_min, iv_max, block_size, tag_size, flags, init, aad, update, finish, free}}
+#define BLOCK_SPEC(sym, fam, bits, cbc, blk) \
+	{sym, {sizeof(BLOCK_CTX), bits / 8, cbc ? blk : 0, cbc ? blk : 0, blk, 0, 0, \
+	       fam##_##bits##_##cbc##_init, NULL, fam##_update, NULL, fam##_free}}
+
+static REBCIM Builtin_Ciphers[] = {
+	BLOCK_SPEC(SYM_AES_128_ECB, aes, 128, 0, 16),
+	BLOCK_SPEC(SYM_AES_192_ECB, aes, 192, 0, 16),
+	BLOCK_SPEC(SYM_AES_256_ECB, aes, 256, 0, 16),
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	BLOCK_SPEC(SYM_AES_128_CBC, aes, 128, 1, 16),
+	BLOCK_SPEC(SYM_AES_192_CBC, aes, 192, 1, 16),
+	BLOCK_SPEC(SYM_AES_256_CBC, aes, 256, 1, 16),
+#endif
+#ifdef MBEDTLS_CAMELLIA_C
+	BLOCK_SPEC(SYM_CAMELLIA_128_ECB, camellia, 128, 0, 16),
+	BLOCK_SPEC(SYM_CAMELLIA_192_ECB, camellia, 192, 0, 16),
+	BLOCK_SPEC(SYM_CAMELLIA_256_ECB, camellia, 256, 0, 16),
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	BLOCK_SPEC(SYM_CAMELLIA_128_CBC, camellia, 128, 1, 16),
+	BLOCK_SPEC(SYM_CAMELLIA_192_CBC, camellia, 192, 1, 16),
+	BLOCK_SPEC(SYM_CAMELLIA_256_CBC, camellia, 256, 1, 16),
+#endif
+#endif
+#ifdef MBEDTLS_ARIA_C
+	BLOCK_SPEC(SYM_ARIA_128_ECB, aria, 128, 0, 16),
+	BLOCK_SPEC(SYM_ARIA_192_ECB, aria, 192, 0, 16),
+	BLOCK_SPEC(SYM_ARIA_256_ECB, aria, 256, 0, 16),
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	BLOCK_SPEC(SYM_ARIA_128_CBC, aria, 128, 1, 16),
+	BLOCK_SPEC(SYM_ARIA_192_CBC, aria, 192, 1, 16),
+	BLOCK_SPEC(SYM_ARIA_256_CBC, aria, 256, 1, 16),
+#endif
+#endif
+#ifdef MBEDTLS_DES_C
+	BLOCK_SPEC(SYM_DES_ECB,  des,  64,  0, 8),
+	BLOCK_SPEC(SYM_DES3_ECB, des3, 192, 0, 8),
+#ifdef MBEDTLS_CIPHER_MODE_CBC
+	BLOCK_SPEC(SYM_DES_CBC,  des,  64,  1, 8),
+	BLOCK_SPEC(SYM_DES3_CBC, des3, 192, 1, 8),
+#endif
+#endif
+	{0}
+};
+
+
+/***********************************************************************
+**
+x*/	static REBCIM *Find_Registered_Cipher(REBCNT sym)
 /*
 ***********************************************************************/
 {
 	REBCNT n;
 	for (n = 0; n < Ciphers_Count; n++) {
 		if (Ciphers[n].sym == sym) return &Ciphers[n];
+	}
+	return NULL;
+}
+
+
+/***********************************************************************
+**
+x*/	static REBCIM *Find_Cipher(REBCNT sym)
+/*
+**		A registered cipher first (it may replace a built-in one).
+**
+***********************************************************************/
+{
+	REBCIM *m = Find_Registered_Cipher(sym);
+	if (m) return m;
+	for (m = Builtin_Ciphers; m->sym; m++) {
+		if (m->sym == sym) return m;
 	}
 	return NULL;
 }
@@ -141,7 +381,7 @@ x*/	static REBFLG Is_Listed_Cipher(REBCNT sym)
 	 || (spec->tag_size && (!spec->aad || !spec->finish))
 	) return NOT_FOUND;
 
-	m = Find_Cipher(sym);
+	m = Find_Registered_Cipher(sym);
 	if (m) {
 		// The same extension again (loaded twice, its init run again) gives
 		// the same spec; anything else is another cipher of the same name.
@@ -203,13 +443,11 @@ x*/	static void Ext_Free(CRYPT_CTX *ctx)
 /*
 ***********************************************************************/
 {
-	REBCIM *c = Find_Cipher(ctx->cipher_type);
 	if (!ctx->cipher_ctx) return;
-	if (c && c->spec.free) c->spec.free(ctx->cipher_ctx);
-	CLEAR(ctx->cipher_ctx, ctx->ext_ctx_size);
+	if (ctx->cis.free) ctx->cis.free(ctx->cipher_ctx);
+	CLEAR(ctx->cipher_ctx, ctx->cis.ctx_size);
 	free(ctx->cipher_ctx);
 	ctx->cipher_ctx = NULL;
-	ctx->ext_ctx_size = 0;
 }
 
 
@@ -218,7 +456,8 @@ x*/	static void Ext_Free(CRYPT_CTX *ctx)
 x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
 /*
 **		Checks the parameters against the spec - wrong lengths are refused,
-**		never padded - and starts a new message.
+**		never padded - and starts a new message. The spec is copied, so
+**		a running message keeps its cipher even if the name is replaced.
 **
 ***********************************************************************/
 {
@@ -239,9 +478,9 @@ x*/	static REBINT Ext_Init(CRYPT_CTX *ctx)
 	}
 
 	Ext_Free(ctx); // a previous message
+	ctx->cis = *s;
 	ctx->cipher_ctx = calloc(1, s->ctx_size);
 	if (!ctx->cipher_ctx) return CRYPT_ERROR_NO_MEMORY;
-	ctx->ext_ctx_size = s->ctx_size;
 	ctx->cipher_block_size = s->block_size;
 	ctx->aad_left = ctx->aad_len;
 	ctx->held_len = 0;
@@ -312,14 +551,17 @@ x*/	static REBINT Ext_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 /*
 ***********************************************************************/
 {
-	REBCIM *c = Find_Cipher(ctx->cipher_type);
-	REBCIS *s;
+	REBCIS *s = &ctx->cis;
 	REBCNT  n, total, from_held;
 	REBINT  ret;
 
-	if (!c) return CRYPT_ERROR_CIPHER;
-	s = &c->spec;
-	if (ctx->ext_done) return CRYPT_ERROR_FINISHED;
+	if (ctx->ext_done) {
+		// a new message needs a new IV; without an IV it just starts
+		if (s->iv_max > 0) return CRYPT_ERROR_FINISHED;
+		ret = Ext_Init(ctx);
+		if (ret) return ret;
+		if (SERIES_TAIL(ctx->buffer) > 0) ctx->state = CRYPT_PORT_HAS_DATA; // not read yet
+	}
 
 	// The first aad-length bytes are the additional authenticated data.
 	if (ctx->aad_left > 0) {
@@ -367,16 +609,13 @@ x*/	static REBINT Ext_Update(CRYPT_CTX *ctx)
 **
 ***********************************************************************/
 {
-	REBCIM *c = Find_Cipher(ctx->cipher_type);
-	REBCIS *s;
+	REBCIS *s = &ctx->cis;
 	REBSER *bin = ctx->buffer;
 	REBYTE  tag[CIPHER_MAX_TAG];
 	REBYTE  diff = 0;
 	REBCNT  n;
 	REBINT  ret;
 
-	if (!c) return CRYPT_ERROR_CIPHER;
-	s = &c->spec;
 	if (ctx->state == CRYPT_PORT_NEEDS_INIT) {
 		ret = Crypt_Init(ctx);     // an empty message
 		if (ret) return ret;
@@ -469,14 +708,6 @@ x*/	static void Ext_Raise(CRYPT_CTX *ctx)
 	if (sym >= SYM_CHACHA20 && sym <= SYM_CHACHA20_POLY1305) {
 		return MBEDTLS_CIPHER_ID_CHACHA20;
 	}
-#ifdef MBEDTLS_DES_C
-	if (sym == SYM_DES_ECB || sym == SYM_DES_CBC) {
-		return MBEDTLS_CIPHER_ID_DES;
-	}
-	if (sym == SYM_DES3_ECB || sym == SYM_DES3_CBC) {
-		return MBEDTLS_CIPHER_ID_3DES;
-	}
-#endif
 	return MBEDTLS_CIPHER_ID_NULL;
 }
 
@@ -599,40 +830,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		return;
 	}
 	switch (type) {
-	case SYM_AES_128_ECB:
-	case SYM_AES_192_ECB:
-	case SYM_AES_256_ECB:
-	case SYM_AES_128_CBC:
-	case SYM_AES_192_CBC:
-	case SYM_AES_256_CBC:
-		mbedtls_aes_free((mbedtls_aes_context *)ctx->cipher_ctx);
-		break;
-
-
-#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_ECB:
-	case SYM_CAMELLIA_192_ECB:
-	case SYM_CAMELLIA_256_ECB:
-	case SYM_CAMELLIA_128_CBC:
-	case SYM_CAMELLIA_192_CBC:
-	case SYM_CAMELLIA_256_CBC:
-		mbedtls_camellia_free((mbedtls_camellia_context *)ctx->cipher_ctx);
-		break;
-#endif
-
-
-#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_ECB:
-	case SYM_ARIA_192_ECB:
-	case SYM_ARIA_256_ECB:
-	case SYM_ARIA_128_CBC:
-	case SYM_ARIA_192_CBC:
-	case SYM_ARIA_256_CBC:
-		mbedtls_aria_free((mbedtls_aria_context *)ctx->cipher_ctx);
-		break;
-#endif
-
-
 #ifdef MBEDTLS_CHACHA20_C
 	case SYM_CHACHA20:
 		mbedtls_chacha20_free((mbedtls_chacha20_context *)ctx->cipher_ctx);
@@ -677,28 +874,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 	ctx->ext = FALSE;
 
 	switch (type) {
-
-	case SYM_AES_128_ECB:
-	case SYM_AES_192_ECB:
-	case SYM_AES_256_ECB:
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_AES_128_CBC:
-	case SYM_AES_192_CBC:
-	case SYM_AES_256_CBC:
-#endif
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_aes_context));
-		mbedtls_aes_init((mbedtls_aes_context*)ctx->cipher_ctx);
-		switch (type) {
-		case SYM_AES_128_ECB:
-		case SYM_AES_128_CBC: ctx->key_bitlen = 128; break;
-		case SYM_AES_192_ECB:
-		case SYM_AES_192_CBC: ctx->key_bitlen = 192; break;
-		case SYM_AES_256_ECB:
-		case SYM_AES_256_CBC: ctx->key_bitlen = 256; break;
-		}
-		ctx->cipher_block_size = 16;
-		break;
 
 #ifdef MBEDTLS_CCM_C
 	case SYM_AES_128_CCM:
@@ -767,54 +942,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		break;
 #endif
 
-#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_ECB:
-	case SYM_CAMELLIA_192_ECB:
-	case SYM_CAMELLIA_256_ECB:
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_CAMELLIA_128_CBC:
-	case SYM_CAMELLIA_192_CBC:
-	case SYM_CAMELLIA_256_CBC:
-#endif
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_camellia_context));
-		switch (type) {
-		case SYM_CAMELLIA_128_ECB:
-		case SYM_CAMELLIA_128_CBC: ctx->key_bitlen = 128; break;
-		case SYM_CAMELLIA_192_ECB:
-		case SYM_CAMELLIA_192_CBC: ctx->key_bitlen = 192; break;
-		case SYM_CAMELLIA_256_ECB:
-		case SYM_CAMELLIA_256_CBC: ctx->key_bitlen = 256; break;
-		}
-		ctx->cipher_block_size = 16;
-		break;
-#endif
-
-
-#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_ECB:
-	case SYM_ARIA_192_ECB:
-	case SYM_ARIA_256_ECB:
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_ARIA_128_CBC:
-	case SYM_ARIA_192_CBC:
-	case SYM_ARIA_256_CBC:
-#endif
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_camellia_context));
-		switch (type) {
-		case SYM_ARIA_128_ECB:
-		case SYM_ARIA_128_CBC: ctx->key_bitlen = 128; break;
-		case SYM_ARIA_192_ECB:
-		case SYM_ARIA_192_CBC: ctx->key_bitlen = 192; break;
-		case SYM_ARIA_256_ECB:
-		case SYM_ARIA_256_CBC: ctx->key_bitlen = 256; break;
-		}
-		ctx->cipher_block_size = 16;
-		break;
-#endif
-
-
 #ifdef MBEDTLS_CHACHA20_C
 	case SYM_CHACHA20:
 		if (ctx->cipher_ctx == NULL)
@@ -834,22 +961,6 @@ static void free_crypt_cipher_context(CRYPT_CTX *ctx);
 		break;
 #endif
 
-#ifdef MBEDTLS_DES_C
-	case SYM_DES_ECB:
-	case SYM_DES_CBC:
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_des_context));
-		mbedtls_des_init((mbedtls_des_context *)ctx->cipher_ctx);
-		ctx->cipher_block_size = 8;
-		break;
-	case SYM_DES3_ECB:
-	case SYM_DES3_CBC:
-		if (ctx->cipher_ctx == NULL)
-			ctx->cipher_ctx = malloc(sizeof(mbedtls_des3_context));
-		mbedtls_des3_init((mbedtls_des3_context *)ctx->cipher_ctx);
-		ctx->cipher_block_size = 8;
-		break;
-#endif
 	default:
 		return FALSE;
 	}
@@ -923,7 +1034,7 @@ failed:
 {
 	REBINT  err;
 	REBSER *bin;
-	REBCNT  blk, ofs;
+	REBCNT  blk;
 	REBYTE *start = input;
 
 	*olen = 0;
@@ -939,30 +1050,6 @@ failed:
 	Extend_Series(bin, len);
 
 	switch (ctx->cipher_type) {
-
-	case SYM_AES_128_ECB:
-	case SYM_AES_192_ECB:
-	case SYM_AES_256_ECB:
-		for (ofs = 0; ofs <= len - blk; ofs += blk) {
-			err = mbedtls_aes_crypt_ecb((mbedtls_aes_context *)ctx->cipher_ctx, ctx->operation, input, BIN_TAIL(bin));
-			if (err) return err;
-			SERIES_TAIL(bin) += blk;
-			ctx->state = CRYPT_PORT_HAS_DATA;
-			input += blk;
-		}
-		break;
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_AES_128_CBC:
-	case SYM_AES_192_CBC:
-	case SYM_AES_256_CBC:
-		blk = len - (len % 16);
-		err = mbedtls_aes_crypt_cbc((mbedtls_aes_context *)ctx->cipher_ctx, ctx->operation, blk, ctx->IV, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += blk;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += blk;
-		break;
-#endif
 
 #ifdef MBEDTLS_CCM_C
 	case SYM_AES_128_CCM:
@@ -1063,60 +1150,6 @@ failed:
 	}
 #endif
 
-#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_ECB:
-	case SYM_CAMELLIA_192_ECB:
-	case SYM_CAMELLIA_256_ECB:
-		for (ofs = 0; ofs <= len - blk; ofs += blk) {
-			err = mbedtls_camellia_crypt_ecb((mbedtls_camellia_context *)ctx->cipher_ctx, ctx->operation, input, BIN_TAIL(bin));
-			if (err) return err;
-			SERIES_TAIL(bin) += blk;
-			ctx->state = CRYPT_PORT_HAS_DATA;
-			input += blk;
-		}
-		break;
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_CAMELLIA_128_CBC:
-	case SYM_CAMELLIA_192_CBC:
-	case SYM_CAMELLIA_256_CBC:
-		blk = len - (len % blk);
-		err = mbedtls_camellia_crypt_cbc((mbedtls_camellia_context *)ctx->cipher_ctx, ctx->operation, blk, ctx->nonce, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += blk;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += blk;
-		break;
-#endif
-#endif
-
-
-#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_ECB:
-	case SYM_ARIA_192_ECB:
-	case SYM_ARIA_256_ECB:
-		for (ofs = 0; ofs <= len - blk; ofs += blk) {
-			err = mbedtls_aria_crypt_ecb((mbedtls_aria_context *)ctx->cipher_ctx, input, BIN_TAIL(bin));
-			if (err) return err;
-			SERIES_TAIL(bin) += blk;
-			ctx->state = CRYPT_PORT_HAS_DATA;
-			input += blk;
-		}
-		break;
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_ARIA_128_CBC:
-	case SYM_ARIA_192_CBC:
-	case SYM_ARIA_256_CBC:
-		blk = len - (len % blk);
-		err = mbedtls_aria_crypt_cbc((mbedtls_aria_context *)ctx->cipher_ctx, ctx->operation, blk, ctx->nonce, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += blk;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += blk;
-		break;
-#endif
-#endif
-
-
 #ifdef MBEDTLS_CHACHA20_C
 	case SYM_CHACHA20:
 		err = mbedtls_chacha20_update((mbedtls_chacha20_context *)ctx->cipher_ctx, len, input, BIN_TAIL(bin));
@@ -1162,44 +1195,6 @@ failed:
 		input += len;
 		break;
 #endif
-#ifdef MBEDTLS_DES_C
-	case SYM_DES_ECB:
-		for (ofs = 0; ofs <= len - blk; ofs += blk) {
-			err = mbedtls_des_crypt_ecb((mbedtls_des_context *)ctx->cipher_ctx, input, BIN_TAIL(bin));
-			if (err) return err;
-			SERIES_TAIL(bin) += blk;
-			ctx->state = CRYPT_PORT_HAS_DATA;
-			input += blk;
-		}
-		break;
-	case SYM_DES3_ECB:
-		for (ofs = 0; ofs <= len - blk; ofs += blk) {
-			err = mbedtls_des3_crypt_ecb((mbedtls_des3_context *)ctx->cipher_ctx, input, BIN_TAIL(bin));
-			if (err) return err;
-			SERIES_TAIL(bin) += blk;
-			ctx->state = CRYPT_PORT_HAS_DATA;
-			input += blk;
-		}
-		break;
-#ifdef MBEDTLS_CIPHER_MODE_CBC
-	case SYM_DES_CBC:
-		blk = len - (len % blk);
-		err = mbedtls_des_crypt_cbc((mbedtls_des_context *)ctx->cipher_ctx, ctx->operation, blk, ctx->IV, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += blk;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += blk;
-		break;
-	case SYM_DES3_CBC:
-		blk = len - (len % blk);
-		err = mbedtls_des3_crypt_cbc((mbedtls_des3_context *)ctx->cipher_ctx, ctx->operation, blk, ctx->IV, input, BIN_TAIL(bin));
-		if (err) return err;
-		SERIES_TAIL(bin) += blk;
-		ctx->state = CRYPT_PORT_HAS_DATA;
-		input += blk;
-		break;
-#endif
-#endif
 	}
 
 
@@ -1223,23 +1218,13 @@ failed:
 	ctx->state = CRYPT_PORT_NO_DATA;
 	ctx->error = 0;
 
-	if (ctx->ext) return Ext_Init(ctx);
+	if (ctx->ext) {
+		ret = Ext_Init(ctx);
+		if (ret) ctx->state = CRYPT_PORT_NEEDS_INIT; // no usable cipher state
+		return ret;
+	}
 
 	switch (ctx->cipher_type) {
-
-	case SYM_AES_128_ECB:
-	case SYM_AES_192_ECB:
-	case SYM_AES_256_ECB:
-	case SYM_AES_128_CBC:
-	case SYM_AES_192_CBC:
-	case SYM_AES_256_CBC:
-		if (ctx->operation == MBEDTLS_ENCRYPT) {
-			ret = mbedtls_aes_setkey_enc((mbedtls_aes_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		else {
-			ret = mbedtls_aes_setkey_dec((mbedtls_aes_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		break;
 
 	#ifdef MBEDTLS_CCM_C
 	case SYM_AES_128_CCM:
@@ -1295,42 +1280,6 @@ failed:
 	}
 	#endif
 
-	#ifdef MBEDTLS_CAMELLIA_C
-	case SYM_CAMELLIA_128_ECB:
-	case SYM_CAMELLIA_192_ECB:
-	case SYM_CAMELLIA_256_ECB:
-	case SYM_CAMELLIA_128_CBC:
-	case SYM_CAMELLIA_192_CBC:
-	case SYM_CAMELLIA_256_CBC:
-		mbedtls_camellia_init((mbedtls_camellia_context *)ctx->cipher_ctx);
-		if (ctx->operation == MBEDTLS_ENCRYPT) {
-			ret = mbedtls_camellia_setkey_enc((mbedtls_camellia_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		else {
-			ret = mbedtls_camellia_setkey_dec((mbedtls_camellia_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		COPY_MEM(ctx->nonce, ctx->IV, MBEDTLS_MAX_IV_LENGTH);
-		break;
-	#endif
-
-	#ifdef MBEDTLS_ARIA_C
-	case SYM_ARIA_128_ECB:
-	case SYM_ARIA_192_ECB:
-	case SYM_ARIA_256_ECB:
-	case SYM_ARIA_128_CBC:
-	case SYM_ARIA_192_CBC:
-	case SYM_ARIA_256_CBC:
-		mbedtls_aria_init((mbedtls_aria_context *)ctx->cipher_ctx);
-		if (ctx->operation == MBEDTLS_ENCRYPT) {
-			ret = mbedtls_aria_setkey_enc((mbedtls_aria_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		else {
-			ret = mbedtls_aria_setkey_dec((mbedtls_aria_context *)ctx->cipher_ctx, ctx->key, ctx->key_bitlen);
-		}
-		COPY_MEM(ctx->nonce, ctx->IV, MBEDTLS_MAX_IV_LENGTH);
-		break;
-#endif
-
 	#ifdef MBEDTLS_CHACHA20_C
 	case SYM_CHACHA20:
 		ret = mbedtls_chacha20_setkey((mbedtls_chacha20_context *)ctx->cipher_ctx, ctx->key);
@@ -1339,28 +1288,6 @@ failed:
 		ret = mbedtls_chacha20_starts((mbedtls_chacha20_context *)ctx->cipher_ctx, ctx->IV, counter);
 		break;
 	#endif
-
-#ifdef MBEDTLS_DES_C
-	case SYM_DES_ECB:
-	case SYM_DES_CBC:
-		if (ctx->operation == MBEDTLS_ENCRYPT) {
-			ret = mbedtls_des_setkey_enc((mbedtls_des_context *)ctx->cipher_ctx, ctx->key);
-		}
-		else {
-			ret = mbedtls_des_setkey_dec((mbedtls_des_context *)ctx->cipher_ctx, ctx->key);
-		}
-		break;
-	case SYM_DES3_ECB:
-	case SYM_DES3_CBC:
-		if (ctx->operation == MBEDTLS_ENCRYPT) {
-			ret = mbedtls_des3_set3key_enc((mbedtls_des3_context *)ctx->cipher_ctx, ctx->key);
-		}
-		else {
-			ret = mbedtls_des3_set3key_dec((mbedtls_des3_context *)ctx->cipher_ctx, ctx->key);
-		}
-		break;
-#endif
-
 
 	#ifdef MBEDTLS_CHACHAPOLY_C
 	case SYM_CHACHA20_POLY1305:
@@ -1647,4 +1574,4 @@ failed:
 /* DEFINE_DEV would normally be in os/dev-crypt.c but I'm not using it so it is here */
 DEFINE_DEV(Dev_Crypt, "Crypt", 1, NULL, RDC_MAX, 0);
 
-#endif //INCLUDE_MBEDTLS
+#endif //INCLUDE_MBEDTLS

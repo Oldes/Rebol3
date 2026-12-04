@@ -122,7 +122,7 @@ typedef struct crypt_ctx {
 	unsigned int        iv_given;    // ciphers refuse wrong ones)
 	REBFLG              ext;         // a cipher registered by an extension
 	REBFLG              ext_done;    // its message was ended by TAKE
-	size_t              ext_ctx_size;
+	REBCIS              cis;         // spec of the running cipher, copied at init
 	unsigned int        aad_left;    // AAD bytes still to come
 	unsigned int        held_len;    // decrypting: possible tag bytes held back
 	unsigned char       held[CIPHER_MAX_TAG];

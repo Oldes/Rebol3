@@ -73,6 +73,7 @@ register-codec [
 					key: join checksum join #{00000000} pass 'sha1
 					          checksum join #{00000001} pass 'sha1
 					aes: open crypt:aes-256-cbc#decrypt
+					modify aes 'iv #{00000000000000000000000000000000}
 					modify aes 'key copy/part key 32
 					pri: take write aes :pri
 					close aes
