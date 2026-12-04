@@ -1321,6 +1321,13 @@ typedef struct rebol_cipher_spec {
 	int  (*lengths)(void *ctx, u32 aad_len, u32 data_len, u32 tag_len); // optional: whole message at once
 } REBCIS;
 
+enum Cipher_Errors {         // a callback may return these to name the parameter at fault
+	CIPHER_ERR_KEY = 1,      // key refused (beyond its length)
+	CIPHER_ERR_IV,           // IV refused (beyond its length range)
+	CIPHER_ERR_TAG_LENGTH,
+	CIPHER_ERR_AAD_LENGTH,
+};                           // any other nonzero result is reported as `algorithm`
+
 
 /***********************************************************************
 **

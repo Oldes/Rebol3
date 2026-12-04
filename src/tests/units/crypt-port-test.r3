@@ -967,4 +967,46 @@ if find system/catalog/ciphers 'CHACHA20 [
 ===end-group===
 
 
+===start-group=== "Crypt port: errors name the parameter"
+	--test-- "ChaCha20: only a 12 or 16 byte IV"
+	if find system/catalog/ciphers 'CHACHA20 [
+		port: open [scheme: 'crypt algorithm: 'chacha20 key: #{000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F}]
+		modify port 'iv #{00000000000000000000000000} ; 13 bytes: in the range, but refused
+		--assert all [error? e: try [write port #{00}]  e/id = 'crypt-failed  e/arg2 = 'init-vector]
+		modify port 'iv #{000000000000000000000000}
+		--assert 1 = length? take write port #{00}
+		close port
+	]
+	--test-- "GCM: a tag of at least 4 bytes"
+	if find system/catalog/ciphers 'AES-128-GCM [
+		port: open [scheme: 'crypt algorithm: 'aes-128-gcm key: #{000102030405060708090A0B0C0D0E0F} init-vector: #{000102030405060708090A0B}]
+		modify port 'tag-length 3
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		close port
+	]
+	--test-- "CCM: an even tag of 4 to 16 bytes"
+	if find system/catalog/ciphers 'AES-128-CCM [
+		port: open [scheme: 'crypt algorithm: 'aes-128-ccm key: #{000102030405060708090A0B0C0D0E0F} init-vector: #{000102030405060708090A0B}]
+		modify port 'tag-length 5
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		modify port 'tag-length 2
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		close port
+	]
+	--test-- "CCM: the IV length limits the message"
+	if find system/catalog/ciphers 'AES-128-CCM [
+		data: make binary! 65536
+		append/dup data 0 65536
+		port: open [scheme: 'crypt algorithm: 'aes-128-ccm key: #{000102030405060708090A0B0C0D0E0F}]
+		modify port 'iv #{000102030405060708090A0B0C} ; 13 bytes: at most 65535 bytes of data
+		--assert all [error? e: try [take write port data]  e/arg2 = 'init-vector]
+		modify port 'iv #{000102030405060708090A0B0C}
+		--assert (65535 + 16) = length? take write port copy/part data 65535
+		modify port 'iv #{000102030405060708090A0B}   ; 12 bytes: up to 16MB
+		--assert (65536 + 16) = length? take write port data
+		close port
+	]
+===end-group===
+
+
 ~~~end-file~~~

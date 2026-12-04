@@ -235,7 +235,7 @@ static int chacha20_init(void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_
 	mbedtls_chacha20_context *c = (mbedtls_chacha20_context *)ctx;
 	int r;
 	UNUSED(enc); // the same operation both ways
-	if (iv_len != 12 && iv_len != 16) return MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+	if (iv_len != 12 && iv_len != 16) return CIPHER_ERR_IV;
 	mbedtls_chacha20_init(c);
 	r = mbedtls_chacha20_setkey(c, key);
 	if (r) return r;
@@ -275,6 +275,7 @@ static int gcm_update(void *ctx, const REBYTE *in, u32 len, REBYTE *out)
 static int gcm_finish(void *ctx, REBYTE *tag, u32 tag_len)
 {
 	size_t olen;
+	if (tag_len < 4) return CIPHER_ERR_TAG_LENGTH;
 	return mbedtls_gcm_finish((mbedtls_gcm_context *)ctx, NULL, 0, &olen, tag, tag_len);
 }
 static void gcm_free(void *ctx) { mbedtls_gcm_free((mbedtls_gcm_context *)ctx); }
@@ -325,10 +326,15 @@ static int ccm_start(void *ctx, mbedtls_cipher_id_t id, const REBYTE *key, u32 b
 static int ccm_lengths(void *ctx, u32 aad_len, u32 data_len, u32 tag_len)
 {
 	CCM_CTX *c = (CCM_CTX *)ctx;
-	int mode = tag_len
+	u32 len_size = 15 - c->iv_len; // bytes left for the message length
+	int mode, r;
+	if (tag_len && (tag_len < 4 || (tag_len & 1))) return CIPHER_ERR_TAG_LENGTH;
+	// A shorter IV allows a longer message (13 bytes: up to 64kB, 12: 16MB).
+	if (len_size < 4 && (data_len >> (8 * len_size))) return CIPHER_ERR_IV;
+	mode = tag_len
 		? (c->enc ? MBEDTLS_CCM_ENCRYPT      : MBEDTLS_CCM_DECRYPT)
 		: (c->enc ? MBEDTLS_CCM_STAR_ENCRYPT : MBEDTLS_CCM_STAR_DECRYPT);
-	int r = mbedtls_ccm_starts(&c->ccm, mode, c->iv, c->iv_len);
+	r = mbedtls_ccm_starts(&c->ccm, mode, c->iv, c->iv_len);
 	if (r) return r;
 	return mbedtls_ccm_set_lengths(&c->ccm, aad_len, data_len, tag_len);
 }
@@ -649,6 +655,28 @@ x*/	static REBFLG Is_Listed_Cipher(REBCNT sym)
 
 /***********************************************************************
 **
+x*/	static REBINT Cipher_Error(int r)
+/*
+**		Maps a callback's nonzero result: a CIPHER_ERR_* code names the
+**		parameter at fault, anything else is a failure of the algorithm.
+**
+***********************************************************************/
+{
+	switch (r) {
+	case CIPHER_ERR_KEY:        return CRYPT_ERROR_BAD_KEY;
+	case CIPHER_ERR_IV:         return CRYPT_ERROR_BAD_IV;
+	case CIPHER_ERR_TAG_LENGTH: return CRYPT_ERROR_BAD_TAG_LENGTH;
+	case CIPHER_ERR_AAD_LENGTH: return CRYPT_ERROR_BAD_AAD;
+	default:                    return CRYPT_ERROR_CIPHER;
+	}
+}
+
+// Calls a cipher callback; on failure returns the mapped error.
+#define CIPHER_CALL(call) do { int r_ = (call); if (r_) return Cipher_Error(r_); } while (0)
+
+
+/***********************************************************************
+**
 x*/	static void Cipher_Free(CRYPT_CTX *ctx)
 /*
 ***********************************************************************/
@@ -699,9 +727,8 @@ x*/	static REBINT Cipher_Init(CRYPT_CTX *ctx)
 	ctx->flags &= ~CRYPT_DONE;
 	ctx->state = CRYPT_PORT_NO_DATA;
 
-	if (s->init(ctx->cipher_ctx, ctx->key, ctx->iv_len ? ctx->IV : NULL,
-			ctx->iv_len, ctx->operation == MBEDTLS_ENCRYPT))
-		return CRYPT_ERROR_CIPHER;
+	CIPHER_CALL(s->init(ctx->cipher_ctx, ctx->key, ctx->iv_len ? ctx->IV : NULL,
+		ctx->iv_len, ctx->operation == MBEDTLS_ENCRYPT));
 	return CRYPT_OK;
 }
 
@@ -722,7 +749,7 @@ x*/	static REBINT Cipher_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCN
 	if (len == 0) return CRYPT_OK;
 	if (blk <= 1) {
 		Extend_Series(bin, len);
-		if (s->update(ctx->cipher_ctx, in, len, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->update(ctx->cipher_ctx, in, len, BIN_TAIL(bin)));
 		SERIES_TAIL(bin) += len;
 		ctx->state = CRYPT_PORT_HAS_DATA;
 		return CRYPT_OK;
@@ -735,7 +762,7 @@ x*/	static REBINT Cipher_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCN
 		len -= n;
 		if (ctx->unprocessed_len < blk) return CRYPT_OK;
 		Extend_Series(bin, blk);
-		if (s->update(ctx->cipher_ctx, ctx->unprocessed_data, blk, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->update(ctx->cipher_ctx, ctx->unprocessed_data, blk, BIN_TAIL(bin)));
 		SERIES_TAIL(bin) += blk;
 		ctx->unprocessed_len = 0;
 		ctx->state = CRYPT_PORT_HAS_DATA;
@@ -743,7 +770,7 @@ x*/	static REBINT Cipher_Feed(CRYPT_CTX *ctx, REBCIS *s, const REBYTE *in, REBCN
 	n = len - (len % blk);
 	if (n > 0) {
 		Extend_Series(bin, n);
-		if (s->update(ctx->cipher_ctx, in, n, BIN_TAIL(bin))) return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->update(ctx->cipher_ctx, in, n, BIN_TAIL(bin)));
 		SERIES_TAIL(bin) += n;
 		in  += n;
 		len -= n;
@@ -786,7 +813,7 @@ x*/	static REBINT Cipher_Write(CRYPT_CTX *ctx, const REBYTE *input, REBCNT len)
 	// The first aad-length bytes are the additional authenticated data.
 	if (ctx->aad_left > 0) {
 		n = MIN(ctx->aad_left, len);
-		if (s->aad(ctx->cipher_ctx, input, n)) return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->aad(ctx->cipher_ctx, input, n));
 		ctx->aad_left -= n;
 		input += n;
 		len   -= n;
@@ -839,6 +866,7 @@ x*/	static REBINT Cipher_One_Shot(CRYPT_CTX *ctx)
 	REBYTE  computed[CIPHER_MAX_TAG];
 	REBYTE  diff = 0;
 	REBINT  ret = CRYPT_ERROR_CIPHER;
+	int     r;
 
 	if (total < aad) return CRYPT_ERROR_BAD_AAD;
 	if (total - aad < tag) return CRYPT_ERROR_AUTH;  // shorter than a tag
@@ -853,12 +881,12 @@ x*/	static REBINT Cipher_One_Shot(CRYPT_CTX *ctx)
 	SERIES_TAIL(bin) = 0;
 	Extend_Series(bin, n + ctx->tag_len);
 
-	if (s->lengths(ctx->cipher_ctx, aad, n, ctx->tag_len)) goto done;
-	if (aad && s->aad(ctx->cipher_ctx, in, aad)) goto done;
-	if (n && s->update(ctx->cipher_ctx, in + aad, n, BIN_HEAD(bin))) goto done;
+	if ((r = s->lengths(ctx->cipher_ctx, aad, n, ctx->tag_len))) goto failed;
+	if (aad && (r = s->aad(ctx->cipher_ctx, in, aad))) goto failed;
+	if (n && (r = s->update(ctx->cipher_ctx, in + aad, n, BIN_HEAD(bin)))) goto failed;
 	SERIES_TAIL(bin) = n;
 	if (ctx->tag_len > 0) {
-		if (s->finish(ctx->cipher_ctx, computed, ctx->tag_len)) goto done;
+		if ((r = s->finish(ctx->cipher_ctx, computed, ctx->tag_len))) goto failed;
 		if (ctx->operation == MBEDTLS_ENCRYPT) {
 			COPY_MEM(BIN_TAIL(bin), computed, ctx->tag_len);
 			SERIES_TAIL(bin) += ctx->tag_len;
@@ -870,6 +898,10 @@ x*/	static REBINT Cipher_One_Shot(CRYPT_CTX *ctx)
 	}
 	ctx->state = CRYPT_PORT_HAS_DATA;
 	ret = CRYPT_OK;
+	goto done;
+failed:
+	ret = Cipher_Error(r);
+	SERIES_TAIL(bin) = 0;
 done:
 	if (in) { CLEAR(in, total); free(in); }
 	CLEAR(computed, sizeof(computed));
@@ -906,13 +938,12 @@ x*/	static REBINT Cipher_Update(CRYPT_CTX *ctx)
 		// pad with zeros (as the built-in block ciphers do)
 		CLEAR(ctx->unprocessed_data + ctx->unprocessed_len, s->block_size - ctx->unprocessed_len);
 		Extend_Series(bin, s->block_size);
-		if (s->update(ctx->cipher_ctx, ctx->unprocessed_data, s->block_size, BIN_TAIL(bin)))
-			return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->update(ctx->cipher_ctx, ctx->unprocessed_data, s->block_size, BIN_TAIL(bin)));
 		SERIES_TAIL(bin) += s->block_size;
 		ctx->unprocessed_len = 0;
 	}
 	if (ctx->tag_len > 0) {
-		if (s->finish(ctx->cipher_ctx, tag, ctx->tag_len)) return CRYPT_ERROR_CIPHER;
+		CIPHER_CALL(s->finish(ctx->cipher_ctx, tag, ctx->tag_len));
 		if (ctx->operation == MBEDTLS_ENCRYPT) {
 			Extend_Series(bin, ctx->tag_len);
 			COPY_MEM(BIN_TAIL(bin), tag, ctx->tag_len);

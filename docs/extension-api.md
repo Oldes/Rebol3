@@ -794,7 +794,13 @@ if (RL_REGISTER_CIPHER(cb_cast("my-cipher"), &spec, sizeof(spec)) == NOT_FOUND)
 	...; // refused - or a build without the crypt port
 ```
 
-All callbacks return 0 on success. The extension only transforms data; the
+All callbacks return 0 on success. A refused parameter which the spec
+cannot express (an IV of 12 or 16 bytes but not 13, a minimal tag length, a
+message too long for the IV) is reported with `CIPHER_ERR_KEY`,
+`CIPHER_ERR_IV`, `CIPHER_ERR_TAG_LENGTH` or `CIPHER_ERR_AAD_LENGTH`, so the
+error names that field; any other nonzero result names `algorithm`.
+
+The extension only transforms data; the
 core does the rest, the same way for every registered cipher:
 
 - **Parameters.** The key and IV must have exactly the accepted lengths -
@@ -854,7 +860,8 @@ The same values are reported for any cipher, an extension's too, by
 iv-max]` (fields: `algorithm key-size iv-min iv-max block-size
 tag-size`). The key size is also in the name (`-128-`, `-192-`, `-256-`). A 16 byte
 ChaCha20 IV is the 12 byte nonce followed by the initial block counter
-(big endian). Block ciphers zero-pad the last block on `take`.
+(big endian). CCM's IV length limits the message: 13 bytes allow
+65535 bytes of data, 12 bytes 16MB, 11 or fewer any length. Block ciphers zero-pad the last block on `take`.
 
 ## 14. Limitations
 
