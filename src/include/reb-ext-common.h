@@ -56,6 +56,12 @@
 	return RXR_ERROR_VALUE;                                                      \
 } while (0)
 
+// Returns script/invalid-arg described by a null terminated C string.
+// Same rules as RETURN_ERROR: slot 1 must hold the message, not a value,
+// so never return RXR_BAD_ARGS without setting it.
+#define RETURN_BAD_ARGS(msg) \
+	do { RXA_SERIES(frm, 1) = (REBSER*)(msg); return RXR_BAD_ARGS; } while(0)
+
 
 /***********************************************************************
 **  Argument access
