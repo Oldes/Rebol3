@@ -2172,6 +2172,31 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 #endif
 }
 
+
+/***********************************************************************
+**
+*/	RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length)
+/*
+**	Fills dest with cryptographically secure random bytes.
+**	Returns:
+**		0 on success, nonzero on failure; never raises a Rebol error.
+**	Arguments:
+**		ctx     - unused, pass NULL (the shared CTR-DRBG is always used)
+**		dest    - destination bytes
+**		length  - number of bytes
+**	Notes:
+**		Has the signature of the mbedtls f_rng callback, so it may be
+**		passed directly where mbedtls expects a random generator.
+*/
+{
+#ifdef INCLUDE_CRYPTOGRAPHY
+	return Crypt_Random(ctx, dest, length);
+#else
+	UNUSED(ctx);
+	return OS_Random_Bytes(dest, (REBCNT)length) ? 0 : -1;
+#endif
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

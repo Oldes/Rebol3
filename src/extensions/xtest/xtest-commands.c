@@ -1163,3 +1163,24 @@ COMMAND cmd_xtest_xcireg(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1)  = RXT_LOGIC;
 	return RXR_VALUE;
 }
+
+
+//== random bytes =============================================================
+
+static const REBYTE* ERR_RANDOM_FAIL = (const REBYTE*)"Failed to get random bytes!";
+
+COMMAND cmd_xtest_xrand(RXIFRM *frm, void *ctx) {
+	i64 length = RXA_INT64(frm, 1);
+	REBSER *bin;
+
+	if (length < 0) RETURN_ERROR_ID("script", "out-of-range", 1);
+	bin = RL_MAKE_STRING((REBCNT)MAX(1, length), FALSE); // byte series
+	if (RL_RANDOM_BYTES(NULL, SERIES_DATA(bin), (size_t)length))
+		RETURN_ERROR(ERR_RANDOM_FAIL);
+	SERIES_TAIL(bin) = (REBCNT)length;
+
+	RXA_SERIES(frm, 1) = bin;
+	RXA_INDEX(frm, 1)  = 0;
+	RXA_TYPE(frm, 1)   = RXT_BINARY;
+	return RXR_VALUE;
+}

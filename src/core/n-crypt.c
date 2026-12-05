@@ -54,26 +54,39 @@ static REBOOL Seed_Ctr_Drbg(void);
 
 /***********************************************************************
 **
-*/	void Crypt_Random_Bytes(REBYTE *dest, REBCNT length)
+*/	int Crypt_Random(void *ctx, unsigned char *output, size_t len)
 /*
-**		Fills the buffer with cryptographically secure random bytes.
-**		Uses CTR-DRBG seeded from the OS entropy source, so it is
-**		completely independent of the RANDOM/SEED (PRNG) state.
+**		Fills the buffer with cryptographically secure random bytes from
+**		the shared CTR-DRBG. Never raises an error: returns 0 on success.
+**		Has the mbedtls f_rng signature; ctx is ignored (pass NULL), as
+**		there is just the shared CTR-DRBG.
 **
 ***********************************************************************/
 {
-	REBCNT n;
-
-	if (!ctr_drbg_seeded && !Seed_Ctr_Drbg()) Trap0(RE_FEATURE_NA);
-
-	while (length > 0) {
+	size_t n;
+	int err;
+	UNUSED(ctx);
+	if (!ctr_drbg_seeded && !Seed_Ctr_Drbg())
+		return MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
+	while (len > 0) {
 		// a single request is limited by MBEDTLS_CTR_DRBG_MAX_REQUEST
-		n = MIN(length, MBEDTLS_CTR_DRBG_MAX_REQUEST);
-		if (mbedtls_ctr_drbg_random(&ctr_drbg, dest, n) != 0)
-			Trap0(RE_FEATURE_NA);
-		dest   += n;
-		length -= n;
+		n = MIN(len, MBEDTLS_CTR_DRBG_MAX_REQUEST);
+		if ((err = mbedtls_ctr_drbg_random(&ctr_drbg, output, n))) return err;
+		output += n;
+		len    -= n;
 	}
+	return 0;
+}
+
+/***********************************************************************
+**
+*/	void Crypt_Random_Bytes(REBYTE *dest, REBCNT length)
+/*
+**		Same as Crypt_Random, but raises an error on failure.
+**
+***********************************************************************/
+{
+	if (Crypt_Random(NULL, dest, length)) Trap0(RE_FEATURE_NA);
 }
 
 
@@ -100,21 +113,6 @@ static REBOOL Seed_Ctr_Drbg(void);
 		&ctr_drbg, mbedtls_entropy_func, &entropy,
 		(const unsigned char *)pers, strlen(pers)));
 	return ctr_drbg_seeded;
-}
-
-
-/***********************************************************************
-**
-*/	static int Crypt_Random(void *p_rng, unsigned char *output, size_t len)
-/*
-**		RNG callback for mbedtls functions. Makes sure, that the shared
-**		CTR-DRBG is seeded before it is used.
-**
-***********************************************************************/
-{
-	if (!ctr_drbg_seeded && !Seed_Ctr_Drbg())
-		return MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
-	return mbedtls_ctr_drbg_random(p_rng, output, len);
 }
 
 

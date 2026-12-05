@@ -148,6 +148,7 @@ commands: [
 	xsetc:       ["store a character at a byte index; returns the next index, or none if refused" s [string!] n [integer!] c [char!]]
 	xcsreg:      ["register a variant of the FNV checksum spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad size, 3 block < digest, 4 unknown field, 5 replace"]
 	xcireg:      ["register a variant of the toy cipher spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad key size, 3 key too long, 4 no finish, 5 unknown field"]
+	xrand:       ["return a binary of N secure random bytes from the host" length [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -177,7 +178,7 @@ mezzanine: [
 	r: make struct! [v [rebval! [3]]]
 	;; Plain data larger than `p` - a spec holding values must not be put on it.
 	big: make struct! [b [uint8! [64]]]
-	z: dev-id: dev-polls: port: evt: none
+	seen: z: dev-id: dev-polls: port: evt: none
 
 	;; The Rebol-facing half of the port lives here, in the extension's own
 	;; mezzanine - the actor calls commands, and those reach the device
@@ -928,6 +929,18 @@ mezzanine: [
 			[any [not cx  not xcireg "xt-bad" 3]]
 			[any [not cx  not xcireg "xt-bad" 4]]
 			[any [not cx  not xcireg "xt-bad" 5]]
+
+			;; --- secure random bytes -------------------------------------
+			;; RL_Random_Bytes fills the extension's buffer from the host's
+			;; CTR-DRBG, so the extension needs no RNG of its own.
+			[b: xrand 32  all [binary? b  32 = length? b]]
+			[(xrand 32) <> (xrand 32)]
+			;; More than one CTR-DRBG request (max 1024 bytes each).
+			[100000 = length? xrand 100000]
+			[#{} = xrand 0]
+			[e: try [xrand -1]  all [error? e  e/id = 'out-of-range]]
+			;; Each of 256 values appears in 64KiB (false failure ~1e-109).
+			[seen: make bitset! 256  foreach byte xrand 65536 [seen/:byte: true]  seen = make bitset! [0 - 255]]
 		]
 		summary
 	]
