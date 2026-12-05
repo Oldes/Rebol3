@@ -1,12 +1,13 @@
 REBOL [
-    version: 0.14.0
+    version: 0.15.0
     title: "TLS Protocol"
     name: tls
     type: module
-    options: [delay]
-    date: 4-Dec-2026
+    date: 5-Dec-2026
     file: %tls.reb
     author: "Oldes"
+    needs: 3.22.21
+    options: [delay]
     License: MIT
     Home: https://github.com/Oldes/Rebol-TLS
 ]
@@ -43,6 +44,8 @@ TLS-context: context [
     cipher-suite: none
     cipher-spec-set: 0
     ecdh-group: none
+    share-groups: none
+    mlkem-key: none
     key-method:
     hash-type:
     crypt-method: none
@@ -268,6 +271,7 @@ comment {## Title:   "TLS Protocol Constants and Enumerations"}
     bp512r1: 28
     curve25519: 29
     curve448: 30
+    X25519MLKEM768: 4588
 ] 'EllipticCurves
 *HashAlgorithm: enum [
     none: 0
@@ -1251,18 +1255,18 @@ decode-cipher-suites: function [
 ]
 decode-list: function [
     *group [object!]
-    bin [object! binary!]
+    bin [handle! object! binary!]
     len [word! none!]
 ] [
-    either object? bin [
+    either binary? bin [
+        bytes: length? bin
+        bin: binary bin
+    ] [
         bytes: binary/read bin len
         if bytes != length? bin/buffer [
             log-error ["Invalid length of the" *group/title* "extension!"]
             cause-TLS-error 'Decode_error
         ]
-    ] [
-        bytes: length? bin
-        bin: binary bin
     ]
     num: bytes >> 1
     out: make block! num
@@ -1696,17 +1700,37 @@ prepare-client-hello: function [
         encode-extension/length extensions 10 supported-elliptic-curves
         encode-extension/length extensions 13 supported-signature-algorithms
         append extensions #{002B00050403040303}
-        curve: first supported-groups
-        dh-key: ecdh/init none ecdh-group: any [ecdh-group curve]
-        pub-key: ecdh/public dh-key
+        ecdh-group: any [ecdh-group first supported-groups]
+        share-groups: reduce [ecdh-group]
+        either ecdh-group = 'X25519MLKEM768 [
+            mlkem-key: generate 'ml-kem-768
+            dh-key: ecdh/init none 'curve25519
+            pub-key: join mlkem-key/public ecdh/public dh-key
+        ] [
+            mlkem-key: none
+            dh-key: ecdh/init none ecdh-group
+            pub-key: ecdh/public dh-key
+        ]
         curve: *EllipticCurves/:ecdh-group
         key-share: clear #{}
         binary/write key-share [
             UI16 :curve
             UI16BYTES :pub-key
         ]
+        if all [
+            mlkem-key
+            not hello-retry-request
+            find supported-groups 'curve25519
+        ] [
+            pub-key: ecdh/public dh-key
+            binary/write tail key-share [
+                UI16 29
+                UI16BYTES :pub-key
+            ]
+            append share-groups 'curve25519
+        ]
         encode-extension/length extensions 51 key-share
-        log-debug ["Client key_share:" *EllipticCurves/name curve "public:" pub-key]
+        log-debug ["Client key_share:" mold share-groups]
         append extensions #{000B000403000102FF01000100002D00020101}
         append extensions #{00120000}
         length-extensions: length? extensions
@@ -1830,7 +1854,7 @@ decode-server-hello: function [
                 unless all [
                     group
                     find supported-groups group
-                    group <> ecdh-group
+                    not find share-groups group
                 ] [
                     log-error ["Invalid group requested in HelloRetryRequest:" extensions/key_share]
                     cause-TLS-error 'Illegal_parameter
@@ -1846,7 +1870,11 @@ decode-server-hello: function [
                 unless all [
                     handle? dh-key
                     block? extensions/key_share
-                    extensions/key_share/1 = ecdh-group
+                    find share-groups group: extensions/key_share/1
+                    any [
+                        group <> 'X25519MLKEM768
+                        1120 == length? extensions/key_share/2
+                    ]
                 ] [
                     log-error {Missing or invalid key_share in TLS1.3 ServerHello!}
                     cause-TLS-error 'Illegal_parameter
@@ -1854,7 +1882,12 @@ decode-server-hello: function [
                 log-info "Using TLS v1.3"
                 version: 772
                 TLS13?: true
-                pre-secret: ecdh/secret dh-key extensions/key_share/2
+                share: extensions/key_share/2
+                pre-secret: either group = 'X25519MLKEM768 [
+                    join mlkem/decaps mlkem-key/private copy/part share 1088
+                    ecdh/secret dh-key skip share 1088
+                ] [ecdh/secret dh-key share]
+                mlkem-key: none
                 log-more ["Elyptic curve^[[1m" extensions/key_share/1 "^[[22mdata (pre-secret):" pre-secret]
                 TLS-key-expansion ctx
             ]
@@ -1895,6 +1928,7 @@ decode-server-key-exchange: function [
             if any [
                 3 <> ECCurveType
                 none? curve: *EllipticCurves/name ECCurve
+                not find system/catalog/elliptic-curves curve
             ] [
                 log-error ["Unsupported ECurve type:" ECCurveType ECCurve]
                 cause-TLS-error critical-error: 'User_cancelled
@@ -2185,17 +2219,34 @@ prepare-server-hello: function [
             version: 772
             TLS13?: true
             key_share: make binary! 32
-            curve: extensions/key_share/1
-            either find supported-groups curve [
-                dh-key: ecdh/init none curve
-                pub-key: ecdh/public dh-key
+            curve: none
+            foreach group supported-groups [
+                if find extensions/key_share group [curve: group break]
+            ]
+            either curve [
+                share: select extensions/key_share curve
+                either curve = 'X25519MLKEM768 [
+                    if any [
+                        1216 <> length? share
+                        error? enc: try [mlkem copy/part share 1184]
+                    ] [
+                        log-error "Invalid X25519MLKEM768 key_share!"
+                        cause-TLS-error 'Illegal_parameter
+                    ]
+                    dh-key: ecdh/init none 'curve25519
+                    pub-key: join enc/ciphertext ecdh/public dh-key
+                    pre-secret: join enc/shared ecdh/secret dh-key skip share 1184
+                ] [
+                    dh-key: ecdh/init none curve
+                    pub-key: ecdh/public dh-key
+                    pre-secret: ecdh/secret dh-key share
+                ]
+                log-more ["Key share group^[[1m" curve "^[[22mdata (pre-secret):" pre-secret]
                 curve: *EllipticCurves/:curve
                 binary/write key_share [
                     UI16 :curve
                     UI16BYTES :pub-key
                 ]
-                pre-secret: ecdh/secret dh-key extensions/key_share/2
-                log-more ["Elyptic curve^[[1m" extensions/key_share/1 "^[[22mdata (pre-secret):" pre-secret]
                 ctx/hello-retry-request: none
             ] [
                 change-state ctx 'SERVER_HELLO_RETRY
@@ -2423,10 +2474,13 @@ decode-client-hello: function [
     if all [
         block? ctx/extensions/supported_groups
         block? ctx/extensions/key_share
-        none? find ctx/extensions/supported_groups ctx/extensions/key_share/1
     ] [
-        log-error ["Key_share type^[[22m" ctx/extensions/key_share/1 "^[[1mthat is not listed in supported_groups!"]
-        cause-TLS-error 'Illegal_parameter
+        foreach [group share] ctx/extensions/key_share [
+            unless find ctx/extensions/supported_groups group [
+                log-error ["Key_share type^[[22m" group "^[[1mthat is not listed in supported_groups!"]
+                cause-TLS-error 'Illegal_parameter
+            ]
+        ]
     ]
     ctx/reading?: false
 ]
@@ -2474,7 +2528,7 @@ do-TLS-open: func [
             TCP-port: conn
             certificates: none
             private-key: none
-            elliptic-curves: decode-list *EllipticCurves :supported-elliptic-curves _
+            elliptic-curves: exclude decode-list *EllipticCurves :supported-elliptic-curves _ [X25519MLKEM768]
             version: *Protocol-version/TLS1.2
             accepted: make block! 4
         ]
@@ -2651,7 +2705,7 @@ tls-config: func [
                     clear supported-elliptic-curves
                     clear supported-groups
                     foreach curve :value [
-                        if find system/catalog/elliptic-curves curve [
+                        if group-available? curve [
                             append supported-groups curve
                             binary/write tail supported-elliptic-curves [UI16BE :*EllipticCurves/:curve]
                         ]
@@ -2679,6 +2733,7 @@ sys/make-scheme [
     title: "TLS protocol v1.3"
     spec: make system/standard/port-spec-net [
         supported-groups: [
+            X25519MLKEM768
             curve25519
             curve448
             secp521r1
@@ -2734,10 +2789,22 @@ foreach suite suported-cipher-suites [
     binary/write tail suported-cipher-suites-binary [UI16 :*Cipher-suite/:suite]
 ]
 supported-signature-algorithms: #{0403050306030807080408050806040105010601}
+group-available?: func [
+    group [word!]
+] [
+    did any [
+        find system/catalog/elliptic-curves group
+        all [
+            group = 'X25519MLKEM768
+            find system/catalog/elliptic-curves 'curve25519
+            attempt [generate 'ml-kem-768]
+        ]
+    ]
+]
 supported-elliptic-curves: make binary! 22
 supported-groups: make block! 12
 foreach curve system/schemes/tls/spec/supported-groups [
-    if find system/catalog/elliptic-curves curve [
+    if group-available? curve [
         append supported-groups curve
         binary/write tail supported-elliptic-curves [UI16BE :*EllipticCurves/:curve]
     ]
