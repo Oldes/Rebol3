@@ -290,6 +290,32 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 		--assert a = b
 ===end-group===
 
+===start-group=== "random-bytes"
+	--test-- "random-bytes length"
+		--assert binary? b: random-bytes 32
+		--assert 32 = length? b
+		--assert 1 = length? random-bytes 1
+		--assert 100000 = length? random-bytes 100000
+	--test-- "random-bytes zero or negative length"
+		--assert empty? random-bytes 0
+		--assert all [error? e: try [random-bytes -1] e/id = 'out-of-range]
+	--test-- "random-bytes are different every time"
+		--assert (random-bytes 32) <> (random-bytes 32)
+	--test-- "random-bytes is not affected by random/seed"
+		random/seed 1 a: random-bytes 16
+		random/seed 1 b: random-bytes 16
+		--assert a <> b
+	--test-- "random-bytes does not advance the seeded PRNG"
+		random/seed 1 a: random 1000000000
+		random/seed 1 random-bytes 100 b: random 1000000000
+		--assert a = b
+	--test-- "random-bytes uses all byte values"
+		;; each of 256 values appears in 64KiB (a false failure has probability ~1e-109)
+		seen: make bitset! 256
+		foreach byte random-bytes 65536 [seen/:byte: true]
+		--assert seen = make bitset! [0 - 255]
+===end-group===
+
 
 ===start-group=== "Password-Based Key Derivation Function 2"
 --test-- "pbkdf2 native: RFC 6070 / sha256 vectors"

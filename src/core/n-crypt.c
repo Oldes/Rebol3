@@ -1188,3 +1188,22 @@ done:
 	return err ? R_NONE : R_RET;
 
 }
+
+/***********************************************************************
+**
+*/	REBNATIVE(random_bytes)
+/*
+//  random-bytes: native [
+//		"Returns a binary of cryptographically secure random bytes"
+//		length [integer!]
+//  ]
+***********************************************************************/
+{
+	REBI64 length = VAL_INT64(D_ARG(1));
+	if (length < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(1));
+	REBSER *bin = Make_Binary(MAX(1,length));
+	Crypt_Random_Bytes(BIN_DATA(bin), length);
+	SET_BINARY(D_RET, bin);
+	BIN_LEN(bin) = (REBLEN)length;
+	return R_RET;
+}
