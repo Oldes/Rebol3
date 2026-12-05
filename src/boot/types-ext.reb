@@ -23,6 +23,7 @@ logic 		4	32
 integer		*	64
 decimal		*	64
 percent		*	64
+money		8	money
 
 char		10	32
 pair		*	64
@@ -36,6 +37,9 @@ get-word	*	sym
 lit-word	*	sym
 refinement	*	sym
 issue		*	sym
+
+datatype	22	datatype
+typeset		*	typeset
 
 string		24	ser
 file		*	ser
@@ -51,15 +55,23 @@ set-path	*	ser
 get-path	*	ser
 lit-path	*	ser
 
+hash		38	ser
+map			*	ser
+
 binary		40	ser
 bitset		*	ser
-vector		*	ser
+vector		*	vector
 image		*	image
-
-gob			47	ser
 
 object		48	object
 module		*	object
+port		*	object
+error		*	error
 
 struct		54  struct
+event       *   event
 
+;; A value of a type which extensions cannot receive (functions, frame!...).
+;; Never valid as a type given BY an extension. Kept at 63: RXT codes must
+;; fit a 64-bit set.
+unsupported	63	null

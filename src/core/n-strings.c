@@ -42,8 +42,10 @@
 REBCNT ADLER32_FUNC(REBCNT adler, REBYTE *buf, REBCNT len);
 REBSER *Make_Binary_BE64(REBVAL *arg);
 
-// Table of hash functions and parameters:
-static struct digest {
+// Built-in digests, in the order they are listed in system/catalog/checksums.
+// Init_Checksums enters them into the checksum registry, which is what
+// CHECKSUM, its /with (HMAC) and the checksum port use.
+static const struct digest {
 	REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *);
 	void (*init)(void *);
 	void (*update)(void *, REBYTE *, REBCNT);
@@ -52,125 +54,299 @@ static struct digest {
 	REBINT index;
 	REBINT len;
 	REBINT hmacblock;
+	REBCNT flags;
 } digests[] = {
-
-	{MD5,       MD5_Starts,    MD5_Update,    MD5_Finish,    MD5_CtxSize, SYM_MD5,    16, 64},
-	{SHA1,     SHA1_Starts,   SHA1_Update,   SHA1_Finish,   SHA1_CtxSize, SYM_SHA1,   20, 64},
-	{SHA256, SHA256_Starts, SHA256_Update, SHA256_Finish, SHA256_CtxSize, SYM_SHA256, 32, 64},
-#ifdef INCLUDE_SHA224
-	{SHA224, SHA224_Starts, SHA256_Update, SHA256_Finish, SHA256_CtxSize, SYM_SHA224, 28, 64},
-#endif
-#ifdef INCLUDE_SHA384
-	{SHA384, SHA384_Starts, SHA384_Update, SHA384_Finish, SHA384_CtxSize, SYM_SHA384, 48, 128},
-#endif
-	{SHA512, SHA512_Starts, SHA512_Update, SHA512_Finish, SHA512_CtxSize, SYM_SHA512, 64, 128},
-#ifdef INCLUDE_RIPEMD160
-	{RIPEMD160, RIPEMD160_Starts, RIPEMD160_Update, RIPEMD160_Finish, RIPEMD160_CtxSize, SYM_RIPEMD160, 20, 64},
-#endif
 #ifdef INCLUDE_MD4
-	{MD4, MD4_Starts, MD4_Update, MD4_Finish, MD4_CtxSize, SYM_MD4, 16, 64},
+	{MD4, MD4_Starts, MD4_Update, MD4_Finish, MD4_CtxSize, SYM_MD4, 16, 64, 0},
 #endif
+	{MD5,       MD5_Starts,    MD5_Update,    MD5_Finish,    MD5_CtxSize, SYM_MD5,    16, 64, 0},
+#ifdef INCLUDE_RIPEMD160
+	{RIPEMD160, RIPEMD160_Starts, RIPEMD160_Update, RIPEMD160_Finish, RIPEMD160_CtxSize, SYM_RIPEMD160, 20, 64, 0},
+#endif
+	{SHA1,     SHA1_Starts,   SHA1_Update,   SHA1_Finish,   SHA1_CtxSize, SYM_SHA1,   20, 64, 0},
+#ifdef INCLUDE_SHA224
+	{SHA224, SHA224_Starts, SHA256_Update, SHA256_Finish, SHA256_CtxSize, SYM_SHA224, 28, 64, 0},
+#endif
+	{SHA256, SHA256_Starts, SHA256_Update, SHA256_Finish, SHA256_CtxSize, SYM_SHA256, 32, 64, 0},
+#ifdef INCLUDE_SHA384
+	{SHA384, SHA384_Starts, SHA384_Update, SHA384_Finish, SHA384_CtxSize, SYM_SHA384, 48, 128, 0},
+#endif
+	{SHA512, SHA512_Starts, SHA512_Update, SHA512_Finish, SHA512_CtxSize, SYM_SHA512, 64, 128, 0},
 #ifdef INCLUDE_SHA3
-	{SHA3_224, SHA3_224_Starts,   SHA3_Update,   SHA3_224_Finish,   SHA3_CtxSize, SYM_SHA3_224, 28, 64},
-	{SHA3_256, SHA3_256_Starts,   SHA3_Update,   SHA3_256_Finish,   SHA3_CtxSize, SYM_SHA3_256, 32, 64},
-	{SHA3_384, SHA3_384_Starts,   SHA3_Update,   SHA3_384_Finish,   SHA3_CtxSize, SYM_SHA3_384, 48, 128},
-	{SHA3_512, SHA3_512_Starts,   SHA3_Update,   SHA3_512_Finish,   SHA3_CtxSize, SYM_SHA3_512, 64, 128},
+	{SHA3_224, SHA3_224_Starts,   SHA3_Update,   SHA3_224_Finish,   SHA3_CtxSize, SYM_SHA3_224, 28, 64, 0},
+	{SHA3_256, SHA3_256_Starts,   SHA3_Update,   SHA3_256_Finish,   SHA3_CtxSize, SYM_SHA3_256, 32, 64, 0},
+	{SHA3_384, SHA3_384_Starts,   SHA3_Update,   SHA3_384_Finish,   SHA3_CtxSize, SYM_SHA3_384, 48, 128, 0},
+	{SHA3_512, SHA3_512_Starts,   SHA3_Update,   SHA3_512_Finish,   SHA3_CtxSize, SYM_SHA3_512, 64, 128, 0},
 #endif
 #ifdef INCLUDE_XXHASH
-	{HashXXH3,   XXH3_Starts,   XXH3_Update,   XXH3_Finish,   XXH3_CtxSize,   SYM_XXH3,    8, 64},
-	{HashXXH32,  XXH32_Starts,  XXH32_Update,  XXH32_Finish,  XXH32_CtxSize,  SYM_XXH32,   4, 64},
-	{HashXXH64,  XXH64_Starts,  XXH64_Update,  XXH64_Finish,  XXH64_CtxSize,  SYM_XXH64,   8, 64},
-	{HashXXH128, XXH128_Starts, XXH128_Update, XXH128_Finish, XXH128_CtxSize, SYM_XXH128, 16, 64},
+	// Their digest leaves the state as it is, and the state must not be
+	// moved (its 64-byte alignment depends on the address).
+	{HashXXH3,   XXH3_Starts,   XXH3_Update,   XXH3_Finish,   XXH3_CtxSize,   SYM_XXH3,    8, 64, CHECKSUM_FINAL_KEEPS_STATE},
+	{HashXXH32,  XXH32_Starts,  XXH32_Update,  XXH32_Finish,  XXH32_CtxSize,  SYM_XXH32,   4, 64, CHECKSUM_FINAL_KEEPS_STATE},
+	{HashXXH64,  XXH64_Starts,  XXH64_Update,  XXH64_Finish,  XXH64_CtxSize,  SYM_XXH64,   8, 64, CHECKSUM_FINAL_KEEPS_STATE},
+	{HashXXH128, XXH128_Starts, XXH128_Update, XXH128_Finish, XXH128_CtxSize, SYM_XXH128, 16, 64, CHECKSUM_FINAL_KEEPS_STATE},
 #endif
 	{0}
-
 };
+
+// The checksum registry: built-in digests, later also those registered
+// by extensions. Entries are found by Find_Checksum; a pointer to one is
+// valid only until the next registration (the table may grow and move).
+static REBCSM *Checksums = NULL;
+static REBCNT  Checksums_Size  = 0;
+static REBCNT  Checksums_Count = 0;
+
+
+/***********************************************************************
+**
+x*/	static void Add_Checksum_Word(REBCNT sym)
+/*
+***********************************************************************/
+{
+	REBVAL *blk = Get_System(SYS_CATALOG, CAT_CHECKSUMS);
+	REBVAL  word;
+	if (!blk || !IS_BLOCK(blk)) return;
+	Init_Word(&word, sym);
+	VAL_SET_LINE(&word);
+	Append_Val(VAL_SERIES(blk), &word);
+}
+
+
+/***********************************************************************
+**
+x*/	static REBCNT Add_Checksum(REBCNT sym, const REBCSP *spec, REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *), REBFLG builtin)
+/*
+**		Enters a method into the registry and lists it in
+**		system/catalog/checksums. Returns its index, or NOT_FOUND when
+**		there is no memory.
+**
+***********************************************************************/
+{
+	REBCSM *table;
+	REBCNT  size;
+
+	if (Checksums_Count >= Checksums_Size) {
+		size  = Checksums_Size ? Checksums_Size * 2 : 32;
+		table = (REBCSM *)Make_Clear_Mem(size, sizeof(REBCSM));
+		if (!table) return NOT_FOUND;
+		if (Checksums) {
+			COPY_MEM(table, Checksums, Checksums_Count * sizeof(REBCSM));
+			Free_Mem(Checksums, Checksums_Size * sizeof(REBCSM));
+		}
+		Checksums = table;
+		Checksums_Size = size;
+	}
+	Checksums[Checksums_Count].sym     = sym;
+	Checksums[Checksums_Count].spec    = *spec;
+	Checksums[Checksums_Count].digest  = digest;
+	Checksums[Checksums_Count].builtin = builtin;
+	Add_Checksum_Word(sym);
+	return Checksums_Count++;
+}
+
+
+/***********************************************************************
+**
+*/	void Init_Checksums(void)
+/*
+**		Creates the checksum registry and system/catalog/checksums.
+**
+***********************************************************************/
+{
+	const struct digest *d;
+	REBCSP spec;
+
+	// Integer checksums are computed by CHECKSUM itself - only listed.
+	Add_Checksum_Word(SYM_ADLER32);
+	Add_Checksum_Word(SYM_CRC24);
+	Add_Checksum_Word(SYM_CRC32);
+
+	for (d = digests; d->init; d++) {
+		spec.digest_size = d->len;
+		spec.ctx_size    = d->ctxsize();
+		spec.block_size  = d->hmacblock;
+		spec.flags       = d->flags;
+		spec.init        = d->init;
+		spec.update      = d->update;
+		spec.final       = d->final;
+		Add_Checksum(d->index, &spec, d->digest, TRUE);
+	}
+
+	Add_Checksum_Word(SYM_TCP);
+}
+
+
+/***********************************************************************
+**
+*/	void Dispose_Checksums(void)
+/*
+***********************************************************************/
+{
+	if (Checksums) Free_Mem(Checksums, Checksums_Size * sizeof(REBCSM));
+	Checksums = NULL;
+	Checksums_Size = Checksums_Count = 0;
+}
+
+
+/***********************************************************************
+**
+x*/	REBCSM *Find_Checksum(REBCNT sym)
+/*
+**		The registry entry of a digest method, or NULL.
+**		Do not keep the pointer: the table may move (see above).
+**
+***********************************************************************/
+{
+	REBCNT n;
+	for (n = 0; n < Checksums_Count; n++) {
+		if (Checksums[n].sym == sym) return &Checksums[n];
+	}
+	return NULL;
+}
+
+
+/***********************************************************************
+**
+*/	REBCNT Register_Checksum(REBCNT sym, REBCSP *spec)
+/*
+**		Registers a digest method (see RL_Register_Checksum).
+**		Returns its registry index, or NOT_FOUND when refused. Reports
+**		failure instead of trapping: extensions register from their init
+**		command.
+**
+***********************************************************************/
+{
+	REBCSM *m;
+
+	if (!sym || !spec) return NOT_FOUND;
+	sym = SYMBOL_TO_CANON(sym);
+
+	// Computed by CHECKSUM itself, not by the registry:
+	if (sym == SYM_ADLER32 || sym == SYM_CRC24 || sym == SYM_CRC32
+	 || sym == SYM_TCP || sym == SYM_HASH) return NOT_FOUND;
+
+	// HMAC hashes a long key down to digest_size and pads it to block_size,
+	// so a block must hold a digest; both fit the HMAC buffers.
+	if (spec->digest_size < 1 || spec->digest_size > CHECKSUM_MAX_SIZE
+	 || spec->ctx_size < 1
+	 || (spec->block_size && (spec->block_size < spec->digest_size
+	                       || spec->block_size > CHECKSUM_MAX_SIZE))
+	 || (spec->flags & ~CHECKSUM_KNOWN_FLAGS)
+	 || !spec->init || !spec->update || !spec->final
+	) return NOT_FOUND;
+
+	m = Find_Checksum(sym);
+	if (m) {
+		if (m->builtin) {
+			// A built-in wins, unless replacing it is asked for.
+			if (!(spec->flags & CHECKSUM_REPLACE)) return NOT_FOUND;
+			m->spec    = *spec;
+			m->digest  = NULL;
+			m->builtin = FALSE;
+			return (REBCNT)(m - Checksums);
+		}
+		// The same extension again (loaded twice, its init run again) gives
+		// the same spec; anything else is another method of the same name.
+		if (m->spec.digest_size != spec->digest_size || m->spec.ctx_size != spec->ctx_size
+		 || m->spec.block_size  != spec->block_size  || m->spec.flags    != spec->flags
+		 || m->spec.init   != spec->init   || m->spec.update != spec->update
+		 || m->spec.final  != spec->final
+		) return NOT_FOUND;
+		return (REBCNT)(m - Checksums);
+	}
+	return Add_Checksum(sym, spec, NULL, FALSE);
+}
+
+
+/***********************************************************************
+**
+x*/	void Checksum_Digest(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *out)
+/*
+**		Computes the digest of data into out (digest_size bytes).
+**
+***********************************************************************/
+{
+	REBCNT size = method->spec.ctx_size;
+	void  *ctx;
+
+	if (method->digest) {
+		method->digest(data, len, out);
+		return;
+	}
+	ctx = Make_CMem(size);
+	if (!ctx) Trap0(RE_NO_MEMORY);
+	method->spec.init(ctx);
+	method->spec.update(ctx, data, len);
+	method->spec.final(ctx, out);
+	CLEAR(ctx, size);
+	Free_Mem(ctx, size);
+}
+
+
+/***********************************************************************
+**
+x*/	void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, REBCNT keylen, REBYTE *out)
+/*
+**		Computes the HMAC of data with key into out (digest_size bytes).
+**		The method must have a block_size (1..CHECKSUM_MAX_SIZE).
+**
+***********************************************************************/
+{
+	REBYTE tmp[CHECKSUM_MAX_SIZE];
+	REBYTE ipad[CHECKSUM_MAX_SIZE], opad[CHECKSUM_MAX_SIZE];
+	REBCNT blocklen = method->spec.block_size;
+	REBCNT size     = method->spec.digest_size;
+	REBCNT ctx_size = method->spec.ctx_size;
+	REBCNT j;
+	void  *ctx;
+
+	if (keylen > blocklen) {
+		Checksum_Digest(method, key, keylen, tmp);
+		key = tmp;
+		keylen = size;
+	}
+	memset(ipad, 0, blocklen);
+	memset(opad, 0, blocklen);
+	memcpy(ipad, key, keylen);
+	memcpy(opad, key, keylen);
+	for (j = 0; j < blocklen; j++) {
+		ipad[j] ^= 0x36;
+		opad[j] ^= 0x5c;
+	}
+
+	ctx = Make_CMem(ctx_size);
+	if (!ctx) Trap0(RE_NO_MEMORY);
+	method->spec.init(ctx);
+	method->spec.update(ctx, ipad, blocklen);
+	method->spec.update(ctx, data, len);
+	method->spec.final(ctx, tmp);
+	method->spec.init(ctx);
+	method->spec.update(ctx, opad, blocklen);
+	method->spec.update(ctx, tmp, size);
+	method->spec.final(ctx, out);
+
+	// no key material left behind
+	CLEAR(ctx, ctx_size);
+	Free_Mem(ctx, ctx_size);
+	CLEAR(tmp, sizeof(tmp));
+	CLEAR(ipad, sizeof(ipad));
+	CLEAR(opad, sizeof(opad));
+}
 
 
 /***********************************************************************
 **
 */	REBOOL Message_Digest(REBYTE *output, REBYTE *input, REBCNT length, REBCNT method, REBCNT *olen)
 /*
+**		Digest of input by a registered method. The output must have room
+**		for the method's digest (CHECKSUM_MAX_SIZE is always enough).
+**
 ***********************************************************************/
 {
-	switch (method) {
-	case SYM_MD5:
-		MD5(input, length, output);
-		*olen = 16;
-		break;
-	case SYM_SHA1:
-		SHA1(input, length, output);
-		*olen = 20;
-		break;
-	case SYM_SHA256:
-		SHA256(input, length, output);
-		*olen = 32;
-		break;
-	case SYM_SHA224:
-		SHA224(input, length, output);
-		*olen = 28;
-		break;
-	case SYM_SHA512:
-		SHA512(input, length, output);
-		*olen = 64;
-		break;
-#ifdef INCLUDE_SHA384
-	case SYM_SHA384:
-		SHA384(input, length, output);
-		*olen = 48;
-		break;
-#endif
-#ifdef INCLUDE_SHA3
-	case SYM_SHA3_224:
-		SHA3_224(input, length, output);
-		*olen = 28;
-		break;
-	case SYM_SHA3_256:
-		SHA3_256(input, length, output);
-		*olen = 32;
-		break;
-	case SYM_SHA3_384:
-		SHA3_384(input, length, output);
-		*olen = 48;
-		break;
-	case SYM_SHA3_512:
-		SHA3_512(input, length, output);
-		*olen = 64;
-		break;
-#endif
-#ifdef INCLUDE_RIPEMD160
-	case SYM_RIPEMD160:
-		RIPEMD160(input, length, output);
-		*olen = 20;
-		break;
-#endif
-#ifdef INCLUDE_MD4
-	case SYM_MD4:
-		MD4(input, length, output);
-		*olen = 16;
-		break;
-#endif
-#ifdef INCLUDE_XXHASH
-	case SYM_XXH3:
-		HashXXH3(input, length, output);
-		*olen = 8;
-		break;
-	case SYM_XXH32:
-		HashXXH32(input, length, output);
-		*olen = 4;
-		break;
-	case SYM_XXH64:
-		HashXXH64(input, length, output);
-		*olen = 8;
-		break;
-	case SYM_XXH128:
-		HashXXH128(input, length, output);
-		*olen = 16;
-		break;
-#endif
-	default:
-		return FALSE;
-	}
+	REBCSM *m = Find_Checksum(method);
+	if (!m) return FALSE;
+	Checksum_Digest(m, input, length, output);
+	*olen = m->spec.digest_size;
 	return TRUE;
 }
 
@@ -247,16 +423,15 @@ static struct digest {
 	REBVAL *spec   = D_ARG(ARG_CHECKSUM_SPEC);
 	REBINT sym;
 	REBCNT sum = 0;
-	REBLEN i = 0;
-	REBLEN j;
 	REBSER *digest;
-	REBCNT len, keylen;
+	REBCNT len;
 	REBYTE *bin;
-	REBYTE *keycp;
+	REBCSM *m;
 
 
 	len = Partial1(data, D_ARG(ARG_CHECKSUM_LENGTH));
 	sym = VAL_WORD_CANON(method);
+	m = Find_Checksum(sym);  // NULL for the integer checksums (and HASH)
 
 	if (IS_BINARY(data) || IS_STRING(data)) {
 		bin = VAL_BIN_DATA(data);
@@ -264,7 +439,7 @@ static struct digest {
 	else {
 		// Dispatch file to file-checksum function...
 		REBVAL *func = Find_Word_Value(Lib_Context, SYM_FILE_CHECKSUM);
-		if (func && IS_FUNCTION(func) && sym > SYM_CRC32 && sym <= SYM_SHA3_512) {
+		if (func && IS_FUNCTION(func) && m) {
 			if (D_REF(ARG_CHECKSUM_WITH) || D_REF(ARG_CHECKSUM_PART))
 				Trap0(RE_BAD_REFINES);
 
@@ -285,69 +460,24 @@ static struct digest {
 		return R_NONE; // some compilers don't understand, that we stop evaluation here:/
 	}
 	
-	if (sym > SYM_CRC32 && sym <= SYM_SHA3_512) {
-		// O: could be optimized using index computed from `sym`
-		// find matching digest:
-		for (i = 0; i < sizeof(digests) / sizeof(digests[0]); i++) {
+	if (m) {
+		REBCNT size = m->spec.digest_size;
+		digest = Make_Series(size, 1, FALSE);
+		LABEL_SERIES(digest, "checksum digest");
 
-			if (digests[i].index == sym) {
-
-				digest = Make_Series(digests[i].len, 1, FALSE);
-				LABEL_SERIES(digest, "checksum digest");
-
-				if (D_REF(ARG_CHECKSUM_WITH)) {	// HMAC
-					if (IS_INTEGER(spec))
-						Trap1(RE_BAD_REFINE, D_ARG(ARG_CHECKSUM_SPEC));
-
-					// UTF-8 encoded...
-					keycp = VAL_BIN_DATA(spec);
-					keylen = VAL_LEN(spec);
-
-					REBYTE tmpdigest[128];		// Size must be max of all digest[].len;
-					REBYTE ipad[128],opad[128];	// Size must be max of all digest[].hmacblock;
-					void *ctx = Make_CMem(digests[i].ctxsize());
-
-					REBCNT blocklen = digests[i].hmacblock;
-
-					if (keylen > blocklen) {
-						digests[i].digest(keycp,keylen,tmpdigest);
-						keycp = tmpdigest;
-						keylen = digests[i].len;
-					}
-
-					memset(ipad, 0, blocklen);
-					memset(opad, 0, blocklen);
-					memcpy(ipad, keycp, keylen);
-					memcpy(opad, keycp, keylen);
-
-					for (j = 0; j < blocklen; j++) {
-						ipad[j]^=0x36;
-						opad[j]^=0x5c;
-					}
-
-					digests[i].init(ctx);
-					digests[i].update(ctx,ipad,blocklen);
-					digests[i].update(ctx, bin, len);
-					digests[i].final(ctx, tmpdigest);
-					digests[i].init(ctx);
-					digests[i].update(ctx,opad,blocklen);
-					digests[i].update(ctx,tmpdigest,digests[i].len);
-					digests[i].final(ctx,BIN_HEAD(digest));
-
-					Free_Mem(ctx, digests[i].ctxsize());
-
-				} else {
-					digests[i].digest(bin, len, BIN_HEAD(digest));
-				}
-
-				SERIES_TAIL(digest) = digests[i].len;
-				Set_Series(REB_BINARY, DS_RETURN, digest);
-
-				return 0;
-			}
+		if (D_REF(ARG_CHECKSUM_WITH)) {	// HMAC
+			if (IS_INTEGER(spec) || !m->spec.block_size)
+				Trap1(RE_BAD_REFINE, D_ARG(ARG_CHECKSUM_SPEC));
+			// UTF-8 encoded...
+			Checksum_HMAC(m, bin, len, VAL_BIN_DATA(spec), VAL_LEN(spec), BIN_HEAD(digest));
 		}
-		// used correct name, but diggest was not found (excluded from build)
-		Trap0(RE_FEATURE_NA);
+		else {
+			Checksum_Digest(m, bin, len, BIN_HEAD(digest));
+		}
+
+		SERIES_TAIL(digest) = size;
+		Set_Series(REB_BINARY, DS_RETURN, digest);
+		return 0;
 	}
 
 	if (D_REF(ARG_CHECKSUM_WITH) && ((sym > SYM_HASH && sym <= SYM_CRC32) || sym == SYM_TCP))
@@ -369,6 +499,8 @@ static struct digest {
 		sum = Compute_IPC(bin, len);
 	}
 	else {
+		// A known digest name, but excluded from this build:
+		if (sym > SYM_CRC32 && sym <= SYM_SHA3_512) Trap0(RE_FEATURE_NA);
 		Trap_Arg(D_ARG(ARG_CHECKSUM_METHOD));
 	}
 
@@ -400,7 +532,7 @@ static struct digest {
 	if (D_REF(2)) parent = VAL_OBJ_FRAME(D_ARG(3));
 
 	frame = Construct_Object(parent, VAL_BLK_DATA(value), D_REF(4));
-	SET_OBJECT(D_RET, frame);
+	SET_OBJECT(DS_RETURN, frame); // stack may have been expanded, so not D_RET
 
 	return R_RET;
 }

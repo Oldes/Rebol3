@@ -100,6 +100,8 @@ values
 types
 title
 
+exports ; module's header field (not in the standard header)
+
 x
 y
 +
@@ -172,6 +174,7 @@ limit
 case
 no-case
 accept
+capture
 break
 ; match words:
 skip
@@ -248,32 +251,6 @@ tcp
 udp
 clipboard
 
-; Gobs:
-gob
-offset
-size
-pane
-parent
-image
-draw
-text
-effect
-color
-flags
-rgb
-alpha
-data
-resize
-no-title
-no-border
-dropable
-transparent
-popup
-modal
-on-top
-hidden
-owner
-
 *port-modes*     ;@@ modes are defined in modes.r file and these
 *console-modes*  ;@@ placeholders are replaced here by make-boot.r script
 *serial-modes*
@@ -339,6 +316,12 @@ secp224k1      ; 224-bit "Koblitz" curve
 secp256k1      ; 256-bit "Koblitz" curve
 curve448       ; Curve448
 
+; key encapsulation (FIPS 203)
+ml-kem-768
+ml-kem-1024
+ciphertext
+shared
+
 init-vector
 
 ; the order is important!
@@ -380,9 +363,18 @@ aria-192-gcm
 aria-256-gcm
 chacha20
 chacha20-poly1305
+des-ecb
+des3-ecb
+des-cbc
+des3-cbc
 
 tag-length
 aad-length
+key-size
+iv-min
+iv-max
+block-size
+tag-size
 
 file-checksum
 
@@ -393,3 +385,9 @@ port-state!
 population-deviation
 sample-deviation
 sample-variance
+element-type
+
+vector-be
+vector-le
+unixtime-le
+buffer-write

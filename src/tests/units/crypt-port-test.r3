@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %crypt-port-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 ~~~start-file~~~ "Crypt port"
@@ -456,7 +457,7 @@ if find system/catalog/ciphers 'CHACHA20 [
 
 if find system/catalog/ciphers 'CHACHA20-POLY1305 [
 ===start-group=== "ChaCha20-Poly1305"
-	--test-- "ChaCha20-Poly1305 use-case simulation"
+	--test-- "ChaCha20-Poly1305 use-case simulation (TLS 1.2 records)"
 		;- server and client exchange it's keys and initialization vectors
 		server-key: #{AE8A57A15387FD92E9DAA50FECD6CA31044A7EEC9459EC9C6ED6A93EE4F6CC42}
 		client-key: #{438D7027FD611C1A5CD532D1151665EA3BB925CF1F37453C109790B604E7A0C4}
@@ -470,16 +471,14 @@ if find system/catalog/ciphers 'CHACHA20-POLY1305 [
 		modify c-enc 'iv  :client-IV
 		modify c-dec 'key :server-key
 		modify c-dec 'iv  :server-IV
-		; first chunk of data is used as AAD
-		write c-enc #{0000000000000000 16 0303 0010}
-			; AAD structure used in TLS protocol:
+		;; the first aad-length bytes are AAD:
 			; 8 bytes - sequence ID (starting from 0)
 			; 1 byte  - sequence type
 			; 2 bytes - TLS version
 			; 2 bytes - length of data
-			; AAD is internally padded to 16 bytes with zeros
-
-		; second chunk are real data we want to transfer
+		modify c-enc 'aad-length 13
+		write c-enc #{0000000000000000 16 0303 0010}
+		;; the rest are real data we want to transfer
 		write c-enc #{1400000C89F6A49D54518857D140BE74}
 
 		--assert #{AE84B0499E0B7837027C6FD712A68894} == crypt: read c-enc
@@ -490,60 +489,75 @@ if find system/catalog/ciphers 'CHACHA20-POLY1305 [
 		s-dec: open crypt:chacha20-poly1305#decrypt
 		modify s-dec 'key :client-key
 		modify s-dec 'iv  :client-IV
-
-		;; using the same AAD in the first chunk of data
+		modify s-dec 'aad-length 13
 		write s-dec #{0000000000000000 16 0303 0010}
-		write s-dec :crypt
-
-		--assert #{1400000C89F6A49D54518857D140BE74} == read s-dec
-		;; computed mac must be same like
-		--assert mac == take s-dec
+		;; the input is the ciphertext followed by the tag, which is checked on TAKE
+		--assert #{1400000C89F6A49D54518857D140BE74} == take write s-dec join crypt mac
 
 		;- for response server uses own key and IV
 		s-enc: open crypt:chacha20-poly1305
 		modify s-enc 'key :server-key
 		modify s-enc 'iv  :server-IV
-		write s-enc #{0000000000000000 16 0303 0010 000000} ; as it is first server's message, the seqence is = 0
+		modify s-enc 'aad-length 16
+		write s-enc #{0000000000000000 16 0303 0010 000000}
 		write s-enc #{DEADBEAF}
 		;; it's possible to send data in multiple chunks..
 		write s-enc #{0BADCAFE}
 		;; when used only `take`, we get crypted data and 16 bytes of MAC on the tail
 		--assert (data: take s-enc) == #{E3B37D390075D5A09549BA5853B40E0A8368918B7DDD425A}
-		;; this is transfered back to client...
 
-		;- client extracts the mac from the received data
-		expectec-mac: take/last/part :data 16
-		--assert expectec-mac == #{9549BA5853B40E0A8368918B7DDD425A}
-		; the data without mac are decrypted using same AAD as server used
+		;- client decrypts it using the same AAD as server used
+		modify c-dec 'aad-length 16
 		write c-dec #{0000000000000000 16 0303 0010 000000}
 		write c-dec :data
-		;; using just `read` we get data without it's MAC
-		--assert #{DEADBEAF 0BADCAFE} == read c-dec
-		;; using `take` is same like `read update`
-		--assert expectec-mac == read update c-dec ;<- could be used just `take c-dec`
+		--assert #{DEADBEAF 0BADCAFE} == take c-dec
 
-		;; when sending another message, the client and server increments the AAD sequence counter
-		;; so would use: #{0000000000000001 ...}
+		;; a modified record is refused
+		modify c-dec 'iv :server-IV
+		write c-dec #{0000000000000000 16 0303 0010 000000}
+		change data #{00}
+		--assert all [error? e: try [take write c-dec :data]  e/id = 'crypt-auth]
+
+		;; another message needs another nonce: TLS 1.2 uses the IV XOR the sequence number
+		modify c-enc 'iv  client-IV xor #{000000000000000000000001}
+		modify c-enc 'aad-length 13
+		write c-enc #{0000000000000001 17 0303 0004}
+		--assert #{2DD97240F723046A7437DA40EAE4A1878B510E4C} == take write c-enc #{DEADBEAF}
 
 		close c-enc
 		close c-dec
 		close s-enc
 		close s-dec
 
+	--test-- "ChaCha20-Poly1305 parameters"
+		port: open crypt:chacha20-poly1305
+		modify port 'key :client-key
+		modify port 'iv  #{9F45E14C213A3719186DDF5000000000} ; 16 bytes
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		modify port 'iv :client-IV
+		modify port 'tag-length 8          ; a cut tag
+		modify port 'aad-length 13
+		--assert #{AE84B0499E0B7837027C6FD712A68894 3604F4477DCA0C68}
+			== take write port #{0000000000000000 16 0303 0010 1400000C89F6A49D54518857D140BE74}
+		modify port 'iv :client-IV
+		write port #{0000000000000000 16 0303}  ; less than the AAD
+		--assert all [error? e: try [take port]  e/arg2 = 'aad-length]
+		close port
 ===end-group===
 ] ;end if
+
 
 
 if find system/catalog/ciphers 'AES-128-CCM [
 ===start-group=== "AES-128-CCM"
 --test-- "Encrypt/decrypt AES-128-CCM"
-	key:   #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
-	iv:    #{00000003020100A0A1A2A3A4A5}
-	nonce: #{0102030405060708} 
+	k:     #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
+	i:     #{00000003020100A0A1A2A3A4A5}
+	nonce: #{0102030405060708}
 	plain: #{DEADBEAFDEADBEAF}
 	port: open crypt://aes-128-ccm
-	modify port 'key :key
-	modify port 'iv  :iv
+	modify port 'key :k
+	modify port 'iv  :i
 	modify port 'tag-length 8
 	modify port 'aad-length length? nonce
 	write  port join nonce plain
@@ -554,10 +568,52 @@ if find system/catalog/ciphers 'AES-128-CCM [
 	--assert plain = take port
 	close port
 
---test-- "Encrypt/decrypt AES-128-CCM (no auth)"
+--test-- "SP 800-38C example 2, data in pieces"
+	port: open [
+		scheme: 'crypt algorithm: 'AES-128-CCM
+		key: #{404142434445464748494A4B4C4D4E4F} init-vector: #{1011121314151617}
+	]
+	modify port 'tag-length 6
+	modify port 'aad-length 16
+	data: #{000102030405060708090A0B0C0D0E0F 202122232425262728292A2B2C2D2E2F}
+	forall data [write port copy/part data 1]
+	--assert none? read port ; nothing before the whole message is known
+	--assert #{D2A1F0E051EA5F62081A7792073D593D1FC64FBFACCD} = take port
+
+	modify port 'direction 'decrypt
+	write port copy/part head data 16
+	write port #{D2A1F0E051EA5F62081A}
+	write port #{7792073D593D1FC64FBFACCD}
+	--assert #{202122232425262728292A2B2C2D2E2F} = take port
+
+	modify port 'iv #{1011121314151617}
+	write port copy/part head data 16
+	--assert all [
+		error? e: try [take write port #{D2A1F0E051EA5F62081A7792073D593D1FC64FBFACCE}]
+		e/id = 'crypt-auth
+	]
+	--assert none? read port
+	modify port 'iv #{1011121314151617}
+	write port copy/part head data 16
+	--assert all [
+		error? e: try [take write port #{D2A1F0}]  ; shorter than the tag
+		e/id = 'crypt-auth
+	]
+	close port
+
+--test-- "The default tag is 16 bytes; an empty message"
+	port: open [
+		scheme: 'crypt algorithm: 'AES-128-CCM
+		key: #{404142434445464748494A4B4C4D4E4F} init-vector: #{1011121314151617}
+	]
+	--assert #{7EC392EE6A33EEE0AF13B745ACC9A89B} = take port
+	close port
+
+--test-- "Encrypt/decrypt AES-128-CCM* (explicit tag-length 0: no tag)"
 	port: open crypt://aes-128-ccm
 	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
 	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	modify port 'tag-length 0
 	plain: #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
 	crypt: take write port plain
 	--assert crypt == #{a16a2e741f1cd9717285b6d882c1fc53655e9773761ad697}
@@ -565,15 +621,29 @@ if find system/catalog/ciphers 'AES-128-CCM [
 	modify port 'direction 'decrypt
 	--assert plain == take write port :crypt
 	close port
+
+--test-- "Parameters"
+	port: open [scheme: 'crypt algorithm: 'AES-128-CCM key: #{404142434445464748494A4B4C4D4E4F}]
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'init-vector] ; no IV
+	modify port 'iv #{000102030405}      ; 6 bytes
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'init-vector]
+	modify port 'iv #{00010203040506070809101112}
+	modify port 'tag-length 5            ; CCM needs an even tag
+	--assert all [error? e: try [take write port #{00}]  e/id = 'crypt-failed]
+	modify port 'tag-length 4
+	modify port 'aad-length 4
+	--assert all [error? e: try [take write port #{00}]  e/arg2 = 'aad-length] ; less than the AAD
+	close port
 ===end-group===
 ] ;end if
 
 if find system/catalog/ciphers 'AES-256-CCM [
 ===start-group=== "AES-256-CCM"
---test-- "Encrypt/decrypt AES-256-CCM (no auth)"
+--test-- "Encrypt/decrypt AES-256-CCM* (explicit tag-length 0: no tag)"
 	port: open crypt://aes-256-ccm
 	modify port 'key #{26511fb51fcfa75cb4b44da75a6e5a0eb8d9c8f3b906f886df3ba3e6da3a1389}
 	modify port 'iv  #{72a60f345a1978fb40f28a2fa4}
+	modify port 'tag-length 0
 	plain: #{30d56ff2a25b83fee791110fcaea48e41db7c7f098a81000}
 	crypt: take write port plain
 	--assert crypt == #{55f068c0bbba8b598013dd1841fd740fda2902322148ab5e}
@@ -586,55 +656,85 @@ if find system/catalog/ciphers 'AES-256-CCM [
 
 
 
+
 if find system/catalog/ciphers 'AES-128-GCM [
 ===start-group=== "AES-128-GCM"
---test-- "Encrypt/decrypt AES-128-GCM"
-	key:   #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
-	iv:    #{00000003020100A0A1A2A3A4A5}
-	aad:   #{00000000000000011703030528}
-	plain: #{DEADBEAFDEADBEAF}
-	port: open crypt://aes-128-gcm
-	modify port 'key :key
-	modify port 'iv  :iv
-	modify port 'tag-length 16
+	k:    #{C0C1C2C3C4C5C6C7C8C9CACBCCCDCECF}
+	i:    #{00000003020100A0A1A2A3A4A5}
+	aad:  #{00000000000000011703030528}
+	p:    #{DEADBEAFDEADBEAF}
+	c:    #{E647A20A318C2C9D}
+	tag:  #{BF0C5A7A09E536B0234153A2E0EE010A}
+
+--test-- "Encrypt: ciphertext from READ, the tag from TAKE"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
 	modify port 'aad-length length? aad
-	write  port :aad
-	write  port :plain
-	crypt: read port
-	tag1:  take port
-	--assert all [crypt = #{E647A20A318C2C9D} tag1 = #{BF0C5A7A09E536B0234153A2E0EE010A}]
-
-	modify port 'direction 'decrypt
 	write port :aad
-	write port :crypt
-	res:   read port
-	tag2:  take port
-	--assert all [res = plain tag2 = tag1]
-
-	modify port 'direction 'encrypt
-	; using shorter AAD this time
-	modify port 'aad-length length? aad: #{decafe00}
-	write port :aad
-	; writing data as multipart...
-	write port #{DEADBEAF}
-	write port #{DEADBEAF}
-	; reading all data at once..
-	crypt: read port
-	tag1:  take port
-
-	modify port 'direction 'decrypt
-	write port :aad
-	write port :crypt
-	res:   read port
-	tag2:  take port
-	--assert all [res = plain tag2 = tag1]
-
+	write port :p
+	--assert c   = read port
+	--assert tag = take port
 	close port
 
---test-- "Encrypt/decrypt AES-128-GCM (no auth)"
+--test-- "Encrypt: TAKE returns ciphertext and tag"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length length? aad
+	--assert (join c tag) = take write port join aad p
+	close port
+
+--test-- "Decrypt: the input ends with the tag, which is checked"
+	port: open [scheme: 'crypt direction: 'decrypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length length? aad
+	write port :aad
+	--assert p = take write port join c tag
+	;; a modified tag
+	modify port 'iv :i
+	write port :aad
+	--assert all [
+		error? e: try [take write port rejoin [c #{00} skip tag 1]]
+		e/id = 'crypt-auth
+	]
+	--assert none? read port ; nothing unauthenticated is left
+	;; a modified AAD
+	modify port 'iv :i
+	write port join #{FF} skip aad 1
+	--assert error? try [take write port join c tag]
+	;; input in pieces: the tag may be split too
+	modify port 'iv :i
+	foreach part reduce [aad copy/part c 3 join skip c 3 copy/part tag 5 skip tag 5] [
+		write port part
+	]
+	--assert p = take port
+	close port
+
+--test-- "Shorter AAD and data in pieces"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'aad-length 4
+	write port #{decafe00}
+	write port #{DEADBEAF}
+	write port #{DEADBEAF}
+	--assert (join c #{834EDE070B5E17D8030223ADD27ACED1}) = take port
+	close port
+
+--test-- "Shorter tag"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	modify port 'tag-length 8
+	--assert #{F6894D1252B4FFD3} = take port ; empty message: only the tag
+	modify port 'tag-length 17
+	modify port 'iv :i
+	--assert all [error? e: try [take write port p]  e/arg2 = 'tag-length]
+	close port
+
+--test-- "A new message needs a new IV"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: :k init-vector: :i]
+	take write port p
+	--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+	close port
+
+--test-- "Encrypt/decrypt AES-128-GCM (explicit tag-length 0: no tag)"
 	port: open crypt://aes-128-gcm
 	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
 	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	modify port 'tag-length 0
 	plain: #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
 	crypt: take write port plain
 	--assert crypt == #{F67D24DEA38559C1AAF75406642EB0D3EE83F18A10E321BF}
@@ -642,8 +742,271 @@ if find system/catalog/ciphers 'AES-128-GCM [
 	modify port 'direction 'decrypt
 	--assert plain == take write port :crypt
 	close port
+
+--test-- "The default tag is 16 bytes"
+	port: open crypt://aes-128-gcm
+	modify port 'key #{90929a4b0ac65b350ad1591611fe4829}
+	modify port 'iv  #{5a8aa485c316e9403aff859fbb}
+	--assert #{F67D24DEA38559C1AAF75406642EB0D3EE83F18A10E321BF 3492C58C0FD689BD31FCCBD5799BDF9C}
+		== take write port #{4bfe4e35784f0a65b545477e5e2f4bae0e1e6fa717eaf2cb}
+	close port
+
+--test-- "Key and IV lengths"
+	port: open [scheme: 'crypt algorithm: 'AES-128-GCM key: #{0011} init-vector: :i]
+	--assert all [error? e: try [write port p]  e/arg2 = 'key]
+	modify port 'key :k
+	modify port 'iv #{}
+	--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+	close port
 ===end-group===
 ] ;end if
+
+
+
+===start-group=== "DES and 3DES"
+	tests: [
+		;; FIPS 46-3 worked example, and SP 800-67 keys with "The quick brown fox jump"
+		DES-ECB  #{133457799BBCDFF1} #(none) #{0123456789ABCDEF} #{85E813540F0AB405}
+		DES-CBC  #{133457799BBCDFF1} #{1234567890ABCDEF}
+			#{0123456789ABCDEFFEDCBA9876543210}
+			#{F02B595EB219AB977C54C51FCFB4A206}
+		DES3-ECB #{0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123} #(none)
+			#{54686520717569636B2062726F776E20666F78206A756D70}
+			#{1CCF23869D09333ECCE21C8112256FE668D5C05DD9B6B900}
+		DES3-CBC #{0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123} #{1234567890ABCDEF}
+			#{54686520717569636B2062726F776E20666F78206A756D70}
+			#{5BA523A59A5109710DA06400F058192A743DC4DF1C592655}
+	]
+	foreach [cipher k i plain crypted] tests [
+		unless find system/catalog/ciphers cipher [continue]
+		--test-- join "Crypt port: " cipher
+		port: open [scheme: 'crypt algorithm: cipher key: k init-vector: i]
+		--assert crypted = take write port plain
+		modify port 'direction 'decrypt
+		modify port 'init-vector i
+		--assert plain = take write port crypted
+		close port
+	]
+===end-group===
+
+
+===start-group=== "Block ciphers: parameters"
+	k: #{2B7E151628AED2A6ABF7158809CF4F3C}
+	i:  #{000102030405060708090A0B0C0D0E0F}
+
+	--test-- "Key must have the exact length"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: #{0011} init-vector: :i]
+		--assert all [
+			error? e: try [write port #{6BC1BEE22E409F96E93D7E117393172A}]
+			e/id = 'crypt-failed
+			e/arg2 = 'key
+		]
+		;; a longer key is refused too (it used to be cut)
+		modify port 'key join k #{00}
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'key]
+		;; no key at all
+		modify port 'key none
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'key]
+		;; a failed init is retried, not used
+		modify port 'key k
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		close port
+
+	--test-- "CBC needs an IV of the block size"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k]
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		modify port 'iv #{0001020304050607}
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		close port
+
+	--test-- "ECB takes no IV"
+		port: open [scheme: 'crypt algorithm: 'AES-128-ECB key: :k init-vector: :i]
+		--assert all [error? e: try [write port #{00}]  e/arg2 = 'init-vector]
+		close port
+
+	--test-- "CBC: a new message needs a new IV"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k init-vector: :i]
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		--assert all [
+			error? e: try [write port #{6BC1BEE22E409F96E93D7E117393172A}]
+			e/id = 'crypt-failed
+			e/arg2 = 'init-vector
+		]
+		modify port 'iv :i
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		close port
+
+	--test-- "ECB: a new message starts by itself"
+		port: open [scheme: 'crypt algorithm: 'AES-128-ECB key: :k]
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97} = take write port #{6BC1BEE22E409F96E93D7E117393172A}
+		;; output not read yet is kept
+		update write port #{6BC1BEE22E409F96E93D7E117393172A}
+		write port #{AE2D8A571E03AC9C9EB76FAC45AF8E51}
+		--assert #{3AD77BB40D7A3660A89ECAF32466EF97 F5D3D58503B9699DE785895A96FDBAAF} = read port
+		close port
+
+	--test-- "CBC: the caller's IV is not changed by chaining"
+		port: open [scheme: 'crypt algorithm: 'CAMELLIA-128-CBC key: :k init-vector: :i]
+		c1: take write port #{6BC1BEE22E409F96E93D7E117393172A AE2D8A571E03AC9C9EB76FAC45AF8E51}
+		--assert c1 = #{1607CF494B36BBF00DAEB0B503C831AB A2F2CF671629EF7840C5A5DFB5074887}
+		modify port 'direction 'decrypt ; reinit with the same IV
+		--assert #{6BC1BEE22E409F96E93D7E117393172A AE2D8A571E03AC9C9EB76FAC45AF8E51} = take write port c1
+		close port
+
+	--test-- "Data in pieces of any size"
+		port: open [scheme: 'crypt algorithm: 'AES-128-CBC key: :k init-vector: :i]
+		data: #{6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E51}
+		forall data [write port copy/part data 1]
+		--assert #{7649ABAC8119B246CEE98E9B12E9197D5086CB9B507219EE95DB113A917678B2} = take port
+		close port
+
+	if find system/catalog/ciphers 'ARIA-128-ECB [
+	--test-- "ARIA-128-ECB (RFC 5794)"
+		port: open [scheme: 'crypt algorithm: 'ARIA-128-ECB key: #{000102030405060708090A0B0C0D0E0F}]
+		--assert #{D718FBD6AB644C739DA95F3BE6451778} = take write port #{00112233445566778899AABBCCDDEEFF}
+		modify port 'direction 'decrypt
+		--assert #{00112233445566778899AABBCCDDEEFF} = take write port #{D718FBD6AB644C739DA95F3BE6451778}
+		close port
+	]
+===end-group===
+
+if find system/catalog/ciphers 'CHACHA20 [
+===start-group=== "ChaCha20: generic path"
+	k: #{1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0}
+	i: #{000000000000000000000002 0000002A} ; RFC 7539 #3, counter 42
+	p: #{2754776173206272696c6c69672c20616e642074686520736c6974687920746f7665730a44}
+	c: #{62e6347f95ed87a45ffae7426f27a1df5fb69110044c0d73118effa95b01e5cf166d3df2d7}
+
+	--test-- "Output comes at once, with the input's length"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: :k init-vector: :i]
+		--assert (copy/part c 5) = read write port copy/part p 5 ; no 16 byte buffering
+		--assert (skip c 5) = take write port skip p 5           ; no padding
+		close port
+
+	--test-- "A new message needs a new IV"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: :k init-vector: :i]
+		--assert c = take write port p
+		--assert all [
+			error? e: try [write port p]
+			e/id = 'crypt-failed
+			e/arg2 = 'init-vector
+		]
+		modify port 'iv :i
+		--assert c = take write port p
+		close port
+
+	--test-- "Decrypting is the same operation"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 direction: 'decrypt key: :k init-vector: :i]
+		--assert p = take write port c
+		close port
+
+	--test-- "12 byte IV starts with counter 0"
+		port: open [
+			scheme: 'crypt algorithm: 'CHACHA20
+			key: #{0000000000000000000000000000000000000000000000000000000000000000}
+			init-vector: #{000000000000000000000000}
+		]
+		--assert #{76B8E0ADA0F13D90405D6AE55386BD28} = take write port #{00000000000000000000000000000000}
+		close port
+
+	--test-- "Key and IV lengths"
+		port: open [scheme: 'crypt algorithm: 'CHACHA20 key: copy/part k 16 init-vector: :i]
+		--assert all [error? e: try [write port p]  e/arg2 = 'key]
+		modify port 'key :k
+		modify port 'iv #{0000000000000000}             ; too short
+		--assert all [error? e: try [write port p]  e/arg2 = 'init-vector]
+		modify port 'iv #{00000000000000000000000000}   ; 13 bytes: refused by the cipher
+		--assert all [error? e: try [write port p]  e/id = 'crypt-failed]
+		modify port 'iv :i
+		--assert c = take write port p
+		close port
+===end-group===
+]
+
+===start-group=== "QUERY crypt port"
+	--test-- "query an unopened port"
+		--assert 16 = query crypt:aes-128-cbc 'key-size
+		--assert 16 = query crypt:aes-128-cbc 'block-size
+		--assert [iv-min: 16 iv-max: 16 tag-size: 0] = query crypt:aes-128-cbc [iv-min iv-max tag-size]
+		--assert [iv-min: 0 iv-max: 0] = query crypt:aes-256-ecb [iv-min iv-max]
+		--assert 'aes-256-ecb = query crypt:aes-256-ecb 'algorithm
+		--assert [algorithm key-size iv-min iv-max block-size tag-size] = query crypt:aes-128-cbc none
+
+	if find system/catalog/ciphers 'AES-128-GCM [
+	--test-- "query AEAD ciphers"
+		--assert [key-size: 16 iv-min: 1 iv-max: 16 block-size: 0 tag-size: 16]
+			= query crypt:aes-128-gcm [key-size iv-min iv-max block-size tag-size]
+	]
+	if find system/catalog/ciphers 'AES-256-CCM [
+		--assert [key-size: 32 iv-min: 7 iv-max: 13 tag-size: 16]
+			= query crypt:aes-256-ccm [key-size iv-min iv-max tag-size]
+	]
+	if find system/catalog/ciphers 'CHACHA20 [
+		--assert [key-size: 32 iv-min: 12 iv-max: 16 block-size: 0]
+			= query crypt:chacha20 [key-size iv-min iv-max block-size]
+	]
+
+	--test-- "query an open port follows MODIFY"
+		port: open crypt:aes-128-cbc
+		--assert 16 = query port 'key-size
+		modify port 'algorithm 'aes-256-cbc
+		--assert 32 = query port 'key-size
+		--assert 'aes-256-cbc = query port 'algorithm
+		;; an unknown algorithm is refused and the port keeps its cipher
+		--assert false = modify port 'algorithm 'no-such-cipher
+		--assert 'aes-256-cbc = query port 'algorithm
+		;; key and IV of the reported sizes are accepted
+		modify port 'key #{000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F}
+		modify port 'iv  #{000102030405060708090A0B0C0D0E0F}
+		--assert 16 = length? take write port #{00}
+		close port
+
+	--test-- "unknown field"
+		--assert error? try [query crypt:aes-128-cbc 'foo]
+===end-group===
+
+
+===start-group=== "Crypt port: errors name the parameter"
+	--test-- "ChaCha20: only a 12 or 16 byte IV"
+	if find system/catalog/ciphers 'CHACHA20 [
+		port: open [scheme: 'crypt algorithm: 'chacha20 key: #{000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F}]
+		modify port 'iv #{00000000000000000000000000} ; 13 bytes: in the range, but refused
+		--assert all [error? e: try [write port #{00}]  e/id = 'crypt-failed  e/arg2 = 'init-vector]
+		modify port 'iv #{000000000000000000000000}
+		--assert 1 = length? take write port #{00}
+		close port
+	]
+	--test-- "GCM: a tag of at least 4 bytes"
+	if find system/catalog/ciphers 'AES-128-GCM [
+		port: open [scheme: 'crypt algorithm: 'aes-128-gcm key: #{000102030405060708090A0B0C0D0E0F} init-vector: #{000102030405060708090A0B}]
+		modify port 'tag-length 3
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		close port
+	]
+	--test-- "CCM: an even tag of 4 to 16 bytes"
+	if find system/catalog/ciphers 'AES-128-CCM [
+		port: open [scheme: 'crypt algorithm: 'aes-128-ccm key: #{000102030405060708090A0B0C0D0E0F} init-vector: #{000102030405060708090A0B}]
+		modify port 'tag-length 5
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		modify port 'tag-length 2
+		--assert all [error? e: try [take write port #{00}]  e/arg2 = 'tag-length]
+		close port
+	]
+	--test-- "CCM: the IV length limits the message"
+	if find system/catalog/ciphers 'AES-128-CCM [
+		data: make binary! 65536
+		append/dup data 0 65536
+		port: open [scheme: 'crypt algorithm: 'aes-128-ccm key: #{000102030405060708090A0B0C0D0E0F}]
+		modify port 'iv #{000102030405060708090A0B0C} ; 13 bytes: at most 65535 bytes of data
+		--assert all [error? e: try [take write port data]  e/arg2 = 'init-vector]
+		modify port 'iv #{000102030405060708090A0B0C}
+		--assert (65535 + 16) = length? take write port copy/part data 65535
+		modify port 'iv #{000102030405060708090A0B}   ; 12 bytes: up to 16MB
+		--assert (65536 + 16) = length? take write port data
+		close port
+	]
+===end-group===
 
 
 ~~~end-file~~~
