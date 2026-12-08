@@ -77,23 +77,32 @@ wildcard: func [
 	new-line/all result true
 ]
 
-input: func [
-	{Inputs a string from the console.}
-	/hide "Turns off echoing inputs"
-	/local line port
+input-port: function [
+	"Returns `system/ports/input`, opening the console if needed."
 ][
 	port: system/ports/input
 	if any [
 		not port? port
-		not open? port
+		;; only the console is reopened; a custom input port is used as it is
+		all ['console = port/scheme/name  not open? port]
 	][
 		system/ports/input: port: open [scheme: 'console]
 	]
-	either hide [
-		also request-password prin LF
+	port
+]
+
+input: func [
+	{Inputs a string from the console.}
+	/hide "Turns off echoing inputs"
+	/local line port console?
+][
+	port: input-port
+	console?: 'console = port/scheme/name
+	either all [hide console?] [
+		also request-password write port LF
 	][
 		;; Make sure that we are using readline mode.
-		modify port 'line true
+		if console? [modify port 'line true]
 		all [
 			line: read port
 			to string! line
@@ -108,7 +117,8 @@ ask: func [
 	/only "Waits only on single key press and returns char as a result"
 	 limit [bitset! string! block! char! word!] "Limit input to specified chars or control words"
 ][
-	prin question
+	;; The prompt goes where the answer comes from, not to `system/ports/output`.
+	write input-port reform question
 	either only [wait-key/only limit][input/:hide]
 ]
 
@@ -123,7 +133,7 @@ ask-password: func [
 		unless confirm [return pass]
 		unless again: ask/hide "Repeat password: " [return none]
 		if pass == again [return pass]
-		print as-purple "Passwords do not match, try again."
+		write input-port ajoin [as-purple "Passwords do not match, try again." LF]
 	]
 ]
 
@@ -146,6 +156,7 @@ confirm: func [
 		find second choices response [false]
 	]
 ]
+
 
 dir-tree: func [
 	;----------------------------------------------------------------------

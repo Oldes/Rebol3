@@ -971,8 +971,42 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		system/ports/output: console-port
 		--assert empty? out
 
-===end-group===
+	--test-- "ask and input use system/ports/input"
+		answers: ["one" "two" "pw" "pw" "y"]
+		sys/make-scheme [
+			title: "Input test" name: 'input-test
+			actor: [
+				open:  func [port][port/data: copy "" port]
+				read:  func [port][take answers]
+				write: func [port data][append port/data data port]
+			]
+		]
+		console-in: system/ports/input
+		port: open input-test://
+		out: make string! 10
+		system/ports/input: port
+		system/ports/output: out
+		a1: ask "Q? "
+		a2: ask/hide "H? "                    ;; not the console: just reads
+		a3: ask-password/confirm "P? "
+		a4: confirm "Sure? "
+		system/ports/input: console-in
+		system/ports/output: console-port
+		--assert a1 = "one"
+		--assert a2 = "two"
+		--assert a3 = "pw"
+		--assert a4 = true
+		--assert port/data = "Q? H? P? Repeat password: Sure? "
+		--assert empty? out
 
+	--test-- "input-port reopens the console"
+		console-in: system/ports/input
+		system/ports/input: none
+		port: input-port
+		--assert 'console = port/scheme/name
+		system/ports/input: console-in
+
+===end-group===
 
 
 ~~~end-file~~~
