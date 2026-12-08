@@ -33,6 +33,8 @@
 
 #define OUT_BUF_SIZE 32*1024
 
+#define MAX_PENDING_KEYS 4096 // limit of keys taken at once by TAKE/ALL
+
 #ifndef DEFAULT_WINDOW_COLS
 #define DEFAULT_WINDOW_COLS 80 // used when reported console width is zero (not available)
 #endif
@@ -86,11 +88,12 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 
 /***********************************************************************
 **
-*/	void Read_Console_Key(REBVAL *out)
+*/	REBCNT Read_Console_Key(REBVAL *out)
 /*
 **		Reads a single keypress from the console without echoing it.
 **		Sets a char, a key word (from system/catalog/event-keys)
 **		or none, and the control?, shift? and alt? states.
+**		Returns the key's EVF_* flags.
 **
 ***********************************************************************/
 {
@@ -112,6 +115,47 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 			}
 		}
 	}
+	return key.flags;
+}
+
+
+/***********************************************************************
+**
+*/	static REBOOL Console_Keys_Pending(REBREQ *req)
+/*
+**		TRUE when more input is already waiting (bytes on Posix,
+**		key presses in the Windows console).
+**
+***********************************************************************/
+{
+	if (OS_Do_Device(req, RDC_QUERY) < 0) return FALSE;
+	return req->console.length > 0;
+}
+
+
+/***********************************************************************
+**
+*/	void Read_Console_Keys(REBVAL *out)
+/*
+**		Waits for a keypress and returns a block with it and all keys
+**		which are already pending, so e.g. pasted text may be processed
+**		at once. The block ends with a key which is not a plain char
+**		(a key word, or a char with control or alt), as the control?,
+**		shift? and alt? states are those of the last key only.
+**
+***********************************************************************/
+{
+	REBSER *blk = Make_Block(8);
+	REBVAL *key;
+	REBCNT flags;
+
+	Set_Block(out, blk); // keeps the block safe
+	do {
+		key = Append_Value(blk);
+		flags = Read_Console_Key(key);
+		if (IS_NONE(key)) { blk->tail--; BLK_TERM(blk); break; } // nothing read
+		if (!IS_CHAR(key) || GET_FLAG(flags, EVF_CONTROL) || GET_FLAG(flags, EVF_ALT)) break;
+	} while (blk->tail < MAX_PENDING_KEYS && Console_Keys_Pending(Std_IO));
 }
 
 /***********************************************************************
@@ -188,10 +232,12 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 		break;
 
 	case A_TAKE:
-		// The next key press (this is what READ-KEY uses for any input port).
-		// Refinements are reserved for later use (e.g. /all for pending keys):
-		if (D_REF(2) || D_REF(4) || D_REF(5) || D_REF(6)) Trap0(RE_BAD_REFINES);
-		Read_Console_Key(D_RET);
+		// The next key press (this is what READ-KEY uses for any input port);
+		// with /all a block with it and the keys already pending.
+		// Other refinements are reserved for later use:
+		if (D_REF(2) || D_REF(4) || D_REF(5)) Trap0(RE_BAD_REFINES);
+		if (D_REF(6)) Read_Console_Keys(D_RET);
+		else Read_Console_Key(D_RET);
 		return R_RET;
 
 	case A_UPDATE:

@@ -1425,23 +1425,37 @@ chk_neg:
 **		The key is TAKEn from system/ports/input. A custom input port
 **		returns a char, a key word (like the console's) or none, and
 **		may set system/state/control?, shift? and alt? itself.
+**		With /all it is TAKE/ALL, which returns a block of keys; a port
+**		without /all support returns a single key, which is put in a block.
 **
 //  read-key: native [
 //		"Reads a single keypress from the input port without echoing it."
+//		/all "Returns a block with the keypress and all keys already pending"
 //  ]
 ***********************************************************************/
 {
 	REBVAL *input = Get_System(SYS_PORTS, PORTS_INPUT);
-	REBVAL port, key;
+	REBFLG all = D_REF(1);
+	REBVAL port, key, none, refine;
+	REBSER *blk;
 
 	// The console (also when it is not open, or input is not a port):
 	if (!IS_PORT(input) || !Is_Port_Frame(VAL_PORT(input)) || Is_Console_Port(input)) {
-		Read_Console_Key(D_RET);
+		if (all) Read_Console_Keys(D_RET);
+		else Read_Console_Key(D_RET);
 		return R_RET;
 	}
 	port = *input; // a safe copy; the port's TAKE may change system/ports/input
-	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, 0); // volatile result
+	SET_NONE(&none);
+	SET_LOGIC(&refine, all);
+	// take port /part range /deep /last /all
+	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, &none, &none, &none, &none, &refine, 0); // volatile result
 	DS_RELOAD(ds); // the stack may have moved
+	if (all && !IS_BLOCK(&key)) {
+		blk = Make_Block(1);
+		if (!IS_NONE(&key)) Append_Val(blk, &key);
+		Set_Block(&key, blk);
+	}
 	*D_RET = key;
 	return R_RET;
 }

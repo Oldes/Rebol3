@@ -1142,4 +1142,48 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 ===end-group===
 
 
+===start-group=== "read-key/all"
+	--test-- "read-key/all with a port which supports take/all"
+		keys: [#"a" #"b" #"c"]
+		writes: 0
+		sys/make-scheme [
+			title: "Keys test" name: 'keys-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port /all][
+					either all [also copy keys clear keys][lib/take keys]
+				]
+				write: func [port data][writes: writes + 1  port]
+			]
+		]
+		console-in: system/ports/input
+		system/ports/input: open keys-test://
+		k: read-key/all
+		system/ports/input: console-in
+		--assert k = [#"a" #"b" #"c"]
+
+	--test-- "read-key/all with a port without take/all"
+		keys: [#"a" #"b"]
+		system/ports/input: open key-test://   ;; its take has no /all
+		k: read-key/all
+		system/ports/input: console-in
+		--assert k = [#"a"]
+
+	--test-- "the REPL writes pending keys at once"
+		keys: [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]   ;; all taken at once
+		writes: 0
+		console-cur: system/console/current
+		system/console/current: context []   ;; not the root console (no history)
+		system/ports/input: open keys-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert empty? keys
+		;; key by key it would be a write per key at least
+		--assert writes < length? [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]
+
+===end-group===
+
+
+
 ~~~end-file~~~

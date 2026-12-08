@@ -1,7 +1,7 @@
 Rebol [
 	Title:   "Rebol Console"
 	Purpose: {Rebol Console with multiline input and TAB completion}
-	Version: 0.4.2
+	Version: 0.4.3
 	Date:    8-Dec-2026
 	Needs:   3.21.18
 	type:    module
@@ -22,7 +22,14 @@ rebol-console: function [
 	unless any [tty?  all [port? port  'console <> port/scheme/name]] [exit]
 	editor: make line-editor! any [spec default-spec]
 	editor/init
-	forever [ editor/on-key read-key ]
+	keys: []
+	forever [
+		;; All pending keys are taken at once (e.g. pasted text) and the
+		;; output is written after the last one of them.
+		if empty? keys [keys: read-key/all]
+		editor/more?: 1 < length? keys
+		editor/on-key take keys
+	]
 ]
 
 acceptable-code: function/with [

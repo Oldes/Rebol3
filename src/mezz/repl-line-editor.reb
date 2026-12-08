@@ -3,7 +3,7 @@ Rebol [
 	Purpose: {Reusable line editor}
 	Name:    line-editor
 	Type:    module
-	Version: 0.3.2
+	Version: 0.3.3
 	Date:    8-Dec-2026
 	Needs:   3.21.18
 	exports: [line-editor!]
@@ -18,6 +18,7 @@ line-editor!: context [
 	prev-col: col: 0
 	history: clear []
 	current-key: _
+	more?: false ;; more keys are pending (e.g. pasted text); output waits for the last one
 	console-ctx: context []
 	ansi: system/options/ansi
 
@@ -52,7 +53,9 @@ line-editor!: context [
 	on-key: func[key /local tmp][
 		current-key: key
 		prev-col: col
-		clear buffer
+		;; Enter evaluates, and the evaluation writes to the terminal directly,
+		;; so everything before it must be written first.
+		if key = #"^M" [more?: false]
 		switch/default key [
 			#"^M"         [ on-enter  ]
 			#"^-" backtab [ on-tab    ]
@@ -244,7 +247,12 @@ line-editor!: context [
 
 	;; Editor output goes to the console port itself, so it is not caught
 	;; by a redirected `system/ports/output` (which gets only user output).
-	out: func[s [string! char!]][write system/ports/input s]
+	;; It is collected in the buffer while more keys are pending, so pasted
+	;; text is written at once, not key by key.
+	out: func[s [string! char!]][
+		append buffer s
+		unless any [more?  empty? buffer][write system/ports/input take/all buffer]
+	]
 
 	prompt-width: function/with [][
 		either prev-prompt == prompt [ width ][
@@ -295,7 +303,7 @@ line-editor!: context [
 	flush: does [
 		;; Move cursor only if really changed its position.
 		if prev-col != col [skip-to col]
-		out take/all buffer
+		out "" ;; writes the buffer, unless more keys are pending
 	]		
 
 	;---- Constants ----
