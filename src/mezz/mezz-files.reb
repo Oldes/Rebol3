@@ -77,6 +77,24 @@ wildcard: func [
 	new-line/all result true
 ]
 
+terminal-size: func [
+	"Returns the size (columns x rows) of a terminal port; 80x24 when not known"
+	port "system/ports/output for user output, system/ports/input for interactive output"
+	/local cols rows
+][
+	;; Only the given port is asked: the console port reports the real
+	;; terminal, a custom port (e.g. a terminal in a window) its own size
+	;; through its `query` action. Anything else - a string or a file as
+	;; the output, or a port without `query` - has no size, so the default
+	;; is used, not the size of some other terminal.
+	if port? port [
+		set [cols: rows:] attempt [query port [window-cols window-rows]]
+	]
+	as-pair
+		any [all [integer? cols cols > 0 cols] 80]
+		any [all [integer? rows rows > 0 rows] 24]
+]
+
 input-port: function [
 	"Returns `system/ports/input`, opening the console if needed."
 ][

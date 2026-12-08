@@ -121,7 +121,8 @@ completion!: context [
 			if tail? matches [matches: head matches]
 		]
 		;; prepare matches with highlighted current match
-		term-width: query system/ports/input 'window-cols
+		;; the status line is interactive output, shown in the input port's terminal
+		term-width: first terminal-size system/ports/input
 		clear status-line
 		index-found: index? matches 
 		index: 1 len: 0 match-visible: _

@@ -269,7 +269,7 @@ import (module [
 		]
 		;; The reported width may be zero in non-interactive consoles (e.g. CI),
 		;; so enforce a sane minimum terminal width.
-		cols: max 76 query system/ports/output 'window-cols
+		cols: to integer! first terminal-size system/ports/output
 		max-desc-width: cols - 35
 		buffer: any [string  clear ""]
 		catch [

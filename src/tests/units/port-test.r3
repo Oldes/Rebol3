@@ -1075,6 +1075,35 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 
 ===end-group===
 
+===start-group=== "terminal-size"
+	--test-- "terminal-size of a non-port is the default"
+		--assert 80x24 = terminal-size make string! 10
+		--assert 80x24 = terminal-size none
+
+	--test-- "terminal-size of a custom port"
+		sys/make-scheme [
+			title: "Size test" name: 'size-test
+			actor: [
+				open:  func [port][port]
+				query: func [port field /local info][
+					info: [window-cols 100 window-rows 30]
+					either block? field [               ;; like the console port
+						collect [foreach f field [keep select info f]]
+					][	select info field ]
+				]
+			]
+		]
+		--assert 100x30 = terminal-size open size-test://
+
+	--test-- "terminal-size of a port without query"
+		sys/make-scheme [
+			title: "No size test" name: 'no-size-test
+			actor: [open: func [port][port]]
+		]
+		--assert 80x24 = terminal-size open no-size-test://
+
+===end-group===
+
 
 
 ~~~end-file~~~
