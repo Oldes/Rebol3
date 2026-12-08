@@ -77,9 +77,10 @@ static REBREQ *Req_SIO;
 
 /***********************************************************************
 **
-*/	static void Print_Line(REBOOL err)
+*/	static void Write_Console_Line(REBOOL err)
 /*
-**		Print a new line.
+**		Write a new line to the console (stdio device), ignoring
+**		system/ports/output.
 **
 ***********************************************************************/
 {
@@ -101,9 +102,10 @@ static REBREQ *Req_SIO;
 
 /***********************************************************************
 **
-*/	static void Prin_String(const REBYTE *bp, REBLEN len, REBOOL err)
+*/	static void Write_Console(const REBYTE *bp, REBLEN len, REBOOL err)
 /*
-**		Print a string, but no line terminator or space.
+**		Write a string to the console (stdio device), ignoring
+**		system/ports/output. No line terminator or space.
 **
 **		Expects UTF-8 encoded string!
 **
@@ -121,12 +123,126 @@ static REBREQ *Req_SIO;
 
 /***********************************************************************
 **
-*/  void Out_Value(REBVAL *value, REBCNT limit, REBOOL mold, REBINT lines, REBOOL err)
+*/	static REBVAL *Output_Target(REBOOL err)
 /*
+**		Returns the value of system/ports/output when user output has
+**		to go there instead of the console, else NULL.
+**
+**		A string! or binary! collects the output; a port other than
+**		the console port gets it with WRITE. Anything else (the console
+**		port, none, an unusable value) means the console. Error output
+**		(err) always goes to the console, so that a failing target
+**		cannot swallow error messages.
+**
 ***********************************************************************/
 {
-	Print_Value(value, limit, mold, err); // higher level!
-	for (; lines > 0; lines--) Print_Line(err);
+	REBVAL *out;
+
+	if (err) return NULL;
+	out = Get_System(SYS_PORTS, PORTS_OUTPUT);
+	if ((IS_STRING(out) || IS_BINARY(out)) && BYTE_SIZE(VAL_SERIES(out))) return out;
+	if (IS_PORT(out) && Is_Port_Frame(VAL_PORT(out)) && !Is_Console_Port(out)) return out;
+	return NULL;
+}
+
+
+/***********************************************************************
+**
+*/	static void Output_Bytes(REBVAL *out, const REBYTE *bp, REBLEN len)
+/*
+**		Send UTF-8 bytes to an output target (see Output_Target).
+**
+***********************************************************************/
+{
+	REBSER *ser;
+
+	if (IS_PORT(out)) {
+		REBVAL port = *out;
+		REBVAL data;
+
+		// A copy: the bytes usually live in the shared mold buffer, which
+		// the WRITE (Rebol code, possibly) may use again.
+		Set_Binary(&data, Copy_Bytes(bp, len));
+
+		// While the port writes, output goes to the console - anything the
+		// actor prints must not come back here. If the WRITE throws, the
+		// console stays the output, so the error can be seen; whoever set
+		// the target is the one to restore it (as CAPTURE does).
+		SET_NONE(Get_System(SYS_PORTS, PORTS_OUTPUT));
+		Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, 0);
+		*Get_System(SYS_PORTS, PORTS_OUTPUT) = port;
+		return;
+	}
+
+	ser = VAL_SERIES(out);
+	TRAP_PROTECT(ser);
+	Append_Bytes_Len(ser, bp, len);
+	if (IS_STRING(out) && !IS_UTF8_SERIES(ser) && !Is_ASCII(bp, len))
+		UTF8_SERIES(ser);
+}
+
+
+/***********************************************************************
+**
+*/	static void Print_Line(REBOOL err)
+/*
+**		Print a new line (to system/ports/output).
+**
+***********************************************************************/
+{
+	REBVAL *out = Output_Target(err);
+	if (out) Output_Bytes(out, cb_cast("\n"), 1);
+	else Write_Console_Line(err);
+}
+
+
+/***********************************************************************
+**
+*/	static void Prin_String(const REBYTE *bp, REBLEN len, REBOOL err)
+/*
+**		Print a string (to system/ports/output), but no line terminator
+**		or space.
+**
+**		Expects UTF-8 encoded string!
+**
+***********************************************************************/
+{
+	REBVAL *out = Output_Target(err);
+	if (!out) {
+		Write_Console(bp, len, err);
+		return;
+	}
+	if (len == UNKNOWN) len = LEN_BYTES(bp);
+	Output_Bytes(out, bp, len);
+}
+
+
+/***********************************************************************
+**
+*/  void Out_Value(REBVAL *value, REBCNT limit, REBOOL mold, REBINT lines, REBOOL err)
+/*
+**		Console output: ignores system/ports/output (used by the console
+**		port itself and by the host's REPL).
+**
+***********************************************************************/
+{
+	REBSER *out = Mold_Print_Value(value, limit, mold, FALSE);
+	Write_Console(out->data, out->tail, err);
+	Write_Console_Line(err);
+	for (; lines > 0; lines--) Write_Console_Line(err);
+}
+
+
+/***********************************************************************
+**
+*/  void Out_Prin_Value(REBVAL *value, REBCNT limit, REBOOL mold, REBOOL err)
+/*
+**		Like Prin_Value, but to the console, ignoring system/ports/output.
+**
+***********************************************************************/
+{
+	REBSER *out = Mold_Print_Value(value, limit, mold, FALSE);
+	Write_Console(out->data, out->tail, err);
 }
 
 
@@ -134,10 +250,12 @@ static REBREQ *Req_SIO;
 **
 */	void Out_Str(const REBYTE *bp, REBINT lines, REBOOL err)
 /*
+**		Console output: ignores system/ports/output.
+**
 ***********************************************************************/
 {
-	Prin_String(bp, UNKNOWN, err);
-	for (; lines > 0; lines--) Print_Line(err);
+	Write_Console(bp, UNKNOWN, err);
+	for (; lines > 0; lines--) Write_Console_Line(err);
 }
 
 

@@ -880,4 +880,85 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 
 ===end-group===
 
+
+===start-group=== "system/ports/output"
+	console-port: system/ports/output
+
+	--test-- "print to string!"
+		out: make string! 10
+		system/ports/output: out
+		print "hi" prin 1 probe [a]
+		system/ports/output: console-port
+		--assert out = "hi^/1[a]^/"
+
+	--test-- "print to string! - not only ASCII"
+		out: make string! 10
+		system/ports/output: out
+		prin "č"
+		system/ports/output: console-port
+		--assert out = "č"
+		--assert 1 = length? out
+
+	--test-- "print to binary!"
+		out: make binary! 10
+		system/ports/output: out
+		prin "č"
+		system/ports/output: console-port
+		--assert out = #{C48D}
+
+	--test-- "print to a port"
+		sys/make-scheme [
+			title: "Output test" name: 'output-test
+			actor: [
+				open:  func [port][port/data: copy "" port]
+				write: func [port data][
+					append port/data to string! data
+					;; goes to the console, not back into this port
+					prin ""
+					port
+				]
+			]
+		]
+		port: open output-test://
+		system/ports/output: port
+		print "hi"
+		prin 42
+		system/ports/output: console-port
+		--assert port/data = "hi^/42"
+
+	--test-- "failing port target"
+		sys/make-scheme [
+			title: "Failing output" name: 'output-fail
+			actor: [
+				open:  func [port][port]
+				write: func [port data][do make error! "boom"]
+			]
+		]
+		system/ports/output: open output-fail://
+		--assert error? try [print "x"]
+		;; the console is the output again, so the error could be seen
+		--assert none? system/ports/output
+		system/ports/output: console-port
+
+	--test-- "console port write is not redirected"
+		out: make string! 10
+		system/ports/output: out
+		write console-port ""
+		system/ports/output: console-port
+		--assert empty? out
+
+	--test-- "unusable target means the console"
+		system/ports/output: 42
+		--assert unset? print ""   ;; no error
+		system/ports/output: console-port
+
+	--test-- "protected string target"
+		out: protect copy ""
+		system/ports/output: out
+		--assert error? try [prin "x"]
+		system/ports/output: console-port
+
+===end-group===
+
+
 ~~~end-file~~~

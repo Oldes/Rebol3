@@ -150,7 +150,10 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 		return R_RET;
 
 	case A_WRITE:
-		Prin_Value(arg, 0, FALSE, FALSE);
+		// Always the console itself, not system/ports/output: writing to
+		// this port is how interactive output (the REPL, prompts) gets past
+		// a redirection of user output.
+		Out_Prin_Value(arg, 0, FALSE, FALSE);
 		break;
 
 	case A_UPDATE:
@@ -208,6 +211,21 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 	}
 
 	return R_ARG1; //= port
+}
+
+
+/***********************************************************************
+**
+*/	REBFLG Is_Console_Port(REBVAL *value)
+/*
+**		TRUE when the value is a port of the console scheme.
+**
+***********************************************************************/
+{
+	REBVAL *actor;
+	if (!IS_PORT(value) || !Is_Port_Frame(VAL_PORT(value))) return FALSE;
+	actor = OFV(VAL_PORT(value), STD_PORT_ACTOR);
+	return IS_NATIVE(actor) && VAL_FUNC_CODE(actor) == (REBFUN)Console_Actor;
 }
 
 
