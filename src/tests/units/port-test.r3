@@ -958,7 +958,21 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		--assert error? try [prin "x"]
 		system/ports/output: console-port
 
+	--test-- "REPL output is not redirected"
+		;; the line editor writes to the console port directly
+		ed: make line-editor! [prompt: ""]
+		out: make string! 10
+		system/ports/output: out
+		ed/result: 1
+		ed/on-result                      ;; result, prompt and flush
+		ed/show-status 'test "status"
+		ed/hide-status
+		ed/out LF
+		system/ports/output: console-port
+		--assert empty? out
+
 ===end-group===
+
 
 
 ~~~end-file~~~

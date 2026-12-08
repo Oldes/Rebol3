@@ -3,8 +3,8 @@ Rebol [
 	Purpose: {Reusable line editor}
 	Name:    line-editor
 	Type:    module
-	Version: 0.3.1
-	Date:    25-Aug-2026
+	Version: 0.3.2
+	Date:    8-Dec-2026
 	Needs:   3.21.18
 	exports: [line-editor!]
 ]
@@ -30,8 +30,8 @@ line-editor!: context [
 			try [append history load system/options/data/.repl-history]
 		]
 		system/console/current: context? 'parent-console
-		if string? :banner [print banner]
-		prin prompt
+		if string? :banner [out ajoin [banner LF]]
+		out prompt
 	]
 	bind-code: func [
 		"Binds console code, innermost context last."
@@ -88,7 +88,7 @@ line-editor!: context [
 				]
 			]
 			#"^C" [
-				print ajoin [clear-newline ansi/magenta "(CTRL+C)"]
+				out ajoin [clear-newline ansi/magenta "(CTRL+C)" LF]
 				on-exit
 				break
 			]
@@ -158,7 +158,7 @@ line-editor!: context [
 	]
 	on-enter: does [
 		if empty? line [
-			prin ajoin [unless multiline [clear-line] clear-newline prompt]
+			out ajoin [unless multiline [clear-line] clear-newline prompt]
 			exit
 		]
 		if line != first history: head history [
@@ -168,7 +168,7 @@ line-editor!: context [
 	]
 	on-line: does [
 		result: try [transcode code: line]
-		prin clear-newline
+		out clear-newline
 		either error? :result [
 			;; It's an error from transcode, no need to show the stack!
 			unset in :result 'where
@@ -203,7 +203,7 @@ line-editor!: context [
 				]
 				emit LF
 			]
-			unset? :result [prin LF] ; ignored
+			unset? :result [out LF] ; ignored
 		]
 		unset 'result
 		emit [clear-line prompt]
@@ -241,6 +241,10 @@ line-editor!: context [
 	;-- Private editor functions ---
 
 	emit: func[s][append buffer either block? s [ajoin s][s]]
+
+	;; Editor output goes to the console port itself, so it is not caught
+	;; by a redirected `system/ports/output` (which gets only user output).
+	out: func[s [string! char!]][write system/ports/input s]
 
 	prompt-width: function/with [][
 		either prev-prompt == prompt [ width ][
@@ -291,7 +295,7 @@ line-editor!: context [
 	flush: does [
 		;; Move cursor only if really changed its position.
 		if prev-col != col [skip-to col]
-		prin take/all buffer
+		out take/all buffer
 	]		
 
 	;---- Constants ----
@@ -337,7 +341,7 @@ line-editor!: context [
 		;	clear skip txt max-cols - 2
 		;	append txt "…^[[m"
 		;]
-		prin ajoin [
+		out ajoin [
 			LF clear-down ansi/gray txt ansi/reset move-up "^[[" (prompt-width + col + 1) #"G"
 		]
 	]
@@ -345,7 +349,7 @@ line-editor!: context [
 	hide-status: does [
 		if status? [
 			status?: off
-			prin "^[[1B^[[1K^[[J^[[1A" ;= move-down, clear-to-pos, clear-down, move-up
+			out "^[[1B^[[1K^[[J^[[1A" ;= move-down, clear-to-pos, clear-down, move-up
 		]
 	]
 ]
