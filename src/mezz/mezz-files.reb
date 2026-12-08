@@ -121,10 +121,13 @@ input: func [
 	][
 		;; Make sure that we are using readline mode.
 		if console? [modify port 'line true]
-		all [
+		;; A custom port is asked not to echo the input (it may show
+		;; it masked); one without `modify` just reads it as usual.
+		if hide [attempt [modify port 'echo false]]
+		also all [
 			line: read port
 			to string! line
-		]
+		] if hide [attempt [modify port 'echo true]]
 	]
 ]
 

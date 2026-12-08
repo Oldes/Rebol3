@@ -1104,6 +1104,42 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 
 ===end-group===
 
+===start-group=== "input/hide with a custom input port"
+	--test-- "input/hide turns the echo off and on again"
+		echo-log: copy []
+		sys/make-scheme [
+			title: "Hidden input test" name: 'hide-test
+			actor: [
+				open:   func [port][port]
+				read:   func [port]["secret"]
+				write:  func [port data][port]
+				modify: func [port field value][repend echo-log [field value] value]
+			]
+		]
+		console-in: system/ports/input
+		system/ports/input: open hide-test://
+		pass: ask/hide "Password: "
+		line: input
+		system/ports/input: console-in
+		--assert pass = "secret"
+		--assert line = "secret"
+		--assert echo-log = reduce ['echo false 'echo true]   ;; only for /hide
+
+	--test-- "input/hide with a port without modify"
+		sys/make-scheme [
+			title: "Hidden input test 2" name: 'hide-test-2
+			actor: [
+				open: func [port][port]
+				read: func [port]["secret"]
+				write: func [port data][port]
+			]
+		]
+		system/ports/input: open hide-test-2://
+		pass: input/hide
+		system/ports/input: console-in
+		--assert pass = "secret"
+
+===end-group===
 
 
 ~~~end-file~~~
