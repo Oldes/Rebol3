@@ -83,6 +83,37 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 	return Set_Console_Mode_Value((REBREQ *)ctx, VAL_WORD_CANON(word), ret);
 }
 
+
+/***********************************************************************
+**
+*/	void Read_Console_Key(REBVAL *out)
+/*
+**		Reads a single keypress from the console without echoing it.
+**		Sets a char, a key word (from system/catalog/event-keys)
+**		or none, and the control?, shift? and alt? states.
+**
+***********************************************************************/
+{
+	REBKEY key = { 0 };
+	SET_NONE(out);
+	if (OS_Read_Key(&key)) {
+		// On CTRL+C, clear the signal (it has been handled).
+		if (key.uchar == 0x03) CLR_SIGNAL(SIG_ESCAPE);
+		// Update the states of special keys.
+		SET_LOGIC(Get_System(SYS_STATE, STATE_CONTROLQ), GET_FLAG(key.flags, EVF_CONTROL));
+		SET_LOGIC(Get_System(SYS_STATE, STATE_SHIFTQ), GET_FLAG(key.flags, EVF_SHIFT));
+		SET_LOGIC(Get_System(SYS_STATE, STATE_ALTQ), GET_FLAG(key.flags, EVF_ALT));
+		if (key.uchar) SET_CHAR(out, key.uchar); // Return a char...
+		else if (key.virtu) {
+			// ... or a word.
+			REBVAL* arg = Get_System(SYS_CATALOG, CAT_EVENT_KEYS);
+			if (IS_BLOCK(arg) && key.virtu <= (REBINT)VAL_TAIL(arg)) {
+				*out = *VAL_BLK_SKIP(arg, key.virtu - 1);
+			}
+		}
+	}
+}
+
 /***********************************************************************
 **
 */	static int Console_Actor(REBVAL *ds, REBVAL *port_value, REBCNT action)
@@ -155,6 +186,13 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 		// a redirection of user output.
 		Out_Prin_Value(arg, 0, FALSE, FALSE);
 		break;
+
+	case A_TAKE:
+		// The next key press (this is what READ-KEY uses for any input port).
+		// Refinements are reserved for later use (e.g. /all for pending keys):
+		if (D_REF(2) || D_REF(4) || D_REF(5) || D_REF(6)) Trap0(RE_BAD_REFINES);
+		Read_Console_Key(D_RET);
+		return R_RET;
 
 	case A_UPDATE:
 		// do nothing here, no wake-up, events should be handled by user defined port's awake function

@@ -1422,28 +1422,26 @@ chk_neg:
 **
 */	REBNATIVE(read_key)
 /*
+**		The key is TAKEn from system/ports/input. A custom input port
+**		returns a char, a key word (like the console's) or none, and
+**		may set system/state/control?, shift? and alt? itself.
+**
 //  read-key: native [
-//		"Reads a single keypress from the console without echoing it."
+//		"Reads a single keypress from the input port without echoing it."
 //  ]
 ***********************************************************************/
 {
-	REBKEY key = { 0 };
-	SET_NONE(D_RET);
-	if (OS_Read_Key(&key)) {
-		// On CTRL+C, clear the signal (it has been handled).
-		if (key.uchar == 0x03) CLR_SIGNAL(SIG_ESCAPE);
-		// Update the states of special keys.
-		SET_LOGIC(Get_System(SYS_STATE, STATE_CONTROLQ), GET_FLAG(key.flags, EVF_CONTROL));
-		SET_LOGIC(Get_System(SYS_STATE, STATE_SHIFTQ), GET_FLAG(key.flags, EVF_SHIFT));
-		SET_LOGIC(Get_System(SYS_STATE, STATE_ALTQ), GET_FLAG(key.flags, EVF_ALT));
-		if (key.uchar) SET_CHAR(D_RET, key.uchar); // Return a char...
-		else if (key.virtu) {
-			// ... or a word.
-			REBVAL* arg = Get_System(SYS_CATALOG, CAT_EVENT_KEYS);
-			if (IS_BLOCK(arg) && key.virtu <= (REBINT)VAL_TAIL(arg)) {
-				*D_RET = *VAL_BLK_SKIP(arg, key.virtu - 1);
-			}
-		}
+	REBVAL *input = Get_System(SYS_PORTS, PORTS_INPUT);
+	REBVAL port, key;
+
+	// The console (also when it is not open, or input is not a port):
+	if (!IS_PORT(input) || !Is_Port_Frame(VAL_PORT(input)) || Is_Console_Port(input)) {
+		Read_Console_Key(D_RET);
+		return R_RET;
 	}
+	port = *input; // a safe copy; the port's TAKE may change system/ports/input
+	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, 0); // volatile result
+	DS_RELOAD(ds); // the stack may have moved
+	*D_RET = key;
 	return R_RET;
 }

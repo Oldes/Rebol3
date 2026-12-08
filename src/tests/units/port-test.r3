@@ -1008,5 +1008,45 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 
 ===end-group===
 
+===start-group=== "read-key from system/ports/input"
+	console-in: system/ports/input
+	keys: [#"a" up #"^C" #"y" #"x"]
+	sys/make-scheme [
+		title: "Key test" name: 'key-test
+		actor: [
+			open: func [port][port]
+			take: func [port][                ;; one key per call
+				system/state/control?: did find [up] first keys
+				take keys
+			]
+		]
+	]
+	--test-- "read-key takes from a custom input port"
+		system/ports/input: open key-test://
+		k1: read-key
+		k2: read-key
+		ctrl?: system/state/control?
+		system/ports/input: console-in
+		system/state/control?: false
+		--assert k1 = #"a"
+		--assert k2 = 'up
+		--assert ctrl?                       ;; as set by the port
+
+	--test-- "wait-key with a custom input port"
+		system/ports/input: open key-test://
+		k3: wait-key                          ;; CTRL+C means none
+		k4: wait-key/only #"x"                ;; #"y" is skipped
+		system/ports/input: console-in
+		--assert none? k3
+		--assert k4 = #"x"
+		--assert empty? keys
+
+	--test-- "take on a custom input port"
+		append keys #"z"
+		port: open key-test://
+		--assert #"z" = take port
+
+===end-group===
+
 
 ~~~end-file~~~
