@@ -1017,7 +1017,7 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 			open: func [port][port]
 			take: func [port][                ;; one key per call
 				system/state/control?: did find [up] first keys
-				take keys
+				lib/take keys              ;; `take` here is this actor's own
 			]
 		]
 	]
@@ -1047,6 +1047,34 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		--assert #"z" = take port
 
 ===end-group===
+
+===start-group=== "rebol-console with a custom input port"
+	--test-- "the REPL reads keys from system/ports/input"
+		;; runs even when not started from a terminal (no `tty?`)
+		keys: [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]   ;; 1 + 2, Enter, CTRL+C ends it
+		output: make string! 100
+		sys/make-scheme [
+			title: "REPL test" name: 'repl-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port][lib/take keys]
+				write: func [port data][append output data  port]
+			]
+		]
+		console-in:  system/ports/input
+		console-cur: system/console/current
+		;; not the root console, so no history is loaded or saved
+		system/console/current: context []
+		system/ports/input: open repl-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert empty? keys
+		--assert did find output "== "
+		--assert did find output "(CTRL+C)"
+
+===end-group===
+
 
 
 ~~~end-file~~~

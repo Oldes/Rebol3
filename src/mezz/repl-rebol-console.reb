@@ -1,7 +1,7 @@
 Rebol [
 	Title:   "Rebol Console"
 	Purpose: {Rebol Console with multiline input and TAB completion}
-	Version: 0.4.1
+	Version: 0.4.2
 	Date:    8-Dec-2026
 	Needs:   3.21.18
 	type:    module
@@ -16,7 +16,10 @@ rebol-console: function [
 	/with "Customize the console by overriding line-editor! defaults."
 	 spec [block!]
 ][
-	unless tty? [exit] ;; start console only if input is available!
+	;; start console only if input is available: a terminal, or a custom
+	;; input port (e.g. a terminal in a window), which supplies the keys
+	port: system/ports/input
+	unless any [tty?  all [port? port  'console <> port/scheme/name]] [exit]
 	editor: make line-editor! any [spec default-spec]
 	editor/init
 	forever [ editor/on-key read-key ]
