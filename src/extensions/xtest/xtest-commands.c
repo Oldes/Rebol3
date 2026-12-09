@@ -1184,3 +1184,57 @@ COMMAND cmd_xtest_xrand(RXIFRM *frm, void *ctx) {
 	RXA_TYPE(frm, 1)   = RXT_BINARY;
 	return RXR_VALUE;
 }
+
+//== maps =====================================================================
+
+static const REBYTE* ERR_MAP_PUT = (const REBYTE*)"RL_Map_Put refused a key or value!";
+
+// Builds the map on the C side, the way a JSON decoder would: no Rebol code
+// runs while it is filled, so the new map cannot be collected meanwhile.
+COMMAND cmd_xtest_xmap(RXIFRM *frm, void *ctx) {
+	REBSER *blk   = RXA_SERIES(frm, 1);
+	REBCNT  index = RXA_INDEX(frm, 1);
+	REBCNT  tail  = (REBCNT)RL_SERIES(blk, RXI_SER_TAIL);
+	u32     flags = RXA_REF(frm, 2) ? RXMF_CASE : 0;
+	REBSER *map;
+	RXIARG  key, val;
+	int     key_type, val_type;
+
+	map = RL_MAKE_MAP(index < tail ? (tail - index) / 2 : 0);
+	for (; index + 1 < tail; index += 2) {
+		key_type = RL_GET_VALUE(blk, index, &key);
+		val_type = RL_GET_VALUE(blk, index + 1, &val);
+		if (RL_MAP_PUT(map, key, key_type, val, val_type, flags) < 0)
+			RETURN_ERROR(ERR_MAP_PUT);
+	}
+	RXA_SERIES(frm, 1) = map;
+	RXA_INDEX(frm, 1)  = 0;
+	RXA_TYPE(frm, 1)   = RXT_MAP;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xmapput(RXIFRM *frm, void *ctx) {
+	u32 flags = RXA_REF(frm, 4) ? RXMF_CASE : 0;
+	int result = RL_MAP_PUT(RXA_SERIES(frm, 1),
+		RXA_ARG(frm, 2), RXA_TYPE(frm, 2),
+		RXA_ARG(frm, 3), RXA_TYPE(frm, 3), flags);
+	RXA_INT64(frm, 1) = result;
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xmapget(RXIFRM *frm, void *ctx) {
+	u32 flags = RXA_REF(frm, 3) ? RXMF_CASE : 0;
+	RXIARG val;
+	int type = RL_MAP_GET(RXA_SERIES(frm, 1), RXA_ARG(frm, 2), RXA_TYPE(frm, 2), &val, flags);
+
+	if (RXA_REF(frm, 4)) {
+		RXA_INT64(frm, 1) = type;
+		RXA_TYPE(frm, 1)  = RXT_INTEGER;
+		return RXR_VALUE;
+	}
+	if (type <= 0) return RXR_NONE;
+	RXA_ARG(frm, 1)  = val;
+	RXA_TYPE(frm, 1) = type;
+	return RXR_VALUE;
+}

@@ -151,7 +151,7 @@
 
 /***********************************************************************
 **
-*/	static REBSER *Make_Map(REBINT size)
+*/	REBSER *Make_Map(REBINT size)
 /*
 **		Makes a MAP block (that holds both keys and values).
 **		Size is the number of key-value pairs.

@@ -2204,6 +2204,98 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 #endif
 }
 
+
+/***********************************************************************
+**
+*/	RL_API REBSER *RL_Make_Map(u32 size)
+/*
+**	Makes an empty map.
+**	Returns:
+**		A pointer to the map's series.
+**	Arguments:
+**		size - number of key/value pairs to reserve room for
+**	Notes:
+**		Fill it with RL_Map_Put. Return it with RXT_MAP and index 0, or
+**		store it in a block or another map.
+*/
+{
+	return Make_Map(size);
+}
+
+
+/***********************************************************************
+**
+*/	RL_API int RL_Map_Put(REBSER *map, RXIARG key, int key_type, RXIARG val, int val_type, u32 flags)
+/*
+**	Adds a key to a map with the given value, or replaces the value of
+**	an existing key (like PUT).
+**	Returns:
+**		1 if the key was added (also a removed key put again), 0 if the
+**		value of an existing key was replaced, -1 if refused: not a map,
+**		a protected map, a none or unset key, or an invalid key or value.
+**		Never raises an error.
+**	Arguments:
+**		map      - map series pointer (from RL_Make_Map, or a map argument)
+**		key      - the key
+**		key_type - datatype of the key
+**		val      - the value
+**		val_type - datatype of the value
+**		flags    - RXMF_CASE to compare keys case-sensitively (like put/case)
+**	Notes:
+**		A word key is stored as a set-word, and a string or binary key is
+**		copied (as with PUT).
+*/
+{
+	REBVAL k = {0};
+	REBVAL v = {0};
+	REBOOL cased = (flags & RXMF_CASE) ? TRUE : FALSE;
+	REBOOL added;
+
+	if (!map || SERIES_FREED(map) || !IS_MAP_SERIES(map)) return -1;
+	if (IS_PROTECT_SERIES(map)) return -1;
+	if (key_type == RXT_NONE || key_type == RXT_UNSET) return -1;
+	if (!Is_Valid_RXI(&key, key_type) || !Is_Valid_RXI(&val, val_type)) return -1;
+
+	RXI_To_Value(&k, key, key_type);
+	RXI_To_Value(&v, val, val_type);
+	added = (Find_Entry(map, &k, 0, cased) == NOT_FOUND); // also a removed key
+	Find_Entry(map, &k, &v, cased);
+	return added ? 1 : 0;
+}
+
+
+/***********************************************************************
+**
+*/	RL_API int RL_Map_Get(REBSER *map, RXIARG key, int key_type, RXIARG *result, u32 flags)
+/*
+**	Gets the value of a key in a map (like SELECT).
+**	Returns:
+**		Datatype of the value (RXT_UNSUPPORTED for a type extensions
+**		cannot receive), 0 if the key is not in the map (or was removed),
+**		-1 if refused: not a map, or an invalid key. Never raises an error.
+**	Arguments:
+**		map      - map series pointer
+**		key      - the key
+**		key_type - datatype of the key
+**		result   - set to the value
+**		flags    - RXMF_CASE to compare keys case-sensitively (like select/case)
+*/
+{
+	REBVAL k = {0};
+	REBVAL *value;
+	REBCNT n;
+
+	if (!map || SERIES_FREED(map) || !IS_MAP_SERIES(map)) return -1;
+	if (!Is_Valid_RXI(&key, key_type)) return -1;
+
+	RXI_To_Value(&k, key, key_type);
+	n = Find_Entry(map, &k, 0, (flags & RXMF_CASE) ? TRUE : FALSE);
+	if (n == NOT_FOUND) return 0;
+	value = BLK_SKIP(map, n);
+	*result = Value_To_RXI(value);
+	return Reb_To_RXT[VAL_TYPE(value)];
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

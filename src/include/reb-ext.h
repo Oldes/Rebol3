@@ -305,6 +305,11 @@ enum {
 	RXF_APPEND = 1 << 1,  // append to dst instead of replacing its content
 };
 
+// Flags of RL_Map_Put and RL_Map_Get (masks):
+enum {
+	RXMF_CASE = 1 << 0,  // keys are compared case-sensitively (like put/case, select/case)
+};
+
 #define SET_EXT_ERROR(v,n) ((v)->int32a = (n))
 #define GET_EXT_ERROR(v)   ((v)->int32a)
 

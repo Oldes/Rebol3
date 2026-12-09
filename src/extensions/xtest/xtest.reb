@@ -149,6 +149,9 @@ commands: [
 	xcsreg:      ["register a variant of the FNV checksum spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad size, 3 block < digest, 4 unknown field, 5 replace"]
 	xcireg:      ["register a variant of the toy cipher spec; true when accepted" name [string!] variant [integer!] "0 same, 1 other spec, 2 bad key size, 3 key too long, 4 no finish, 5 unknown field"]
 	xrand:       ["return a binary of N secure random bytes from the host" length [integer!]]
+	xmap:        ["make a map from a block of key/value pairs with RL_Make_Map and RL_Map_Put" blk [block!] /case "compare keys case-sensitively"]
+	xmapput:     ["put a key into a map with RL_Map_Put; returns its result code" m [map!] key val /case "compare keys case-sensitively"]
+	xmapget:     ["get a key's value from a map with RL_Map_Get (none if not found)" m [map!] key /case "compare keys case-sensitively" /code "return RL_Map_Get's result code instead"]
 ]
 
 ;; ---------------------------------------------------------------------------
@@ -941,6 +944,35 @@ mezzanine: [
 			[e: try [xrand -1]  all [error? e  e/id = 'out-of-range]]
 			;; Each of 256 values appears in 64KiB (false failure ~1e-109).
 			[seen: make bitset! 256  foreach byte xrand 65536 [seen/:byte: true]  seen = make bitset! [0 - 255]]
+
+			;; --- maps ----------------------------------------------------
+			;; RL_Make_Map + RL_Map_Put build a map on the C side, with its
+			;; hash table kept in step (no `make map!` round trip).
+			[m: xmap [a 1 b "x"]  all [map? m  2 = length? m  m/a = 1  m/b = "x"]]
+			;; Enough keys for the hash table to be made and expanded.
+			[k: copy []  repeat i 100 [append k reduce [i i * 2]]  m: xmap k  all [100 = length? m  m/50 = 100  m/100 = 200]]
+			;; A repeated key keeps the last value, like `make map!`.
+			[m: xmap [a 1 a 2]  all [1 = length? m  m/a = 2]]
+			;; Case: insensitive by default (like PUT), sensitive with /case
+			;; (like PUT/CASE and `make map!`), which JSON keys need.
+			[m: xmap ["a" 1 "A" 2]  all [1 = length? m  2 = select m "a"]]
+			[m: xmap/case ["a" 1 "A" 2]  all [2 = length? m  1 = select/case m "a"  2 = select/case m "A"]]
+			;; Maps nest: a map is a valid value of another map.
+			[m: xmap reduce ['inner xmap [b 1]]  m/inner/b = 1]
+			;; A string key is copied, so changing the original does not
+			;; change the map's key.
+			[t: "key"  m: xmap reduce [t 1]  append t "!"  1 = select m "key"]
+			;; RL_Map_Put on a map from Rebol: 1 = added, 0 = replaced.
+			[m: make map! [a 1]  [0 1 10 20] = reduce [xmapput m 'a 10  xmapput m 'b 20  m/a  m/b]]
+			;; A removed key put again counts as added.
+			[m: make map! [a 1]  remove/key m 'a  [1 3 1] = reduce [xmapput m 'a 3  m/a  length? m]]
+			;; Refused: a none key, and a protected map (left unchanged).
+			[m: make map! []  -1 = xmapput m none 1]
+			[m: protect make map! [a 1]  all [-1 = xmapput m 'a 2  m/a = 1]]
+			;; RL_Map_Get, with and without /case.
+			[m: make map! [a 1 "Ab" 2]  [1 2 #(none) 2] = reduce [xmapget m 'a  xmapget m "ab"  xmapget/case m "ab"  xmapget/case m "Ab"]]
+			;; Not found is 0, a none value is not; a removed key is not found.
+			[m: make map! [a #(none) b 1]  remove/key m 'b  c: reduce [xmapget/code m 'a  xmapget/code m 'b  xmapget/code m 'c]  all [c/1 > 0  c/2 = 0  c/3 = 0]]
 		]
 		summary
 	]

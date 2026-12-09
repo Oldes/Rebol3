@@ -391,10 +391,64 @@ In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
   the field mapping in section 3.
 - A map's series holds key/value pairs: keys at even, values at odd indexes.
   It also holds **removed** entries (their value is `none`). Keys are hashed,
-  so only values of existing keys may be changed.
+  so `RL_Set_Value` may only change values of existing keys; see
+  "Constructing a map" below for adding keys.
 - To return a block of values you built, prefer `RXR_VALUE` with
   `RXA_TYPE(frm, 1) = RXT_BLOCK`. `RXR_BLOCK` builds the block from the frame
   slots instead, so it is limited to 15 values.
+
+### Constructing a map *(matrix)*
+
+A map's series carries a hash table, and the host trusts that its key/value
+pairs match it, so a map cannot be made from a block: returning a block
+series with `RXT_MAP` is refused with `bad-return-type`, and `RL_Set_Value`
+may only change the value of a key which is already there. Maps are made and
+filled with their own functions instead:
+
+- `RL_Make_Map(size)` makes an empty map with room for `size` key/value
+  pairs.
+- `RL_Map_Put(map, key, key_type, val, val_type, flags)` adds a key with its
+  value, or replaces the value of an existing key, like `put`. It returns 1
+  when the key was added (also a removed key put again), 0 when a value was
+  replaced, and -1 when it refused: not a map, a protected map, a `none` or
+  unset key, or an invalid key or value. A word key is stored as a set-word,
+  and a string or binary key is copied, as with `put`.
+- `RL_Map_Get(map, key, key_type, &result, flags)` gets the value of a key,
+  like `select`. It returns the value's `RXT_*` type, 0 when the key is not
+  in the map (or was removed), and -1 when it refused: not a map, or an
+  invalid key.
+
+Neither function raises an error. Keys are compared case-insensitively, as by
+`put` and `select`; with `RXMF_CASE` in `flags` they are compared
+case-sensitively, as by `put/case`, `select/case` and `make map!`. A decoder
+of a format with case-sensitive keys (JSON) should pass `RXMF_CASE`, or keys
+differing only in case would overwrite each other.
+
+A new map is an ordinary series: return it with `RXT_MAP` and index 0, or
+store it in a block (`RL_Set_Value`) or in another map (`RL_Map_Put`), so
+nested data can be built in one pass. While the command runs no Rebol code,
+maps it made cannot be collected (see "When the GC can run").
+
+```c
+REBSER *map = RL_MAKE_MAP(2);
+RXIARG  key, val;
+
+key.int32a = RL_MAP_WORD((REBYTE*)"width");
+val.int64  = 640;
+RL_MAP_PUT(map, key, RXT_WORD, val, RXT_INTEGER, RXMF_CASE);
+key.int32a = RL_MAP_WORD((REBYTE*)"height");
+val.int64  = 480;
+RL_MAP_PUT(map, key, RXT_WORD, val, RXT_INTEGER, RXMF_CASE);
+
+RXA_SERIES(frm, 1) = map;
+RXA_INDEX(frm, 1)  = 0;
+RXA_TYPE(frm, 1)   = RXT_MAP;
+return RXR_VALUE;
+```
+
+`RL_Get_Value` still reads a map's series pair by pair (keys at even
+indexes, values at odd ones), including removed entries; `RL_Map_Get` is the
+way to look up one key.
 
 ### Evaluating a block *(matrix)*
 
