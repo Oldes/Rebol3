@@ -95,6 +95,7 @@ enum {
 	// Options:
 	RDO_MUST_INIT = 16,	// Do not allow auto init (manual init required)
 	RDO_AUTO_POLL,	// Poll device, even if no requests (e.g. interrupts)
+	RDO_POLL_EVAL,	// Poll device also during evaluation; its RDC_POLL must only queue (never evaluate)
 };
 
 // REBOL Request Flags (bitnums):

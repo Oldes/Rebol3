@@ -490,6 +490,55 @@ static int Poll_Default(REBDEV *dev)
 
 /***********************************************************************
 **
+*/	OS_API REBCNT OS_Poll_Eval_Devices(void)
+/*
+**		Poll the devices which asked for it (RDO_POLL_EVAL) also while
+**		code is evaluated, at most once per EVAL_POLL_TIME. Called from
+**		Do_Signals once per evaluation dose, so a window system (e.g. the
+**		WebView extension) keeps working during a long evaluation.
+**
+**		Such a device's RDC_POLL must only process native events and
+**		queue them; it must never evaluate Rebol code (it runs between
+**		two evaluation steps). It may post events (RL_Event).
+**
+**		Returns count of devices that changed status.
+**
+***********************************************************************/
+{
+#define EVAL_POLL_TIME 50000 // microseconds
+	static i64 last = 0;
+	static REBOOL busy = FALSE;
+	REBCNT d;
+	REBCNT cnt = 0;
+	REBDEV *dev;
+
+	if (busy) return 0; // never nested
+
+	// Is there any device asking for it? (Cheaper than reading the clock.)
+	for (d = 0; d < Dev_Count; d++) {
+		dev = Devices[d];
+		if (dev && GET_FLAG(dev->flags, RDO_POLL_EVAL) && dev->commands[RDC_POLL]) break;
+	}
+	if (d == Dev_Count) return 0;
+
+	if (last && OS_Delta_Time(last, 0) < EVAL_POLL_TIME) return 0;
+	last = OS_Delta_Time(0, 0);
+
+	busy = TRUE;
+	for (; d < Dev_Count; d++) {
+		dev = Devices[d];
+		if (dev && GET_FLAG(dev->flags, RDO_POLL_EVAL) && dev->commands[RDC_POLL]) {
+			if (dev->commands[RDC_POLL]((REBREQ*)dev)) cnt++;
+		}
+	}
+	busy = FALSE;
+
+	return cnt;
+}
+
+
+/***********************************************************************
+**
 */	OS_API int OS_Quit_Devices(int flags)
 /*
 **		Terminate all devices in preparation to quit.

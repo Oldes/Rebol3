@@ -920,6 +920,9 @@ more_get_path:
 		Eval_Count = Eval_Dose;
 		if (Eval_Limit != 0 && Eval_Cycles > Eval_Limit)
 			Check_Security(SYM_EVAL, POL_EXEC, 0);
+		// Let devices which need it (e.g. a window system) process their
+		// native events during a long evaluation. They only queue them.
+		if (PG_Boot_Phase >= BOOT_MEZZ) OS_Poll_Eval_Devices();
 	}
 
 	if (!(Eval_Signals & Eval_Sigmask)) return;
