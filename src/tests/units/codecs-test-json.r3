@@ -23,10 +23,9 @@ if find codecs 'JSON [
 		--assert [test: {"<}] = to block! decode 'json {{"test": "\"\u003c"}}
 
 	--test-- "Decode literals"
-		--assert true  = decode 'json "true"
-		;; `decode` treats falsy results as a missing codec, so use `load-json` here
-		--assert false = load-json "false"
-		--assert none? load-json "null"
+		--assert true  == decode 'json "true"
+		--assert false == decode 'json "false"
+		--assert none? decode 'json "null"
 		--assert error? try [decode 'json "True"]
 		--assert error? try [decode 'json "NULL"]
 

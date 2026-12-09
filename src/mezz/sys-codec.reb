@@ -41,22 +41,19 @@ decode: function [
 	type [word!] {Media type (jpeg, png, etc.)}
 	data {The data to decode}
 ][
-	unless all [
-		cod: select system/codecs type
-		data: either handle? try [cod/entry] [
-			; original codecs were only natives
-			do-codec cod/entry 'decode data
-		][
-			either any-function? try [:cod/decode][
-				cod/decode data
-			][
-				cause-error 'internal 'not-done type
-			]
-		]
-	][
+	unless cod: select system/codecs type [
 		cause-error 'access 'no-codec type
 	]
-	data
+	either handle? try [cod/entry] [
+		; original codecs were only natives
+		do-codec cod/entry 'decode data
+	][
+		either any-function? try [:cod/decode][
+			cod/decode data
+		][
+			cause-error 'internal 'not-done type
+		]
+	]
 ]
 
 encode: function [
@@ -66,30 +63,27 @@ encode: function [
 	/as {Special encoding options}
 	 options {Value specific to type of codec}
 ][
-	unless all [
-		cod: select system/codecs type
-		data: case [
-			; encode function is used first, because a native codec may be
-			; extended with an encoder written in Rebol (like rebin)
-			any-function? try [:cod/encode][
-				;@@ cannot use dynamic refinement, because some codecs don't have /as
-				either as [
-					cod/encode/as :data :options
-				][	cod/encode :data ]
-			]
-			handle? try [cod/entry] [
-				; original codecs were only natives
-				if type = 'text [
-					return either binary? data [to string! data][mold/only data]
-				]
-				do-codec cod/entry 'encode data
-			]
-			'else [cause-error 'internal 'not-done type]
-		]
-	][
+	unless cod: select system/codecs type [
 		cause-error 'access 'no-codec type
 	]
-	data
+	case [
+		; encode function is used first, because a native codec may be
+		; extended with an encoder written in Rebol (like rebin)
+		any-function? try [:cod/encode][
+			;@@ cannot use dynamic refinement, because some codecs don't have /as
+			either as [
+				cod/encode/as :data :options
+			][	cod/encode :data ]
+		]
+		handle? try [cod/entry] [
+			; original codecs were only natives
+			if type = 'text [
+				return either binary? data [to string! data][mold/only data]
+			]
+			do-codec cod/entry 'encode data
+		]
+		'else [cause-error 'internal 'not-done type]
+	]
 ]
 
 encoding?: function [

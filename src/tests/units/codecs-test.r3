@@ -12,6 +12,24 @@ has-lzma?: did find system/catalog/compressions 'lzma
 
 ~~~start-file~~~ "Codecs"
 
+===start-group=== "DECODE/ENCODE"
+	--test-- "missing codec"
+		--assert all [error? e: try [decode 'no-such-codec #{00}] e/id = 'no-codec]
+		--assert all [error? e: try [encode 'no-such-codec #{00}] e/id = 'no-codec]
+	--test-- "falsy codec results are returned"
+		register-codec [
+			name: 'test-falsy
+			decode: func [data][either data = 1 [false][none]]
+			encode: func [data][either data = 1 [false][none]]
+		]
+		--assert false == decode 'test-falsy 1
+		--assert none?    decode 'test-falsy 2
+		--assert false == encode 'test-falsy 1
+		--assert none?    encode 'test-falsy 2
+		system/codecs/test-falsy: none
+		--assert all [error? e: try [decode 'test-falsy 1] e/id = 'no-codec]
+===end-group===
+
 ===start-group=== "Codec's identify"
 	--test-- "encoding?"
 		--assert 'text = encoding? #{}
@@ -368,10 +386,10 @@ if find codecs 'crt [
 			--assert none? crt-decode #{0102}        ;; not DER
 			--assert none? crt-decode #{3003020101}  ;; DER, but not a certificate
 			--assert none? crt-decode [SEQUENCE [INTEGER #{01}]]
-			--assert all [error? e: try [decode 'crt #{0102}] e/id = 'no-codec]
-			--assert all [error? e: try [decode 'crt #{3003020101}] e/id = 'no-codec]
+			--assert none? decode 'crt #{0102}
+			--assert none? decode 'crt #{3003020101}
 			--assert object? decode 'crt crt-ec      ;; still decodes a valid one
-
+			
 		crt-alg-mismatch: debase {
 		MIIBzTCCAXOgAwIBAgIUYVXD/RVHa3T8f9wkYslOVVhXtP8wCgYIKoZIzj0EAwIwFTETMBEGA1UE
 		AwwKdGVzdC5sb2NhbDAeFw0yNjEwMjcxNTQxNTRaFw0zNjEwMjQxNTQxNTRaMBUxEzARBgNVBAMM
@@ -384,7 +402,7 @@ if find codecs 'crt [
 		Z8HndTx6XGxY} 64
 		--test-- "CRT signature algorithm mismatch"
 			--assert none? crt-decode crt-alg-mismatch
-			--assert all [error? e: try [decode 'crt crt-alg-mismatch] e/id = 'no-codec]
+			--assert none? decode 'crt crt-alg-mismatch
 			--assert 'ecdsa-with-SHA256 = select decode 'crt crt-ec 'algorithm
 
 		crt-crit-false: debase {
@@ -573,7 +591,7 @@ if find codecs 'zip [
 			bin: encode 'zip [%a.txt "hello"]
 			p: find/last bin #{504B0506}
 			change skip p 16 #{FFFFFFFF}      ; central directory offset
-			--assert all [error? err: try [decode 'zip bin] err/id = 'no-codec]
+			--assert none? decode 'zip bin
 
 		--test-- "zip-encode-empty-and-deflated"
 			bin: encode 'zip reduce [%empty.txt #{} %big.txt append/dup copy "" "abc" 1000]
@@ -629,7 +647,7 @@ if find codecs 'zip [
 		--test-- "zip-decode-invalid-data"
 			unzip: :system/codecs/zip/decode
 			--assert none? unzip #{0102030405}
-			--assert all [error? err: try [decode 'zip #{0102030405}] err/id = 'no-codec]
+			--assert none? decode 'zip #{0102030405}
 
 		--test-- "zip-decode-empty-archive"
 			--assert [] = decode 'zip encode 'zip []
