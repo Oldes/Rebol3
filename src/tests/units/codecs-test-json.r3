@@ -247,6 +247,16 @@ if find codecs 'JSON [
 		--assert {["a","b"]} = to-json [#"a" #"b"]
 		--assert {{"x":"y"}} = to-json #[#"x" #"y"]
 
+	--test-- "Encode binary as base64"
+		--assert {""} = to-json #{}
+		--assert {"AQI="} = to-json #{0102}
+		--assert {["AQI=","/w=="]} = to-json [#{0102} #{FF}]
+		--assert {{"a":"AQI="}} = to-json #[a: #{0102}]
+		;; no line breaks in long data
+		bin: head insert/dup copy #{} #{FF} 100
+		--assert (ajoin [{"} enbase/flat bin 64 {"}]) = to-json bin
+		--assert bin = debase load-json to-json bin 64
+
 	--test-- "Encode blocks and maps"
 		--assert "[]"   = to-json []
 		--assert "{}"   = to-json #[]

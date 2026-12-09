@@ -303,6 +303,7 @@ rebol-to-json-value: function [output value][
 		decimal! [append output value]
 		percent! [append output to decimal! value]
 		char!    [rebol-to-json-value output to string! value]
+		binary!  [rebol-to-json-value output enbase/flat value 64]
 		string!  [
 			append output #"^""
 			parse value [
