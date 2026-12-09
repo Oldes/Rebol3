@@ -23,6 +23,7 @@ dt [ ;- delta time
 		%call-test.r3
 		%char-test.r3
 		%codecs-test.r3
+		%codecs-test-json.r3
 		%codecs-test-pdf.r3
 		%codecs-test-safe.r3
 		%compare-test.r3

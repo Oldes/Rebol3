@@ -751,22 +751,6 @@ if all [
 	===end-group===
 ]
 
-try [import 'json]
-if find codecs 'JSON [
-	===start-group=== "JSON codec"
-	--test-- "JSON encode/decode"
-		data: #[a: 1 b: #[c: 2.0] d: "^/^-"]
-		str: encode 'JSON data
-		--assert data = decode 'JSON str
-		; Github is using "+1" and "-1" keys in the `reactions` data now
-		--assert ["+1" 1] = to block! decode 'JSON {{"+1": 1}}
-	--test-- "Decode unicode escaped char"
-	;@@ https://github.com/Oldes/Rebol-issues/issues/2546
-		--assert [test: {"<}] = to block! decode 'json {{"test": "\"\u003c"}}
-
-	===end-group===
-]
-
 if system/platform = 'Windows [
 	===start-group=== "Windows WIC codecs (sys-codecs.cpp)"
 	
@@ -1175,7 +1159,7 @@ foreach str [
 
 
 
-
+;@@ JSON codec test is in: codecs-test-json.r3
 ;@@ SAFE codec test is in: codecs-test-safe.r3
 ;@@ PDF codec test is in: codecs-test-pdf.r3
 

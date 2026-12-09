@@ -2,7 +2,7 @@ Rebol [
 	Title:   "Codec: JSON"
 	Name:    json
 	Type:    module
-	Version: 0.1.2
+	Version: 0.1.3
 	Exports: [to-json load-json]
 	Purpose: "Convert Rebol value into JSON format and back."
 	File:    https://raw.githubusercontent.com/Oldes/Rebol3/master/src/mezz/codec-json.reb
@@ -28,6 +28,7 @@ Rebol [
 		0.1.0 13-Feb-2020 "Oldes"    "Ported Red's version back to Rebol"
 		0.1.1 22-Dec-2021 "Oldes"    "Handle '+1' and/or '-1' JSON keys"
 		0.1.2  4-May-2023 "Oldes"    "Fixed decode-unicode-char"
+		0.1.3  9-Dec-2026 "Oldes"    "Decode string escapes in a single pass"
 	]
 
 	Rights:  {
@@ -58,53 +59,18 @@ Rebol [
 
 
 ;-----------------------------------------------------------
-;-- Generic support funcs
-
-
-translit: func [
-	"Transliterate sub-strings in a string"
-	string [string!] "Input (modified)"
-	rule   [block! bitset!] "What to change"
-	xlat   [block! function!] "Translation table or function. MUST map a string! to a string!."
-	/local val
-][
-	parse string [
-		some [
-			change copy val rule (either block? :xlat [xlat/:val][xlat val])
-			| skip
-		]
-	]
-	string
-]
-
-;-----------------------------------------------------------
 ;-- JSON backslash escaping
 
-;TBD: I think this can be improved. --Gregg
-	
-json-to-rebol-escape-table: [
-;   JSON Rebol
-	{\"} "^""
-	{\\} "\"
-	{\/} "/"
-	{\b} "^H"   ; #"^(back)"
-	{\f} "^L"   ; #"^(page)"
-	{\n} "^/"
-	{\r} "^M"
-	{\t} "^-"
-]
-rebol-to-json-escape-table: reverse copy json-to-rebol-escape-table
-
-rebol-esc-ch: charset {^"^-\/^/^M^H^L} ; Rebol chars requiring JSON backslash escapes
 json-esc-ch:  charset {"t\/nrbf}       ; Backslash escaped JSON chars
-json-escaped: [#"\" json-esc-ch]       ; Backslash escape rule
-
-decode-backslash-escapes: func [string [string!] "(modified)"][
-	translit string json-escaped json-to-rebol-escape-table
-]
-
-encode-backslash-escapes: func [string [string!] "(modified)"][
-	translit string rebol-esc-ch rebol-to-json-escape-table
+json-unescape: #[                      ; JSON escape char -> Rebol char
+	#"^"" #"^""
+	#"\"  #"\"
+	#"/"  #"/"
+	#"b"  #"^H"
+	#"f"  #"^L"
+	#"n"  #"^/"
+	#"r"  #"^M"
+	#"t"  #"^-"
 ]
 
 ;-----------------------------------------------------------
@@ -143,18 +109,20 @@ numeric-literal: :number
 
 ;-----------------------------------------------------------
 ;-- String  
+; Escapes are decoded in a single pass, so a decoded char is never
+; seen again as a part of another escape sequence.
 string-literal: [
-	#"^"" copy _str [
-		any [some chars | #"\" [#"u" 4 hex-char | json-esc-ch]]
-	] #"^"" (
-		if not empty? _str: any [_str copy ""][
-			;!! If we reverse the decode-backslash-escapes and replace-unicode-escapes
-			;!! calls, the string gets munged (extra U+ chars). Need to investigate.
-			decode-backslash-escapes _str			; _str is modified
-			replace-unicode-escapes _str			; _str is modified
-			;replace-unicode-escapes decode-backslash-escapes _str
+	#"^"" (_str: make string! 16)
+	any [
+		_s: some chars _e: (append/part _str _s _e)
+		| #"\" [
+			  #"u" copy _c 4 hex-char (
+				if _c: decode-unicode-char _c [append _str _c]
+			)
+			| set _c json-esc-ch (append _str select json-unescape _c)
 		]
-	)
+	]
+	#"^""
 ]
 
 decode-unicode-char: func [
@@ -163,25 +131,6 @@ decode-unicode-char: func [
 ][
 	try/with [to char! to integer! debase ch 16][ none ]
 ]
-
-replace-unicode-escapes: func [
-	s [string!] "(modified)"
-	/local c
-][
-	parse s [
-		any [
-			some chars								; Pass over unescaped chars
-			| dbl-quote								; Quotes are not part of chars but are valid
-			| json-escaped							; Pass over simple backslash escapes
-			| change ["\u" copy c 4 hex-char] (decode-unicode-char c) ()
-			;| "\u" followed by anything else is an invalid \uXXXX escape
-		]
-	]
-	s
-]
-;str: {\/\\\"\uCAFE\uBABE\uAB98\uFCDE\ubcda\uef4A\b\f\n\r\t`1~!@#$%&*()_+-=[]{}|;:',./<>?}
-;mod-str: decode-backslash-escapes json-ctx/replace-unicode-escapes copy str
-;mod-str: json-ctx/replace-unicode-escapes decode-backslash-escapes copy str
 
 ;-----------------------------------------------------------
 ;-- Object  
@@ -261,6 +210,9 @@ _out: none	; Our overall output target/result
 _res: none	; The current output position where new values are inserted
 _tmp: none  ; Temporary
 _str: none	; Where string value parse results go               
+_c:   none	; Escaped char (in string-literal)
+_s:   none	; String part start (in string-literal)
+_e:   none	; String part end (in string-literal)
 mark: none	; Current parse position
 
 ; Add a new value to our output target, and set the position for
