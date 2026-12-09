@@ -28,7 +28,7 @@ Rebol [
 		0.1.0 13-Feb-2020 "Oldes"    "Ported Red's version back to Rebol"
 		0.1.1 22-Dec-2021 "Oldes"    "Handle '+1' and/or '-1' JSON keys"
 		0.1.2  4-May-2023 "Oldes"    "Fixed decode-unicode-char"
-		0.1.3  9-Dec-2026 "Oldes"    "Decode string escapes in a single pass"
+		0.1.3  9-Dec-2026 "Oldes"    "Fixed string escapes and surrogate pairs decoding"
 	]
 
 	Rights:  {
@@ -116,20 +116,26 @@ string-literal: [
 	any [
 		_s: some chars _e: (append/part _str _s _e)
 		| #"\" [
-			  #"u" copy _c 4 hex-char (
-				if _c: decode-unicode-char _c [append _str _c]
-			)
+			  #"u" unicode-escape
 			| set _c json-esc-ch (append _str select json-unescape _c)
 		]
 	]
 	#"^""
 ]
 
-decode-unicode-char: func [
-	"Convert \uxxxx format (NOT simple JSON backslash escapes) to a Unicode char"
-	ch [string!] "4 hex digits"
-][
-	try/with [to char! to integer! debase ch 16][ none ]
+; 4 hex digits following `\u`. A high surrogate followed by an escaped low
+; surrogate is combined into a single char. Lone surrogates cannot be stored
+; in a Rebol string, so these are replaced with U+FFFD.
+unicode-escape: [
+	copy _c 4 hex-char (_c: to integer! debase _c 16)
+	[
+		if (all [_c >= 0#D800 _c <= 0#DBFF])       ; high surrogate
+		"\u" copy _h 4 hex-char (_h: to integer! debase _h 16)
+		if (all [_h >= 0#DC00 _h <= 0#DFFF])       ; low surrogate
+		(append _str to char! 0#10000 + (_c - 0#D800 * 1024) + (_h - 0#DC00))
+		|
+		(append _str either all [_c >= 0#D800 _c <= 0#DFFF][#"^(FFFD)"][to char! _c])
+	]
 ]
 
 ;-----------------------------------------------------------
@@ -211,6 +217,7 @@ _res: none	; The current output position where new values are inserted
 _tmp: none  ; Temporary
 _str: none	; Where string value parse results go               
 _c:   none	; Escaped char (in string-literal)
+_h:   none	; Low surrogate (in unicode-escape)
 _s:   none	; String part start (in string-literal)
 _e:   none	; String part end (in string-literal)
 mark: none	; Current parse position

@@ -69,6 +69,25 @@ if find codecs 'JSON [
 		--assert "^-<x" = decode 'json {"\t\u003cx"}
 		--assert {\<}   = decode 'json {"\\\u003c"}
 
+	--test-- "Decode surrogate pairs"
+		--assert "^(1F600)"   = decode 'json {"\uD83D\uDE00"}
+		--assert "^(1F600)"   = decode 'json {"\ud83d\ude00"}
+		--assert "a^(1F600)b" = decode 'json {"a\uD83D\uDE00b"}
+		--assert "^(10FFFF)"  = decode 'json {"\uDBFF\uDFFF"}
+		--assert "^(10000)^(10000)" = decode 'json {"\uD800\uDC00\uD800\uDC00"}
+		--assert "^(00)"      = decode 'json {"\u0000"}
+		--assert "^(FFFF)"    = decode 'json {"\uFFFF"}
+
+	--test-- "Decode lone surrogates as U+FFFD"
+		--assert "^(FFFD)"    = decode 'json {"\uD83D"}
+		--assert "^(FFFD)x"   = decode 'json {"\uD83Dx"}
+		--assert "^(FFFD)A"   = decode 'json {"\uD83D\u0041"}
+		--assert "^(FFFD)^/"  = decode 'json {"\uD83D\n"}
+		--assert "^(FFFD)"    = decode 'json {"\uDE00"}
+		--assert "^(FFFD)^(FFFD)" = decode 'json {"\uDE00\uD83D"}
+		--assert "^(FFFD)^(1F600)" = decode 'json {"\uD83D\uD83D\uDE00"}
+		--assert error? try [decode 'json {"\uD83D\uDE0"}]
+
 	--test-- "Decode arrays"
 		--assert [] = decode 'json "[]"
 		--assert [] = decode 'json "[ ]"
