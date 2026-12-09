@@ -23,9 +23,10 @@ if find codecs 'JSON [
 		--assert [test: {"<}] = to block! decode 'json {{"test": "\"\u003c"}}
 
 	--test-- "Decode literals"
-		--assert true  == decode 'json "true"
-		--assert false == decode 'json "false"
-		--assert none? decode 'json "null"
+		--assert true  = decode 'json "true"
+		;; `decode` treats falsy results as a missing codec, so use `load-json` here
+		--assert false = load-json "false"
+		--assert none? load-json "null"
 		--assert error? try [decode 'json "True"]
 		--assert error? try [decode 'json "NULL"]
 
@@ -129,6 +130,148 @@ if find codecs 'JSON [
 		--assert {"\uDBFF\uDFFF"} = to-json/ascii "^(10FFFF)"
 		--assert {"\uFFFF"} = to-json/ascii "^(FFFF)"
 		--assert {"a\uD83D\uDE00\u010D"} = to-json/ascii "a^(1F600)^(010D)"
+
+	--test-- "Decode top-level values"
+		--assert "a" = load-json {"a"}
+		--assert 1   = load-json "1"
+		--assert 1   = load-json " ^-^/^M1^M^/^- "
+		--assert [1] = load-json "^M^/^- [ 1 ] ^M^/"
+		--assert error? try [load-json ""]
+		--assert error? try [load-json "1 2"]
+		--assert error? try [load-json {"a" "b"}]
+
+	--test-- "Decode whitespace"
+		;; only space, tab, LF and CR are JSON whitespace
+		--assert [1 2] = load-json "[ 1 ,^-2^/]"
+		--assert error? try [load-json "^L1"]
+		--assert error? try [load-json "^K1"]
+		--assert error? try [load-json "[1^(A0)]"]
+		--assert error? try [load-json "[1^(3000)]"]
+
+	--test-- "Decode more numbers"
+		--assert 0       = load-json "-0"
+		--assert 0.0     = load-json "0.0"
+		--assert 100.0   = load-json "1E+2"
+		--assert 0.01    = load-json "1e-2"
+		--assert 1500.0  = load-json "1.5e3"
+		--assert 9223372036854775807 = load-json "9223372036854775807"
+		--assert [1.0 -2500.0 0 0.1] = load-json "[1.0, -2.5e+3, 0, 1E-1]"
+		--assert error? try [load-json "-"]
+		--assert error? try [load-json "1e"]
+		--assert error? try [load-json "1e+"]
+		--assert error? try [load-json "0x10"]
+		--assert error? try [load-json "1,5"]
+		--assert error? try [load-json "NaN"]
+		--assert error? try [load-json "Infinity"]
+
+	--test-- "Decode object keys"
+		;; keys valid as words are words, others stay strings
+		--assert [a 1]       = to block! load-json {{"a":1}}
+		--assert [čau 1]     = to block! load-json {{"čau":1}}
+		--assert [true 1]    = to block! load-json {{"true":1}}
+		--assert ["a b" 1]   = to block! load-json {{"a b":1}}
+		--assert ["a:b" 1]   = to block! load-json {{"a:b":1}}
+		--assert ["a/b" 1]   = to block! load-json {{"a/b":1}}
+		--assert ["1" 1]     = to block! load-json {{"1":1}}
+		--assert ["" 1]      = to block! load-json {{"":1}}
+		--assert ["-1" 1 "+1" 2] = to block! load-json {{"-1":1, "+1":2}}
+		--assert ["a b" 1]   = to block! load-json {{"a\u0020b":1}}
+		;; the last duplicate key wins
+		--assert [a 2]       = to block! load-json {{"a":1,"a":2}}
+		;; keys are case-sensitive
+		--assert 2 = length? load-json {{"A":1,"a":2}}
+
+	--test-- "Decode nested values"
+		--assert [[[[[[[[[[1]]]]]]]]]] = load-json "[[[[[[[[[[1]]]]]]]]]]"
+		--assert (reduce [true false none]) = load-json "[true,false,null]"
+		--assert #[a: #[b: #[c: []]]] = load-json {{"a":{"b":{"c":[]}}}}
+		--assert [] = select select select load-json {{"a":{"b":{"c":[]}}}} 'a 'b 'c
+		--assert #[a: [1 #[b: #(none)]]] = load-json {{"a":[1,{"b":null}]}}
+		--assert error? try [load-json "[,1]"]
+		--assert error? try [load-json "{,}"]
+		--assert error? try [load-json {{"a":}}]
+		--assert error? try [load-json {{"a" "b"}}]
+		--assert error? try [load-json "[1 2]"]
+		--assert error? try [load-json "[1]]"]
+		--assert error? try [load-json "{}}"]
+
+	--test-- "Decode binary and file input"
+		--assert ["č"] = decode 'json to binary! {["č"]}
+		;; UTF-8 BOM is ignored
+		--assert [1] = decode 'json #{EFBBBF5B315D}
+		file: %tmp-codecs-test.json
+		write file {{"a": [1, "č"]}}
+		--assert #[a: [1 "č"]] = decode 'json file
+		--assert #[a: [1 "č"]] = load file
+		save file #[b: [#(true) "č"]]
+		--assert {{"b":[true,"č"]}} = read/string file
+		--assert #[b: [#(true) "č"]] = load file
+		try [delete file]
+
+	--test-- "Encode basic values"
+		--assert "null"  = to-json none
+		--assert "true"  = to-json true
+		--assert "false" = to-json false
+		--assert "1"     = to-json 1
+		--assert "-1.5"  = to-json -1.5
+		--assert "1.0"   = to-json 1.0
+		--assert "0.5"   = to-json 50%
+		--assert "2147483648" = to-json 2147483648
+		--assert "[null,true,false]" = to-json reduce [none true false]
+
+	--test-- "Encode strings"
+		--assert {""}    = to-json ""
+		--assert {"a/b"} = to-json "a/b"
+		--assert {"\"\\\b\f\n\r\t"} = to-json {"\^H^L^/^M^-}
+		--assert {"\u0000\u001F"} = to-json "^(00)^(1F)"
+		--assert {"^(7F)^(80)^(010D)"} = to-json "^(7F)^(80)^(010D)"
+		--assert {"^(7F)\u0080\u010D"} = to-json/ascii "^(7F)^(80)^(010D)"
+		--assert {"</script>"} = to-json "</script>"
+
+	--test-- "Encode blocks and maps"
+		--assert "[]"   = to-json []
+		--assert "{}"   = to-json #[]
+		--assert "{}"   = to-json make object! []
+		--assert "[{}]" = to-json reduce [#[]]
+		--assert {[1,[2],"a"]} = to-json [1 [2] "a"]
+		--assert {{"a":1}} = to-json #[a: 1]
+		--assert {{"a":{"b":{}}}} = to-json #[a: #[b: #[]]]
+		--assert {{"a":1,"b":null}} = to-json make object! [a: 1 b: none]
+		--assert {{"a b":1}} = to-json #["a b" 1]
+		--assert {{"1":2}} = to-json #[1 2]
+		--assert {{"1":"a","b":2}} = to-json #[1 "a" "b" 2]
+
+	--test-- "Encode other datatypes"
+		--assert {"word"} = to-json 'word
+		--assert {"file"} = to-json %file
+		--assert {"http://x.cz"} = to-json http://x.cz
+		--assert {"#issue"} = to-json #issue
+		--assert {"1x2"} = to-json 1x2
+		--assert {"1.2.3"} = to-json 1.2.3
+		--assert {"1-Jan-2020"} = to-json 1-Jan-2020
+		--assert "[1,2]" = to-json quote (1 2)
+		--assert {["a","b"]} = to-json first [a/b]
+
+	--test-- "Encode pretty"
+		--assert "[]" = to-json/pretty [] "  "
+		--assert "{}" = to-json/pretty #[] "  "
+		--assert "[^/  1,^/  [^/    2,^/    3^/  ],^/  {^/    ^"a^": 1^/  }^/]" = to-json/pretty [1 [2 3] #[a: 1]] "  "
+		--assert "{^/^-^"a^": []^/}" = to-json/pretty #[a: []] "^-"
+		--assert "{^/^-^"a^": 1,^/^-^"b^": [^/^-^-1,^/^-^-2^/^-]^/}" = to-json/pretty #[a: 1 b: [1 2]] "^-"
+
+	--test-- "Encode/decode structures round-trip"
+		foreach data reduce [
+			[]
+			#[]
+			[1 -2 3.5 "a" #(true) #(false) #(none)]
+			#[a: 1 b: [1 2 #[c: "d"]] e: #[]]
+			#["a b" 1 c: "^/\u"]
+			[[[[1]]] #[x: [[]]]]
+		][
+			--assert data = load-json to-json data
+			--assert data = load-json to-json/ascii data
+			--assert data = load-json to-json/pretty data "  "
+		]
 
 	--test-- "Encode/decode strings round-trip"
 		foreach str [
