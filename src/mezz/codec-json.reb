@@ -287,7 +287,7 @@ emit-indent: func [output level][
 
 emit-key-value: function [output sep map key][
 	value: select/case map :key
-	if any-word?   :key [key: form key]
+	if any [any-word? :key char? :key][key: form key]
 	unless string? :key [key: mold :key]
 	rebol-to-json-value output :key
 	append output :sep
@@ -302,6 +302,7 @@ rebol-to-json-value: function [output value][
 		integer!
 		decimal! [append output value]
 		percent! [append output to decimal! value]
+		char!    [rebol-to-json-value output to string! value]
 		string!  [
 			append output #"^""
 			parse value [

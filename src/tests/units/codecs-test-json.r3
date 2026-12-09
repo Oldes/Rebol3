@@ -238,6 +238,15 @@ if find codecs 'JSON [
 		--assert {"^(7F)\u0080\u010D"} = to-json/ascii "^(7F)^(80)^(010D)"
 		--assert {"</script>"} = to-json "</script>"
 
+	--test-- "Encode chars"
+		--assert {"a"} = to-json #"a"
+		--assert {"\""} = to-json #"^""
+		--assert {"\u0000"} = to-json #"^(00)"
+		--assert {"^(1F600)"} = to-json #"^(1F600)"
+		--assert {"\uD83D\uDE00"} = to-json/ascii #"^(1F600)"
+		--assert {["a","b"]} = to-json [#"a" #"b"]
+		--assert {{"x":"y"}} = to-json #[#"x" #"y"]
+
 	--test-- "Encode blocks and maps"
 		--assert "[]"   = to-json []
 		--assert "{}"   = to-json #[]
