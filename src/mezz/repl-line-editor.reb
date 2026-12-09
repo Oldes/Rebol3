@@ -3,8 +3,8 @@ Rebol [
 	Purpose: {Reusable line editor}
 	Name:    line-editor
 	Type:    module
-	Version: 0.3.3
-	Date:    8-Dec-2026
+	Version: 0.3.4
+	Date:    9-Dec-2026
 	Needs:   3.21.18
 	exports: [line-editor!]
 ]
@@ -196,6 +196,10 @@ line-editor!: context [
 				molded: mold/part :result result-limit + 1
 				if molded/length > result-limit [ append trim/tail molded "^[[m…" ]
 				emit [ansi/green "== " ansi/bright-green molded LF LF]
+			]
+			all [error? :result  result/id = 'halt][
+				;; interrupted (CTRL+C, or e.g. a window's interrupt binding)
+				emit [clear-line ansi/magenta "(interrupted)" ansi/reset LF LF]
 			]
 			error? :result [
 				;; ignore stack values after first `catch`

@@ -1141,7 +1141,6 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 
 ===end-group===
 
-
 ===start-group=== "read-key/all"
 	--test-- "read-key/all with a port which supports take/all"
 		keys: [#"a" #"b" #"c"]
@@ -1181,6 +1180,30 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		--assert empty? keys
 		;; key by key it would be a write per key at least
 		--assert writes < length? [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]
+
+===end-group===
+
+===start-group=== "REPL reports an interrupted evaluation"
+	--test-- "halt shows (interrupted)"
+		keys: [#"h" #"a" #"l" #"t" #"^M" #"^C"]
+		output: make string! 100
+		sys/make-scheme [
+			title: "REPL halt test" name: 'repl-halt-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port][lib/take keys]
+				write: func [port data][append output data  port]
+			]
+		]
+		console-in:  system/ports/input
+		console-cur: system/console/current
+		system/console/current: context []   ;; not the root console (no history)
+		system/ports/input: open repl-halt-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert did find output "(interrupted)"
+		--assert not find output "[ESC]"
 
 ===end-group===
 

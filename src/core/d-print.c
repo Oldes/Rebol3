@@ -261,6 +261,36 @@ static REBREQ *Req_SIO;
 
 /***********************************************************************
 **
+*/	void Out_Interactive(const REBYTE *bp)
+/*
+**		Writes a line of an interactive notice (like [ESC]) where the
+**		user interacts: to system/ports/input when it is a custom port
+**		(e.g. a terminal in a window), else to the console (error output).
+**		Like the REPL, it is not caught by a redirected system/ports/output.
+**
+***********************************************************************/
+{
+	REBVAL *in = Get_System(SYS_PORTS, PORTS_INPUT);
+	REBVAL port, data;
+	REBSER *ser;
+	REBLEN len;
+
+	if (!(IS_PORT(in) && Is_Port_Frame(VAL_PORT(in)) && !Is_Console_Port(in))) {
+		Out_Str(bp, 1, TRUE);
+		return;
+	}
+	len = LEN_BYTES(bp);
+	ser = Make_Binary(len + 1);
+	Append_Bytes_Len(ser, bp, len);
+	Append_Byte(ser, '\n');
+	Set_String(&data, ser); // byte string (the notices are ASCII)
+	port = *in;
+	Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, 0);
+}
+
+
+/***********************************************************************
+**
 **	Debug Print Interface
 **
 **		If the Trace_Buffer exists, then output goes there,

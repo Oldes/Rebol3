@@ -533,7 +533,14 @@ error:
 //				Out_Str(Get_Type_Name(top), 1);
 //			}
 		} else {
-			if (VAL_ERR_NUM(top) != RE_HALT) {
+			if (VAL_ERR_NUM(top) == RE_HALT) {
+				// Interrupted (CTRL+C); reported the same way as in the REPL.
+#ifdef COLOR_CONSOLE
+				Out_Str(cb_cast("\x1B[35m(interrupted)\x1B[0m"), 1, TRUE);
+#else
+				Out_Str(cb_cast("(interrupted)"), 1, TRUE);
+#endif
+			} else {
 #ifdef COLOR_CONSOLE 
 				Out_Str(cb_cast("\x1B[1;35m"), 0, TRUE);
 				Out_Value(top, 640, FALSE, 0, TRUE); // error FORMed

@@ -205,7 +205,8 @@
 	while (wt) {
 		if (GET_SIGNAL(SIG_ESCAPE)) {
 			CLR_SIGNAL(SIG_ESCAPE);
-			Out_Str(cb_cast("[ESC]"), 1, TRUE);
+			// No notice here: whoever catches the halt reports it (the REPL
+			// prints "(interrupted)"), the same as for an escape outside WAIT.
 			Halt_Code(RE_HALT, 0); // Throws!
 		}
 
