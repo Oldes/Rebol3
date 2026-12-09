@@ -1184,6 +1184,14 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 ===end-group===
 
 ===start-group=== "REPL reports an interrupted evaluation"
+	--test-- "catch/quit returns a halt as an error"
+		e: catch/quit [halt]
+		--assert error? :e
+		--assert e/id = 'halt
+		e: catch/quit [quit/return 42]
+		--assert e = 42
+		system/state/quit?: false
+
 	--test-- "halt shows (interrupted)"
 		keys: [#"h" #"a" #"l" #"t" #"^M" #"^C"]
 		output: make string! 100
@@ -1206,7 +1214,5 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		--assert not find output "[ESC]"
 
 ===end-group===
-
-
 
 ~~~end-file~~~

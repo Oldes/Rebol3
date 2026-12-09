@@ -543,7 +543,11 @@ static void Unmark_Protected(REBVAL *value);
 				*DS_RETURN = *(VAL_ERR_VALUE(ret));
 			}
 			else if (VAL_ERR_NUM(ret) == RE_HALT) {
-				VAL_SET(DS_RETURN, REB_UNSET);
+				// Return the halt as a (disarmed) error, so the caller can tell
+				// an interrupted evaluation from one which returned nothing
+				// (e.g. the REPL reports it as "(interrupted)").
+				Disarm_Throw_Error(ret);
+				*DS_RETURN = *ret;
 				//Halt_Code(RE_HALT, 0); // Don't use this if we want to be able catch all!
 			}
 			else
