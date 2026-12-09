@@ -120,7 +120,7 @@ string-literal: [
 			| set _c json-esc-ch (append _str select json-unescape _c)
 		]
 	]
-	#"^""
+	mark: #"^""
 ]
 
 ; 4 hex digits following `\u`. A high surrogate followed by an escaped low
@@ -171,7 +171,7 @@ property: [
 	)
 	json-value
 ]
-json-name: [ws* string-literal ws* #":"]
+json-name: [ws* mark: string-literal ws* mark: #":"]
 
 ;-----------------------------------------------------------
 ;-- List  
@@ -190,7 +190,7 @@ json-array: [
 ;-----------------------------------------------------------
 ;-- Any JSON Value (top level JSON parse rule)  
 json-value: [
-	ws*
+	ws* mark:										; Set mark for failure location
 	[
 		"true"    (emit true)							; Literals must be lowercase
 		| "false" (emit false)
@@ -199,7 +199,6 @@ json-value: [
 		| json-array
 		| string-literal (emit _str)
 		| copy _str numeric-literal (emit load _str)	; Number
-		mark:   										; Set mark for failure location
 	]
 	ws*
 ]
@@ -236,7 +235,7 @@ load-json: func [
 ][
 	_out: _res: copy []		; These point to the same position to start with
 	mark: input
-	either parse/case input json-value [pick _out 1][
+	either parse/case input [json-value mark: end][pick _out 1][
 		make error! form reduce [
 			"Invalid JSON string. Near:"
 			either tail? mark ["<end of input>"][mold copy/part mark 40]

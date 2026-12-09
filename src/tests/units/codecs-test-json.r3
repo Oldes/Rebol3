@@ -108,6 +108,21 @@ if find codecs 'JSON [
 		--assert error? try [decode 'json {{"a":1,}}]
 		--assert error? try [decode 'json {{a:1}}]
 
+	--test-- "Decode error position"
+		;; `near` is the expected rest of the input, or none at its end
+		near?: func [json near][
+			near: either near [mold near]["<end of input>"]
+			all [error? e: load-json json  e/arg1 = join "Invalid JSON string. Near: " near]
+		]
+		--assert near? "[1,]"       "]"
+		--assert near? {{"a":1,}}   "^}"
+		--assert near? {{"a" 1}}    "1^}"
+		--assert near? "[1] x"      "x"
+		--assert near? "[1, tru]"   "tru]"
+		--assert near? {["a^-b"]}   {^-b"]}
+		--assert near? ""           none
+		--assert near? "  "         none
+
 	--test-- "Encode chars outside of the BMP"
 		--assert {"^(1F600)"} = to-json "^(1F600)"
 		--assert {"\uD83D\uDE00"} = to-json/ascii "^(1F600)"
