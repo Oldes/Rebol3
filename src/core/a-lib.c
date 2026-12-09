@@ -910,8 +910,9 @@ RL_API REBYTE *RL_Word_String(u32 word)
 **	Notes:
 **		The result is a null terminated copy of the name for your own use.
 **		The string is always UTF-8 encoded (chars > 127 are encoded.)
-**		In this API, word identifiers are always canonical. Therefore,
-**		the returned string may have different spelling/casing than expected.
+**		Word ids received from Rebol are canonical, so their string may
+**		have a different spelling/casing than in the data; the exact
+**		spelling's id comes from RL_Get_Word_Sym or RL_Get_Field_Sym.
 **		The string is allocated with OS_MAKE and you can OS_FREE it any time.
 */
 {
@@ -2294,6 +2295,71 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	value = BLK_SKIP(map, n);
 	*result = Value_To_RXI(value);
 	return Reb_To_RXT[VAL_TYPE(value)];
+}
+
+/***********************************************************************
+**
+*/	RL_API u32 RL_Word_Canon(u32 word)
+/*
+**	Returns the canonical id of a word id.
+**	Returns:
+**		The canonical word id, or 0 for an invalid id.
+**	Arguments:
+**		word - any word id (e.g. from RL_Map_Word or RL_Get_Word_Sym)
+**	Notes:
+**		Word ids received from Rebol (arguments, RL_Get_Value, RL_Get_Field,
+**		RL_Words_Of_Object, RL_Map_Words, path accessors) are canonical.
+**		RL_Map_Word returns the id of the exact spelling, which is the
+**		canonical one only when that spelling was the first one seen, so
+**		compare RL_Word_Canon(RL_Map_Word(...)) with received ids.
+*/
+{
+	if (word == 0 || word >= SERIES_TAIL(PG_Word_Table.series)) return 0;
+	return SYMBOL_TO_CANON(word);
+}
+
+
+/***********************************************************************
+**
+*/	RL_API u32 RL_Get_Word_Sym(REBSER *series, u32 index)
+/*
+**	Returns the exact-spelling id of a word in a block or map.
+**	Returns:
+**		The word id of the exact spelling, or 0 when there is no word
+**		at the index (or the series is not a block or map).
+**	Arguments:
+**		series - block or map series pointer
+**		index  - index of the value (zero based; in a map, keys are at
+**			even indexes)
+**	Notes:
+**		RL_Get_Value gives the canonical id of the same word.
+*/
+{
+	REBVAL *val;
+	if (!series || SERIES_FREED(series) || SERIES_WIDE(series) != sizeof(REBVAL)) return 0;
+	if (index >= SERIES_TAIL(series)) return 0;
+	val = BLK_SKIP(series, index);
+	return ANY_WORD(val) ? VAL_WORD_SYM(val) : 0;
+}
+
+
+/***********************************************************************
+**
+*/	RL_API u32 RL_Get_Field_Sym(REBSER *obj, u32 index)
+/*
+**	Returns the exact-spelling id of an object's field name.
+**	Returns:
+**		The word id of the exact spelling, or 0 when index is not the
+**		index of a field.
+**	Arguments:
+**		obj   - object pointer (e.g. from RXA_OBJECT)
+**		index - index of the field, as in RL_Words_Of_Object (one based)
+**	Notes:
+**		RL_Words_Of_Object gives the canonical ids of the same names.
+*/
+{
+	if (!obj || SERIES_FREED(obj) || index == 0 || index >= SERIES_TAIL(obj)) return 0;
+	return VAL_BIND_SYM(FRM_WORD(obj, index));
 }
 
 #include "reb-lib-lib.h"

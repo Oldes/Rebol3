@@ -223,9 +223,25 @@ mapping is used for command arguments, results, `RL_Get_Value`,
 | event | the whole `REBEVT` | `RXA_EVENT*` |
 | unset, none | nothing | |
 
-Word ids are always the **canonical** id, the same value `RL_Map_Word`
-returns, so a word received as an argument can be compared directly with a
-mapped word.
+Word ids received from Rebol are always the **canonical** id: word
+arguments, `RL_Get_Value`, `RL_Get_Field`, `RL_Words_Of_Object`,
+`RL_Map_Words` and path accessors all give it. The canonical id is the id of
+the **first spelling seen** of a word, not necessarily its lowercase form.
+`RL_Map_Word` is different: it returns the id of the exact spelling given,
+which is the canonical one only when that spelling was seen first. So:
+
+- To compare with a received word, map the name with `RL_Map_Words`, or
+  convert the `RL_Map_Word` result with `RL_Word_Canon` *(matrix)*. A plain
+  `RL_Map_Word("width")` fails to match when the user's code created `Width`
+  first.
+- To keep the spelling of words going into Rebol (map keys or block words
+  decoded from data), give them the `RL_Map_Word` id: values going into
+  Rebol keep the id they are given.
+- To get the spelling of words already in Rebol data, use
+  `RL_Get_Word_Sym(series, index)` *(matrix)* for a word in a block or map
+  (map keys too) and `RL_Get_Field_Sym(obj, index)` *(matrix)* for an
+  object's field name. Both return 0 when there is no word at the index.
+  `RL_Word_String` gives the text of either kind of id.
 
 Datatypes and typesets use RXT codes, never the interpreter's internal type
 numbers, which change between builds. Types without an RXT code all share the
@@ -446,9 +462,12 @@ RXA_TYPE(frm, 1)   = RXT_MAP;
 return RXR_VALUE;
 ```
 
-`RL_Get_Value` still reads a map's series pair by pair (keys at even
-indexes, values at odd ones), including removed entries; `RL_Map_Get` is the
-way to look up one key.
+A word key made with `RL_Map_Word` keeps its spelling, so with `RXMF_CASE`
+`Name:` and `name:` stay two keys and mold as given. `RL_Get_Value` still
+reads a map's series pair by pair (keys at even indexes, values at odd
+ones), including removed entries, but gives a word key's canonical id; use
+`RL_Get_Word_Sym` for its spelling (an encoder writing the keys back out
+needs it). `RL_Map_Get` is the way to look up one key.
 
 ### Evaluating a block *(matrix)*
 
@@ -465,9 +484,9 @@ still stop the evaluation as usual.
 - `object!`, `module!` and `port!` arguments arrive as the context frame series
   in `RXA_OBJECT(frm, n)` (the `addr` field). `RXA_TYPE` is `RXT_OBJECT` (48),
   `RXT_MODULE` (49) or `RXT_PORT` (50). `RXA_INDEX` has no meaning for them.
-- `RL_Get_Field(obj, word, &arg)` takes a canonical word id - from
-  `RL_Map_Word`, from a word argument, or from `RL_Words_Of_Object`; they are
-  the same ids. It returns the field's `RXT_*` type (`RXT_UNSUPPORTED` for a
+- `RL_Get_Field(obj, word, &arg)` takes any word id of the field's name -
+  from `RL_Map_Word`, from a word argument, or from `RL_Words_Of_Object`; it
+  matches by the canonical id, so the spelling does not matter. It returns the field's `RXT_*` type (`RXT_UNSUPPORTED` for a
   value extensions cannot receive), or **0** (`RXT_END`) when the object has
   no such field. It reads the stored value: no getter or other Rebol code
   runs. It also reads the fields of an `error!` (`RXA_ERROR`).
@@ -475,7 +494,8 @@ still stop the evaluation as usual.
   does not exist, is protected, or the value is invalid. It cannot add fields.
 - `RL_Words_Of_Object(obj)` returns a **copy**: a `malloc`ed array whose
   element 0 is the count plus one, followed by the canonical ids and a 0
-  terminator. It does not change when the object does. The caller frees it
+  terminator. `RL_Get_Field_Sym(obj, index)` *(matrix)* gives the field
+  name's id as spelled in the object, with the same index. It does not change when the object does. The caller frees it
   with `free()`. The same applies to `RL_Map_Words` and to the string
   returned by `RL_Word_String`.
 - There is no object allocator in the API. To return a new object, evaluate

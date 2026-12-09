@@ -1200,10 +1200,14 @@ COMMAND cmd_xtest_xmap(RXIFRM *frm, void *ctx) {
 	RXIARG  key, val;
 	int     key_type, val_type;
 
+	u32     sym;
+
 	map = RL_MAKE_MAP(index < tail ? (tail - index) / 2 : 0);
 	for (; index + 1 < tail; index += 2) {
 		key_type = RL_GET_VALUE(blk, index, &key);
 		val_type = RL_GET_VALUE(blk, index + 1, &val);
+		// RL_Get_Value gives a word's canonical id; keep the spelling.
+		if ((sym = RL_GET_WORD_SYM(blk, index))) key.int32a = sym;
 		if (RL_MAP_PUT(map, key, key_type, val, val_type, flags) < 0)
 			RETURN_ERROR(ERR_MAP_PUT);
 	}
@@ -1236,5 +1240,36 @@ COMMAND cmd_xtest_xmapget(RXIFRM *frm, void *ctx) {
 	if (type <= 0) return RXR_NONE;
 	RXA_ARG(frm, 1)  = val;
 	RXA_TYPE(frm, 1) = type;
+	return RXR_VALUE;
+}
+
+
+//== word spelling ============================================================
+
+COMMAND cmd_xtest_xword(RXIFRM *frm, void *ctx) {
+	REBYTE *str = NULL;
+	u32 word;
+	RL_GET_STRING(RXA_SERIES(frm, 1), RXA_INDEX(frm, 1), (void*)(&str), FALSE);
+	word = RL_MAP_WORD(str);
+	if (RXA_REF(frm, 2)) word = RL_WORD_CANON(word);
+	RXA_WORD(frm, 1) = word;
+	RXA_TYPE(frm, 1) = RXT_WORD;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xwordsym(RXIFRM *frm, void *ctx) {
+	u32 sym = RL_GET_WORD_SYM(RXA_SERIES(frm, 1), (u32)RXA_INT64(frm, 2));
+	if (!sym) return RXR_NONE;
+	if (RXA_REF(frm, 3)) sym = RL_WORD_CANON(sym);
+	RXA_WORD(frm, 1) = sym;
+	RXA_TYPE(frm, 1) = RXT_WORD;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xfieldsym(RXIFRM *frm, void *ctx) {
+	u32 sym = RL_GET_FIELD_SYM(RXA_OBJECT(frm, 1), (u32)RXA_INT64(frm, 2));
+	if (!sym) return RXR_NONE;
+	RXA_WORD(frm, 1) = sym;
+	RXA_TYPE(frm, 1) = RXT_WORD;
 	return RXR_VALUE;
 }

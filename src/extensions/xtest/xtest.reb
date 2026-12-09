@@ -152,13 +152,16 @@ commands: [
 	xmap:        ["make a map from a block of key/value pairs with RL_Make_Map and RL_Map_Put" blk [block!] /case "compare keys case-sensitively"]
 	xmapput:     ["put a key into a map with RL_Map_Put; returns its result code" m [map!] key val /case "compare keys case-sensitively"]
 	xmapget:     ["get a key's value from a map with RL_Map_Get (none if not found)" m [map!] key /case "compare keys case-sensitively" /code "return RL_Map_Get's result code instead"]
+	xword:       ["word of a string's exact spelling (RL_Map_Word)" s [string!] /canon "its canonical id instead (RL_Word_Canon)"]
+	xwordsym:    ["word at a 0-based index of a block or map, spelled as there (RL_Get_Word_Sym); none if not a word" s [block! map!] n [integer!] /canon "its canonical id instead (RL_Word_Canon)"]
+	xfieldsym:   ["name of an object's field (1-based), spelled as there (RL_Get_Field_Sym); none past the last" o [object!] n [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: k: m: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: cx: ct: none
+	a: b: c: d: e: g: h: k: m: o: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: cx: ct: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -973,6 +976,27 @@ mezzanine: [
 			[m: make map! [a 1 "Ab" 2]  [1 2 #(none) 2] = reduce [xmapget m 'a  xmapget m "ab"  xmapget/case m "ab"  xmapget/case m "Ab"]]
 			;; Not found is 0, a none value is not; a removed key is not found.
 			[m: make map! [a #(none) b 1]  remove/key m 'b  c: reduce [xmapget/code m 'a  xmapget/code m 'b  xmapget/code m 'c]  all [c/1 > 0  c/2 = 0  c/3 = 0]]
+
+			;; --- word spelling --------------------------------------------
+			;; The canonical id is the first spelling seen. Words below are
+			;; made from strings only, so loading this source creates none of
+			;; them first.
+			;; RL_Map_Word returns the exact spelling's id; RL_Word_Canon its
+			;; canonical one (the spelling made first).
+			[to word! "XtCanonTest"  ["xtcanontest" "XtCanonTest"] == reduce [form xword "xtcanontest"  form xword/canon "xtcanontest"]]
+			;; Word keys keep their spelling in a map built on the C side:
+			;; two keys with /case, one without (like put/case and put).
+			[m: xmap/case reduce [to word! "XtKey" 1 to word! "xtkey" 2]  all [2 = length? m  ["XtKey" "xtkey"] == collect [foreach k keys-of m [keep form k]]]]
+			[m: xmap reduce [to word! "XtKey" 1 to word! "xtkey" 2]  all [1 = length? m  m/xtkey = 2]]
+			;; Read back: RL_Get_Word_Sym gives the spelling, RL_Get_Value
+			;; (here through RL_Word_Canon) the canonical id.
+			[m: xmap/case reduce [to word! "xtname" 1 to word! "XtName" 2]  ["xtname" "XtName" "xtname"] == reduce [form xwordsym m 0  form xwordsym m 2  form xwordsym/canon m 2]]
+			[none? xwordsym [1 2] 0]
+			[none? xwordsym [a] 5]
+			;; Object field names keep their spelling too.
+			[to word! "xtfield"  o: make object! reduce [to set-word! "XtField" 1]  "XtField" == form xfieldsym o 1]
+			[none? xfieldsym o 2]
+			[none? xfieldsym o 0]
 		]
 		summary
 	]
