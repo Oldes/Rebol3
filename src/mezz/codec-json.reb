@@ -28,7 +28,7 @@ Rebol [
 		0.1.0 13-Feb-2020 "Oldes"    "Ported Red's version back to Rebol"
 		0.1.1 22-Dec-2021 "Oldes"    "Handle '+1' and/or '-1' JSON keys"
 		0.1.2  4-May-2023 "Oldes"    "Fixed decode-unicode-char"
-		0.1.3  9-Dec-2026 "Oldes"    "Fixed string escapes and surrogate pairs decoding"
+		0.1.3  9-Dec-2026 "Oldes"    "Fixed string escapes and surrogate pairs handling"
 	]
 
 	Rights:  {
@@ -307,7 +307,17 @@ rebol-to-json-value: function [output value][
 						either escape: select escapes special-char [
 							append output escape
 						][
-							insert insert tail output "\u" to-hex/size to integer! special-char 4
+							code: to integer! special-char
+							either code > 0#FFFF [
+								;; outside of the BMP, so encode it as an UTF-16 surrogate pair
+								code: code - 0#10000
+								append output ajoin [
+									"\u" to-hex/size 0#D800 + (code >> 10) 4
+									"\u" to-hex/size 0#DC00 + (code and 0#3FF) 4
+								]
+							][
+								append output ajoin ["\u" to-hex/size code 4]
+							]
 						]
 					)
 				]

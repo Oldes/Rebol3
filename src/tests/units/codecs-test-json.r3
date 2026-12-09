@@ -108,6 +108,14 @@ if find codecs 'JSON [
 		--assert error? try [decode 'json {{"a":1,}}]
 		--assert error? try [decode 'json {{a:1}}]
 
+	--test-- "Encode chars outside of the BMP"
+		--assert {"^(1F600)"} = to-json "^(1F600)"
+		--assert {"\uD83D\uDE00"} = to-json/ascii "^(1F600)"
+		--assert {"\uD800\uDC00"} = to-json/ascii "^(10000)"
+		--assert {"\uDBFF\uDFFF"} = to-json/ascii "^(10FFFF)"
+		--assert {"\uFFFF"} = to-json/ascii "^(FFFF)"
+		--assert {"a\uD83D\uDE00\u010D"} = to-json/ascii "a^(1F600)^(010D)"
+
 	--test-- "Encode/decode strings round-trip"
 		foreach str [
 			""
@@ -115,6 +123,7 @@ if find codecs 'JSON [
 			{"\/}
 			"^(00)^(1F)^(7F)^(80)"
 			"^(010D)^(0159)^(20AC)"
+			"^(1F600)^(10000)^(10FFFF)"
 			{\u0041}
 		][
 			--assert str = decode 'json encode 'json str
