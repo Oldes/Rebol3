@@ -192,13 +192,19 @@ json-array: [
 json-value: [
 	ws* mark:										; Set mark for failure location
 	[
-		"true"    (emit true)							; Literals must be lowercase
+		"true"    (emit true)						; Literals must be lowercase
 		| "false" (emit false)
 		| "null"  (emit none)
 		| json-object
 		| json-array
 		| string-literal (emit _str)
-		| copy _str numeric-literal (emit load _str)	; Number
+		| copy _str numeric-literal (				; Number
+			;; Rebol has no bigint (yet), so report out of range numbers
+			emit any [
+				attempt [transcode/one _str]
+				cause-error 'access 'codec-failed reduce ['json join "number out of range: " _str]
+			]
+		)
 	]
 	ws*
 ]

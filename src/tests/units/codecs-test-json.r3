@@ -164,6 +164,16 @@ if find codecs 'JSON [
 		--assert error? try [load-json "NaN"]
 		--assert error? try [load-json "Infinity"]
 
+	--test-- "Decode out of range numbers"
+		;; Rebol has no bigint (yet)
+		--assert all [error? e: try [load-json "9223372036854775808"]  e/id = 'codec-failed]
+		--assert all [error? e: try [load-json "[-9223372036854775809]"]  e/id = 'codec-failed]
+		--assert all [error? e: try [load-json {{"a":123456789012345678901234567890}}]  e/id = 'codec-failed]
+		--assert all [error? e: try [load-json "1e400"]  e/id = 'codec-failed]
+		--assert all [error? e: try [load-json "-1e400"]  e/id = 'codec-failed]
+		--assert -9223372036854775808 = load-json "-9223372036854775808"
+		--assert 0.0 = load-json "1e-400"
+
 	--test-- "Decode object keys"
 		;; keys valid as words are words, others stay strings
 		--assert [a 1]       = to block! load-json {{"a":1}}
