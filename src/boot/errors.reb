@@ -205,6 +205,7 @@ Access: [
     security-error:     [{invalid} :arg1 {security policy:} :arg2]
 
 	no-codec:           [{cannot decode or encode (no codec):} :arg1]
+	codec-failed:       [{codec} :arg1 {failed:} :arg2]
 	bad-media:          [{bad media data (corrupt image, sound, video)}]
 ;   would-block:        [{operation on port} :arg1 {would block}]
 ;   no-action:          [{this type of port does not support the} :arg1 {action}]

@@ -591,7 +591,13 @@ if find codecs 'zip [
 			bin: encode 'zip [%a.txt "hello"]
 			p: find/last bin #{504B0506}
 			change skip p 16 #{FFFFFFFF}      ; central directory offset
-			--assert none? decode 'zip bin
+			--assert all [error? err: try [decode 'zip bin] err/id = 'codec-failed]
+
+		--test-- "zip-decode-split-archive"
+			bin: encode 'zip [%a.txt "hello"]
+			p: find/last bin #{504B0506}
+			change skip p 4 #{0100}           ; number of this disk
+			--assert all [error? err: try [decode 'zip bin] err/id = 'codec-failed]
 
 		--test-- "zip-encode-empty-and-deflated"
 			bin: encode 'zip reduce [%empty.txt #{} %big.txt append/dup copy "" "abc" 1000]
@@ -646,9 +652,9 @@ if find codecs 'zip [
 
 		--test-- "zip-decode-invalid-data"
 			unzip: :system/codecs/zip/decode
-			--assert none? unzip #{0102030405}
-			--assert none? decode 'zip #{0102030405}
-
+			--assert error? try [unzip #{0102030405}]
+			--assert all [error? err: try [decode 'zip #{0102030405}] err/id = 'codec-failed]
+			
 		--test-- "zip-decode-empty-archive"
 			--assert [] = decode 'zip encode 'zip []
 

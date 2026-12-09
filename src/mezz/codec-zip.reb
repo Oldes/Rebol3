@@ -2,10 +2,13 @@ REBOL [
 	title: "Codec: ZIP"
 	name:  zip
 	type:  module
-	version: 0.0.6
+	version: 0.0.7
 	author: "Oldes"
 	specification: https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
 	;history: [
+	;	9-Dec-2026 "Oldes" {
+	;		* Decoder throws an error (not none) on invalid or unsupported archives
+	;	}
 	;	7-Nov-2026 "Oldes" {
 	;		* Fixed file name length of non-ASCII names (length in UTF-8 bytes, not chars)
 	;		* Setting the UTF-8 flag (bit 11) for non-ASCII file names
@@ -47,7 +50,7 @@ register-codec [
 		/only     "Extract only specified files if found in the achive"
 			files [block!] "Block with file names to extract"
 		/info              "Does not decode data. Instead of data there is reported uncompressed size."
-		return:   [block! none!] "Result is in format: [NAME [MODIFIED DATA CRC] ...] or none if data are not supported"
+		return:   [block!] "Result is in format: [NAME [MODIFIED DATA CRC] ...]"
 	] [
 		unless binary? zip-data [ zip-data: read zip-data ]
 		if verbose [
@@ -60,8 +63,7 @@ register-codec [
 		;-[ reading central directory end record ]-
 		; it must be present in each zip file
 		unless pos: find/last/tail bin/buffer #{504B0506} [
-			log-error 'ZIP "End of central directory record not found!"
-			return none
+			cause-error 'access 'codec-failed [zip "End of central directory record not found"]
 		]
 
 		bin/buffer: pos
@@ -82,14 +84,12 @@ register-codec [
 				log-info 'ZIP ["Comment: ^[[33m" to-string com]
 			]
 		]
-		
+
 		unless all [zero? data/1 zero? data/2][
-			log-error 'ZIP "Splitted zip files not supported!"
-			return none
-		] 
-		if any [data/5 = 4294967295 pos = 4294967295][
-			log-error 'ZIP "ZIP64 archives not supported!"
-			return none
+			cause-error 'access 'codec-failed [zip "Split zip files not supported"]
+		]
+		if any [data/5 = 0#FFFFFFFF pos = 0#FFFFFFFF][
+			cause-error 'access 'codec-failed [zip "ZIP64 archives not supported"]
 		]
 
 		result: make block! 2 * data/4
@@ -98,7 +98,7 @@ register-codec [
 		bin/buffer: at head bin/buffer (pos + 1)
 
 		while [
-			33639248 = binary/read bin 'UI32LE ;#{02014B50}
+			0#2014B50 = binary/read bin 'UI32LE
 		][
 			cheader: binary/read bin [
 				          UI16LE         ; version made by
@@ -135,9 +135,9 @@ register-codec [
 				continue
 			]
 			if any [
-				cmp-size = 4294967295
-				unc-size = 4294967295
-				offset   = 4294967295
+				cmp-size = 0#FFFFFFFF
+				unc-size = 0#FFFFFFFF
+				offset   = 0#FFFFFFFF
 			][
 				log-error 'ZIP ["ZIP64 files not supported:^[[33m" name]
 				continue
