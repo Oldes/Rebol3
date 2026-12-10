@@ -760,6 +760,74 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "mold decimal!"
+	--test-- "mold decimal! digits"
+		--assert "0.1" = mold 0.1
+		--assert "0.3" = mold 0.1 + 0.2
+		--assert "3.14159265358979" = mold pi
+		--assert "-3.14159265358979" = mold negate pi
+		--assert "1.0" = mold 1.0
+		--assert "100.0" = mold 100.0
+		--assert "1.0e20" = mold 1e20
+		--assert "1.0e-7" = mold 1e-7
+		--assert "0.000001" = mold 1e-6
+		--assert "123456789012345.0" = mold 123456789012345.0
+		--assert "1.0e15" = mold 999999999999999.9
+		--assert "1.0e16" = mold 1e16
+		--assert "2.2250738585072e-308" = mold 2.2250738585072014e-308
+		--assert "1.79769313486232e308" = mold 1.7976931348623157e308
+		--assert "0.0" = mold 0.0
+		--assert "4.94065645841247e-324" = mold 4.9406564584124654e-324
+		--assert "1.#INF" = mold 1.#INF
+		--assert "-1.#INF" = mold -1.#INF
+		--assert "1.#NaN" = mold 1.#NaN
+
+	--test-- "mold decimal! decimal-digits"
+		d: system/options/decimal-digits
+		system/options/decimal-digits: 2
+		--assert "0.13" = mold 0.125000001
+		--assert "0.12" = mold 0.125  ; tie, rounded to even
+		--assert "0.38" = mold 0.375
+		--assert "1.0e2" = mold 99.5
+		system/options/decimal-digits: 5
+		--assert "3.1416" = mold pi
+		system/options/decimal-digits: 16
+		--assert "3.141592653589793" = mold pi
+		--assert "0.3" = mold 0.1 + 0.2
+		system/options/decimal-digits: 17
+		--assert "3.141592653589793" = mold pi
+		--assert "0.30000000000000004" = mold 0.1 + 0.2
+		system/options/decimal-digits: d
+
+	--test-- "mold/all decimal! shortest"
+		--assert "0.1" = mold/all 0.1
+		--assert "0.30000000000000004" = mold/all 0.1 + 0.2
+		--assert "3.141592653589793" = mold/all pi
+		--assert "1.0e20" = mold/all 1e20
+		--assert "1.0e23" = mold/all 1e23
+		--assert "5.0e-324" = mold/all 4.9406564584124654e-324
+		--assert "2.2250738585072014e-308" = mold/all 2.2250738585072014e-308
+		--assert "1.7976931348623157e308" = mold/all 1.7976931348623157e308
+		--assert "9007199254740992.0" = mold/all 9007199254740993.0
+		--assert "-0.1" = mold/all -0.1
+		--assert "10%" = mold/all 10%
+		--assert "0.1%" = mold/all 0.1%
+		--assert "-1.5%" = mold/all -1.5%
+		--assert "1.1x2.2" = mold/all 1.1x2.2
+
+	--test-- "mold/all decimal! round trip"
+		foreach x [0.1 0.3 1e23 5e-324 1.7976931348623157e308 2.2250738585072014e-308 123.456 -987654.321e-100] [
+			--assert x == load mold/all x
+		]
+		random/seed 1
+		--assert loop 10000 [
+			x: to decimal! to binary! random/secure #{FFFFFFFFFFFFFFFF}
+			if all [x == x  x <> load mold/all x] [break/return false]
+			true
+		]
+
+===end-group===
+
 ===start-group=== "mold/all"
 	--test-- "mold/all datatype!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/219
@@ -767,8 +835,8 @@ Rebol [
 
 	--test-- "mold/all decimal!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1633
-		--assert "0.10000000000000001" = mold/all 0.1
-		--assert "0.29999999999999999" = mold/all 0.3
+		--assert "0.1" = mold/all 0.1
+		--assert "0.3" = mold/all 0.3
 
 	--test-- "mold/all typeset!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2510
