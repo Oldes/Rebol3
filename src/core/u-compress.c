@@ -651,8 +651,9 @@ static BrotliDecoderState* BrotliDecoder = NULL;
 		return FALSE;
 	}
 
-	REBU64 out_len = (limit != NO_LIMIT) ? limit : len * 2;
-	*output = Make_Binary(out_len);
+	REBU64 out_len = (limit != NO_LIMIT) ? limit : (REBU64)len * 2; // widen before multiply
+	if (out_len > MAX_I32) out_len = MAX_I32;
+	*output = Make_Binary((REBLEN)out_len);
 
 	size_t availableIn = len;
 	size_t availableOut = SERIES_AVAIL(*output);
@@ -735,10 +736,46 @@ void LZ4_free(void* address) {
 **
 ***********************************************************************/
 {
-	*output = Make_Binary((limit != NO_LIMIT) ? limit : len * 3);
-	int result = LZ4_decompress_safe(cs_cast(input), s_cast(BIN_HEAD(*output)), len, SERIES_REST(*output));
-	if (result <= 0) return FALSE;
-	SERIES_TAIL(*output) = result;
+	REBU64 out_len;
+	REBU64 max_len;
+	int result;
+
+	if (limit != NO_LIMIT) {
+		out_len = max_len = limit;
+	}
+	else {
+		out_len = (REBU64)len * 3;           // widen before multiply
+		max_len = (REBU64)len * 255 + 16;    // LZ4 cannot expand data more than ~255 times
+	}
+	if (max_len > MAX_I32) max_len = MAX_I32;
+	if (out_len > max_len) out_len = max_len;
+	if (out_len == 0) out_len = 1;
+
+	*output = Make_Binary((REBLEN)out_len);
+
+	if (limit != NO_LIMIT) {
+		// Only the first `limit` bytes are wanted.
+		result = LZ4_decompress_safe_partial(cs_cast(input), s_cast(BIN_HEAD(*output)), len, (int)limit, (int)SERIES_REST(*output) - 1);
+	}
+	else {
+		for (;;) {
+			// keep one byte for the terminator
+			result = LZ4_decompress_safe(cs_cast(input), s_cast(BIN_HEAD(*output)), len, (int)SERIES_REST(*output) - 1);
+			if (result >= 0) break;
+			// Corrupt data or a too small buffer (LZ4 does not tell which).
+			if ((REBU64)SERIES_REST(*output) - 1 >= max_len) break;
+			// LZ4 restarts from the beginning, so only a bigger buffer is needed.
+			out_len = (REBU64)SERIES_REST(*output) * 2;
+			if (out_len > max_len) out_len = max_len + 1;
+			Resize_Series(*output, (REBCNT)out_len); // may throw an error
+		}
+	}
+	if (result < 0) {
+		*error = result;
+		return FALSE;
+	}
+	SERIES_TAIL(*output) = (REBLEN)result;
+	TERM_SERIES(*output);
 	return TRUE;
 }
 
