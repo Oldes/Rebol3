@@ -602,7 +602,7 @@ static BrotliDecoderState* BrotliDecoder = NULL;
 	BROTLI_BOOL res;
 	REBYTE* bin;
 	
-	error = 0;
+	*error = 0;
 
 	if (BrotliEncoder) {
 		// left after a Rebol error in a previous call
@@ -759,7 +759,7 @@ void LZ4_free(void* address) {
 **
 ***********************************************************************/
 {
-	error = 0;
+	*error = 0;
 	int out_bytes = lzav_compress_bound(len);
 	if (out_bytes <= 0) return 0;
 	*output = Make_Binary(out_bytes);
