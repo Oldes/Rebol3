@@ -2929,6 +2929,9 @@ void Mold_Vector_Struct(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 		get_vect(vtype, data, n, &v);
 		if (vtype < VTSF08) {
 			l = Emit_Integer(buf, VAL_INT64(&v));
+		} else if (vtype == VTSF32) {
+			// As float32, so the shortest digits are of the float32 value.
+			l = Emit_Float32(buf, ((float *)data)[n], 0, '.', mold->digits);
 		} else {
 			l = Emit_Decimal(buf, VAL_DECIMAL(&v), 0, '.', mold->digits);
 		}

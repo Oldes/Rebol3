@@ -357,4 +357,31 @@ Rebol [
 	    --assert 5.0 = distance/taxicab 0x0 5x0  ; horizontal — same as Euclidean
 ===end-group===
 
+===start-group=== "mold pair"
+	--test-- "mold pair"
+		--assert "0.1x3.3" = mold 0.1x3.3
+		--assert "1.5x2" = mold 1.5x2
+		--assert "-2.5x0" = mold -2.5x0
+		--assert "1234.568x0.3" = mold 1234.5678x0.30000001
+		--assert "1e8x1e-10" = mold 1e8x1e-10
+		--assert "1.234568e8x0" = mold 123456789x0
+		--assert "0.1x0.2" = form 0.1x0.2
+
+	--test-- "mold/all pair"
+	;; shortest digits which read back as the same float32
+		--assert "0.1x3.3" = mold/all 0.1x3.3
+		--assert "1234.5677x0.3" = mold/all 1234.5678x0.30000001
+		--assert "1.2345679e8x16777216" = mold/all 123456789x16777217
+		--assert "3.4028235e38x1e-45" = mold/all 3.4028235e38x1.4e-45
+
+	--test-- "mold/all pair round trip"
+		random/seed 1
+		--assert loop 10000 [
+			p: as-pair (random 2000.0) - 1000.0 (random 1.0) * 1e-5
+			if p <> load mold/all p [break/return false]
+			true
+		]
+
+===end-group===
+
 ~~~end-file~~~

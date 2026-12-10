@@ -439,6 +439,24 @@ Rebol [
 		--assert 2 = index? v
 ===end-group===
 
+===start-group=== "VECTOR mold float32"
+	--test-- "mold float32 vector"
+	;; shortest digits which read back as the same float32
+		v: #(f32! [0.1 3.3 100000.1 1e-10 1234.5678 -2.5 3.4028235e38])
+		--assert (mold v) == "#(float32! [0.1 3.3 100000.1 1.0e-10 1234.5677 -2.5 3.4028235e38])"
+		--assert (mold/all v) == "#(float32! [0.1 3.3 100000.1 1.0e-10 1234.5677 -2.5 3.4028235e38])"
+		--assert (mold #(f32! [0 1 16777216])) == "#(float32! [0.0 1.0 16777216.0])"
+		--assert (mold #(f64! [0.1 3.3])) == "#(float64! [0.1 3.3])"
+
+	--test-- "mold/all float32 vector round trip"
+		random/seed 1
+		v: make vector! [f32! 1000]
+		repeat i 1000 [v/:i: (random 2.0) - 1.0 * (10.0 ** ((random 60) - 30))]
+		--assert v == load mold/all v
+		--assert v == load mold v
+
+===end-group===
+
 ===start-group=== "VECTOR semi-compact construction"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2396
 	--test-- "Compact construction syntax (empty)"

@@ -1539,12 +1539,11 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 		break;
 
 	case REB_PAIR:
-		len = Emit_Decimal(buf, VAL_PAIR_X(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
+		// Both coordinates fit the buffer, so they are appended at once.
+		len = Emit_Float32(buf, VAL_PAIR_X(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
+		buf[len++] = 'x';
+		len += Emit_Float32(buf + len, VAL_PAIR_Y(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
 		Append_Bytes_Len(ser, buf, len);
-		Append_Byte(ser, 'x');
-		len = Emit_Decimal(buf, VAL_PAIR_Y(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
-		Append_Bytes_Len(ser, buf, len);
-		//Emit(mold, "IxI", VAL_PAIR_X(value), VAL_PAIR_Y(value));
 		break;
 
 	case REB_TUPLE:

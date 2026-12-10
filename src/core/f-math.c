@@ -1008,6 +1008,13 @@ static inline REBU64 U128_Round_To_Odd(REBU64 hi, REBU64 lo, REBU64 cp)
 	return y_hi | (y_lo > 1);
 }
 
+static inline u32 U64_Round_To_Odd(REBU64 u, u32 cp)
+{
+	REBU64 hi, lo;
+	U128_Mul(cp, u, &hi, &lo);
+	return (u32)hi | ((u32)(lo >> 32) > 1);
+}
+
 /***********************************************************************
 **
 */	static void F64_Bin_To_Dec(REBU64 sig_raw, u32 exp_raw, REBU64 sig_bin, REBINT exp_bin, REBU64 *sig_dec, REBINT *exp_dec)
@@ -1102,40 +1109,112 @@ static inline REBU64 U128_Round_To_Odd(REBU64 hi, REBU64 lo, REBU64 cp)
 
 /***********************************************************************
 **
-*/	static REBINT Shortest_Digits(REBDEC d, REBINT max, REBYTE *digits, int *decpt)
+*/	static void F32_Bin_To_Dec(u32 sig_raw, u32 exp_raw, u32 sig_bin, REBINT exp_bin, u32 *sig_dec, REBINT *exp_dec)
 /*
-**		Writes the shortest digits which read back as d (positive,
-**		finite), rounded to max digits when there are more, without
-**		trailing zeros, and returns their count. Sets decpt like dtoa
-**		does: d = 0.digits * 10^decpt.
-**
-**		Returns 0 when the rounding would be a tie, which the shortest
-**		digits cannot settle (only d can).
-**
-**		Rounding the shortest digits rounds d the same way: if a
-**		midpoint (max + 1 digits) were between them, it would be a
-**		shorter (or a closer) form of d than the shortest digits.
+**		Like F64_Bin_To_Dec, for a float32.
 **
 ***********************************************************************/
 {
-	REBU64 raw, sig_raw, sig_bin, sig_dec, p, rem;
-	u32 exp_raw;
-	REBINT exp_bin, exp_dec;
+	int is_even, irregular, round_up, trim;
+	int u0_inside, u1_inside, w0_inside, w1_inside;
+	REBU64 p10_hi, hi, lo;
+	u32 s, sp, cb, cbl, cbr, vb, vbl, vbr, upper, lower, mid;
+	REBINT k, h, idx;
+
+	// Fast path, see F64_Bin_To_Dec.
+	while (sig_raw) {
+		u32 mod, dec, add_1, add_10, s_hi, s_lo;
+		u32 c, half_ulp, t0, t1;
+
+		k = (REBINT)(exp_bin * 315653) >> 20;
+		h = exp_bin + ((-k * 217707) >> 16);
+		idx = -k - POW10_SIG_TABLE_MIN_EXP;
+		p10_hi = Pow10_Sig_Table[idx * 2];
+
+		cb = sig_bin << (h + 1);
+		U128_Mul(cb, p10_hi, &hi, &lo);
+		s_hi = (u32)hi;
+		s_lo = (u32)(lo >> 32);
+		mod = s_hi % 10;
+		dec = s_hi - mod;
+
+		c = (mod << (32 - 4)) | (s_lo >> 4);
+		half_ulp = (u32)(p10_hi >> (32 + 4 - h));
+
+		w1_inside = (s_lo >= ((u32)1 << 31));
+		if (s_lo == ((u32)1 << 31)) break;
+		u0_inside = (half_ulp >= c);
+		if (half_ulp == c) break;
+		t0 = (u32)10 << (32 - 4);
+		t1 = c + half_ulp;
+		w0_inside = (t1 >= t0);
+		if (t0 - t1 <= (u32)1) break;
+
+		trim = (u0_inside | w0_inside);
+		add_10 = (w0_inside ? 10 : 0);
+		add_1 = mod + w1_inside;
+		*sig_dec = dec + (trim ? add_10 : add_1);
+		*exp_dec = k;
+		return;
+	}
+
+	// Schubfach algorithm, see F64_Bin_To_Dec.
+	irregular = (sig_raw == 0 && exp_raw > 1);
+	is_even = !(sig_bin & 1);
+	cbl = 4 * sig_bin - 2 + irregular;
+	cb  = 4 * sig_bin;
+	cbr = 4 * sig_bin + 2;
+
+	k = (REBINT)(exp_bin * 315653 - (irregular ? 131237 : 0)) >> 20;
+	h = exp_bin + ((-k * 217707) >> 16) + 1;
+	idx = -k - POW10_SIG_TABLE_MIN_EXP;
+	p10_hi = Pow10_Sig_Table[idx * 2] + 1;
+
+	vbl = U64_Round_To_Odd(p10_hi, cbl << h);
+	vb  = U64_Round_To_Odd(p10_hi, cb  << h);
+	vbr = U64_Round_To_Odd(p10_hi, cbr << h);
+	lower = vbl + !is_even;
+	upper = vbr - !is_even;
+
+	s = vb / 4;
+	if (s >= 10) {
+		sp = s / 10;
+		u0_inside = (lower <= 40 * sp);
+		w0_inside = (upper >= 40 * sp + 40);
+		if (u0_inside != w0_inside) {
+			*sig_dec = sp * 10 + (w0_inside ? 10 : 0);
+			*exp_dec = k;
+			return;
+		}
+	}
+	u1_inside = (lower <= 4 * s);
+	w1_inside = (upper >= 4 * s + 4);
+	mid = 4 * s + 2;
+	round_up = (vb > mid) || (vb == mid && (s & 1) != 0);
+	*sig_dec = s + ((u1_inside != w1_inside) ? w1_inside : round_up);
+	*exp_dec = k;
+}
+
+/***********************************************************************
+**
+*/	static REBINT Dec_Digits(REBU64 sig_dec, REBINT exp_dec, REBINT max, REBYTE *digits, int *decpt)
+/*
+**		Writes the digits of sig_dec * 10^exp_dec (shortest digits of
+**		a value), rounded to max digits when there are more, without
+**		trailing zeros, and returns their count. Sets decpt like dtoa
+**		does: value = 0.digits * 10^decpt.
+**
+**		Returns 0 when the rounding would be a tie, which the shortest
+**		digits cannot settle (only the value can).
+**
+**		Rounding the shortest digits rounds the value the same way: if
+**		a midpoint (max + 1 digits) were between them, it would be a
+**		shorter (or a closer) form of the value than the shortest digits.
+**
+***********************************************************************/
+{
+	REBU64 p, rem;
 	REBINT n, len;
-
-	memcpy(&raw, &d, sizeof(raw));
-	sig_raw = raw & (((REBU64)1 << 52) - 1);
-	exp_raw = (u32)((raw >> 52) & 0x7FF);
-	if (exp_raw) {
-		sig_bin = sig_raw | ((REBU64)1 << 52);
-		exp_bin = (REBINT)exp_raw - 1023 - 52;
-	}
-	else { // subnormal
-		sig_bin = sig_raw;
-		exp_bin = 1 - 1023 - 52;
-	}
-
-	F64_Bin_To_Dec(sig_raw, exp_raw, sig_bin, exp_bin, &sig_dec, &exp_dec);
 
 	while (sig_dec % 10 == 0) {sig_dec /= 10; exp_dec++;}
 	n = Count_Digits(sig_dec);
@@ -1159,42 +1238,43 @@ static inline REBU64 U128_Round_To_Odd(REBU64 hi, REBU64 lo, REBU64 cp)
 
 /***********************************************************************
 **
-*/	REBLEN Emit_Decimal(REBYTE *cp, REBDEC d, REBFLG trim, REBYTE point, REBINT decimal_digits)
+*/	static REBINT Shortest_Digits(REBDEC d, REBINT max, REBYTE *digits, int *decpt)
 /*
+**		Dec_Digits of the shortest digits which read back as d
+**		(positive, finite).
+**
 ***********************************************************************/
 {
-#define MIN_DIGITS 1
-/* this is appropriate for 64-bit IEEE754 binary floating point format */
-#define MAX_DIGITS 17
-	
-	REBYTE *start = cp, *sig, *rve;
-	int e, sgn;
-	REBINT digits_obtained;
-	REBYTE shortest[24];
-	REBDEC a = d < 0 ? -d : d;
+	REBU64 raw, sig_raw, sig_bin, sig_dec;
+	u32 exp_raw;
+	REBINT exp_bin, exp_dec;
 
-	/* sanity checks */
-	if (decimal_digits < MIN_DIGITS) decimal_digits = MIN_DIGITS;
-	else if (decimal_digits > MAX_DIGITS) decimal_digits = MAX_DIGITS;
+	memcpy(&raw, &d, sizeof(raw));
+	sig_raw = raw & (((REBU64)1 << 52) - 1);
+	exp_raw = (u32)((raw >> 52) & 0x7FF);
+	if (exp_raw) {
+		sig_bin = sig_raw | ((REBU64)1 << 52);
+		exp_bin = (REBINT)exp_raw - 1023 - 52;
+	}
+	else { // subnormal
+		sig_bin = sig_raw;
+		exp_bin = 1 - 1023 - 52;
+	}
 
-	// With MAX_DIGITS (mold/all) the shortest digits which read back as
-	// d are used. With up to 15 digits, decimals are further apart than
-	// a double's ulp, so the shortest digits rounded to decimal_digits
-	// are what dtoa's mode 2 gives; not for subnormals (fewer bits).
-	// Zero, inf and nan use dtoa.
-	digits_obtained = 0;
-	if (a <= DBL_MAX && (
-		(decimal_digits == MAX_DIGITS && a > 0) ||
-		(decimal_digits <= 15 && a >= DBL_MIN)
-	))	digits_obtained = Shortest_Digits(a, decimal_digits, shortest, &e);
-	if (digits_obtained) {
-		sig = shortest;
-		sgn = d < 0;
-	}
-	else {
-		sig = (REBYTE *) dtoa (d, 2, decimal_digits, &e, &sgn, (char **) &rve);
-		digits_obtained = AS_INT(rve - sig);
-	}
+	F64_Bin_To_Dec(sig_raw, exp_raw, sig_bin, exp_bin, &sig_dec, &exp_dec);
+	return Dec_Digits(sig_dec, exp_dec, max, digits, decpt);
+}
+
+/***********************************************************************
+**
+*/	static REBLEN Emit_Digits(REBYTE *cp, const REBYTE *sig, REBINT digits_obtained, int e, int sgn, REBFLG trim, REBYTE point, REBINT decimal_digits)
+/*
+**		Lays out the digits of a decimal (dtoa style, value is
+**		0.sig * 10^e) with the sign, point, exponent and percent.
+**
+***********************************************************************/
+{
+	REBYTE *start = cp;
 
 	/* handle sign */
 	if (sgn) *cp++ = '-';
@@ -1272,3 +1352,86 @@ end:
 	*cp = 0;
 	return AS_REBLEN(cp - start);
 }
+
+/***********************************************************************
+**
+*/	REBLEN Emit_Decimal(REBYTE *cp, REBDEC d, REBFLG trim, REBYTE point, REBINT decimal_digits)
+/*
+***********************************************************************/
+{
+#define MIN_DIGITS 1
+/* this is appropriate for 64-bit IEEE754 binary floating point format */
+#define MAX_DIGITS 17
+	
+	REBYTE *sig, *rve;
+	int e, sgn;
+	REBINT digits_obtained;
+	REBYTE shortest[24];
+	REBDEC a = d < 0 ? -d : d;
+
+	/* sanity checks */
+	if (decimal_digits < MIN_DIGITS) decimal_digits = MIN_DIGITS;
+	else if (decimal_digits > MAX_DIGITS) decimal_digits = MAX_DIGITS;
+
+	// With MAX_DIGITS (mold/all) the shortest digits which read back as
+	// d are used. With up to 15 digits, decimals are further apart than
+	// a double's ulp, so the shortest digits rounded to decimal_digits
+	// are what dtoa's mode 2 gives; not for subnormals (fewer bits).
+	// Zero, inf and nan use dtoa.
+	digits_obtained = 0;
+	if (a <= DBL_MAX && (
+		(decimal_digits == MAX_DIGITS && a > 0) ||
+		(decimal_digits <= 15 && a >= DBL_MIN)
+	))	digits_obtained = Shortest_Digits(a, decimal_digits, shortest, &e);
+	if (digits_obtained) {
+		sig = shortest;
+		sgn = d < 0;
+	}
+	else {
+		sig = (REBYTE *) dtoa (d, 2, decimal_digits, &e, &sgn, (char **) &rve);
+		digits_obtained = AS_INT(rve - sig);
+	}
+	return Emit_Digits(cp, sig, digits_obtained, e, sgn, trim, point, decimal_digits);
+}
+
+/***********************************************************************
+**
+*/	REBLEN Emit_Float32(REBYTE *cp, float f, REBFLG trim, REBYTE point, REBINT decimal_digits)
+/*
+**		Like Emit_Decimal, for a float32 (pair! and float32! vector
+**		values). With 8 or more decimal_digits it uses the shortest
+**		digits which read back as the float32 (up to 9 of them), so
+**		mold/all round-trips. With fewer it rounds the exact value,
+**		like Emit_Decimal does.
+**
+***********************************************************************/
+{
+	u32 raw, sig_raw, exp_raw, sig_bin, sig_dec;
+	REBINT exp_bin, exp_dec, n;
+	int e;
+	REBYTE digits[16];
+
+	if (decimal_digits > MAX_DIGITS) decimal_digits = MAX_DIGITS;
+
+	memcpy(&raw, &f, sizeof(raw));
+	sig_raw = raw & (((u32)1 << 23) - 1);
+	exp_raw = (raw >> 23) & 0xFF;
+
+	// Zero, inf and nan as decimal:
+	if (decimal_digits < 8 || exp_raw == 0xFF || (raw << 1) == 0)
+		return Emit_Decimal(cp, (REBDEC)f, trim, point, decimal_digits);
+
+	if (exp_raw) {
+		sig_bin = sig_raw | ((u32)1 << 23);
+		exp_bin = (REBINT)exp_raw - 127 - 23;
+	}
+	else { // subnormal
+		sig_bin = sig_raw;
+		exp_bin = 1 - 127 - 23;
+	}
+	F32_Bin_To_Dec(sig_raw, exp_raw, sig_bin, exp_bin, &sig_dec, &exp_dec);
+	n = Dec_Digits(sig_dec, exp_dec, 9, digits, &e); // at most 9 digits, no rounding
+
+	return Emit_Digits(cp, digits, n, e, (int)(raw >> 31), trim, point, decimal_digits);
+}
+

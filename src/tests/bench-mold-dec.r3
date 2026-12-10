@@ -26,6 +26,8 @@ percent: make block! n  loop n [append percent to percent! random 1.0]
 pairs:   make block! n  loop n [append pairs as-pair random 1000.0 random 1000.0]
 vec:     make vector! [decimal! 64 100000]
 repeat i n [vec/:i: random 1000.0]
+vec32:   make vector! [float32! 100000]
+repeat i n [vec32/:i: random 1000.0]
 
 cases: [
 	"mold full precision decimals"     [mold full]
@@ -35,6 +37,9 @@ cases: [
 	"mold percents"                    [mold percent]
 	"mold pairs"                       [mold pairs]
 	"mold vector! of decimals"         [mold vec]
+	"mold vector! of float32"          [mold vec32]
+	"mold/all pairs"                   [mold/all pairs]
+	"mold/all vector! of float32"      [mold/all vec32]
 	"mold/all full precision decimals" [mold/all full]
 	"mold/all short decimals"          [mold/all short]
 	"form full precision decimals"     [form full]
