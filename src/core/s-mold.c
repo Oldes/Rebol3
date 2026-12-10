@@ -55,15 +55,35 @@ REBYTE *Char_Escapes;
 #define MAX_ESC_CHAR (0x60-1) // size of escape table
 #define IS_CHR_ESC(c) ((c) <= MAX_ESC_CHAR && Char_Escapes[c])
 
+// What molding a string does with each byte. A string series holds valid
+// UTF-8 (only ASCII when SER_UTF8 is not set), so a byte's class says
+// enough without decoding: the classes up to MC_CONT are copied as they
+// are, the others are counted by Sniff_UTF8 and escaped by Emit_Mold_Text.
+enum Mold_Char_Class {
+	MC_PLAIN,      // ASCII copied as it is
+	MC_LEAD,       // first byte of a char from U+00C0 (copied)
+	MC_CONT,       // continuation byte (copied, not a char of its own)
+	MC_BRACE_IN,   // {
+	MC_BRACE_OUT,  // }
+	MC_QUOTE,      // "
+	MC_NEWLINE,    // LF
+	MC_ESC,        // ^X escape (Char_Escapes)
+	MC_PAREN,      // ^(XX) escape: ^(1E) and ^(7F)
+	MC_C2,         // 0xC2 lead: U+0080..U+009F are ^(XX), the rest copied
+};
+static REBYTE Mold_Class[256];
+
 REBYTE *URL_Escapes;
 #define MAX_URL_CHAR (0x80-1)
 #define IS_URL_ESC(c)  ((c) <= MAX_URL_CHAR && (URL_Escapes[c] & ESC_URL))
 #define IS_FILE_ESC(c) ((c) <= MAX_URL_CHAR && (URL_Escapes[c] & ESC_FILE))
+#define IS_QFILE_ESC(c) ((c) <= MAX_URL_CHAR && (URL_Escapes[c] & ESC_QFILE))
 
 enum {
 	ESC_URL = 1,
 	ESC_FILE = 2,
 	ESC_EMAIL = 4,
+	ESC_QFILE = 8, // must be escaped even in quoted file notation %"..."
 };
 
 /***********************************************************************
@@ -220,6 +240,16 @@ enum {
 }
 
 
+static REBCNT Mold_Index(REBVAL *value)
+{
+	// 1-based index for the construction syntax (in chars for UTF-8 strings)
+	REBCNT idx = VAL_INDEX(value);
+	if (ANY_STR(value) && IS_UTF8_SERIES(VAL_SERIES(value))) {
+		if (idx > VAL_TAIL(value)) idx = VAL_TAIL(value);
+		idx = UTF8_Length(VAL_BIN_HEAD(value), idx);
+	}
+	return idx + 1;
+}
 /***********************************************************************
 **
 */  void Post_Mold(REBVAL *value, REB_MOLD *mold)
@@ -231,7 +261,7 @@ enum {
 {
 	if (VAL_INDEX(value)) {
 		Append_Byte(mold->series, ' ');
-		Append_Int(mold->series, VAL_INDEX(value)+1);
+		Append_Int(mold->series, Mold_Index(value));
 	}
 	if (GET_MOPT(mold, MOPT_MOLD_ALL)) Append_Byte(mold->series, ')');
 }
@@ -416,6 +446,118 @@ STOID Mold_Char(REBSER *dst, REBU32 chr, REBOOL molded)
 	STR_TERM(dst);
 }
 
+STOID Sniff_UTF8(const REBYTE *bp, const REBYTE *ep, REB_STRF *sf)
+{
+	// Counts what Sniff_String counts, for a whole string without a mold
+	// limit. Runs of plain ASCII are only skipped over.
+	const REBYTE *rs;
+	REBLEN chars = 0;
+
+	sf->bytes = (REBLEN)(ep - bp);
+	while (bp < ep) {
+		rs = bp;
+		while (bp < ep && Mold_Class[*bp] == MC_PLAIN) bp++;
+		chars += (REBLEN)(bp - rs);
+		if (bp >= ep) break;
+
+		switch (Mold_Class[*bp]) {
+		case MC_CONT:
+			bp++;
+			continue;  // part of the char before
+		case MC_LEAD:
+			sf->has_unicode = 1;
+			break;
+		case MC_C2:
+			if (bp + 1 < ep && bp[1] < 0xA0) sf->paren += 3;  // 2 bytes become ^(XX)
+			else sf->has_unicode = 1;
+			break;
+		case MC_BRACE_IN:
+			sf->brace_in++;
+			break;
+		case MC_BRACE_OUT:
+			sf->brace_out++;
+			if (sf->brace_out > sf->brace_in) sf->malign++;
+			break;
+		case MC_QUOTE:
+			sf->quote++;
+			break;
+		case MC_NEWLINE:
+			sf->newline++;
+			break;
+		case MC_ESC:
+			sf->escape++;
+			break;
+		case MC_PAREN:
+			sf->paren += 4;
+			break;
+		}
+		chars++;
+		bp++;
+	}
+	sf->chars = chars;
+	if (sf->brace_in != sf->brace_out) sf->malign++;
+}
+
+static REBYTE *Emit_Mold_Text(REBYTE *dp, const REBYTE *bp, const REBYTE *ep, REBOOL braced, REBOOL malign)
+{
+	// The text of a string between its delimiters, as Emit_Mold_Char
+	// would write it char by char. Runs of bytes which need no escape are
+	// copied at once.
+	const REBYTE *rs;
+	REBYTE c;
+
+	while (bp < ep) {
+		rs = bp;
+		while (bp < ep && Mold_Class[*bp] <= MC_CONT) bp++;
+		if (bp > rs) {
+			memcpy(dp, rs, bp - rs);
+			dp += bp - rs;
+			if (bp >= ep) break;
+		}
+		c = *bp++;
+		switch (Mold_Class[c]) {
+		case MC_C2:
+			if (*bp < 0xA0) {  // U+0080..U+009F
+				*dp++ = '^';
+				*dp++ = '(';
+				dp = Form_Hex2(dp, *bp++);
+				*dp++ = ')';
+			}
+			else {
+				*dp++ = c;
+				*dp++ = *bp++;
+			}
+			break;
+		case MC_BRACE_IN:
+		case MC_BRACE_OUT:
+			if (braced && malign) *dp++ = '^';
+			*dp++ = c;
+			break;
+		case MC_NEWLINE:
+			if (braced) *dp++ = c;
+			else { *dp++ = '^'; *dp++ = '/'; }
+			break;
+		case MC_QUOTE:
+			if (!braced) *dp++ = '^';  // a quoted string never holds one
+			*dp++ = c;
+			break;
+		case MC_ESC:
+			*dp++ = '^';
+			*dp++ = Char_Escapes[c];
+			break;
+		case MC_PAREN:
+			*dp++ = '^';
+			*dp++ = '(';
+			dp = Form_Hex2(dp, c);
+			*dp++ = ')';
+			break;
+		}
+	}
+	return dp;
+}
+
+STOID Mold_String_Limited(REBSER *ser, REBCNT idx, REB_MOLD *mold);
+
 STOID Mold_String_Series(REBVAL *value, REB_MOLD *mold)
 {
 	REBSER *ser = VAL_SERIES(value);
@@ -424,17 +566,53 @@ STOID Mold_String_Series(REBVAL *value, REB_MOLD *mold)
 	const REBYTE *bp;
 	const REBYTE *ep;
 	REBYTE *dp;
-	REBU32 c;
 	REBLEN dlen;
-	REBYTE *dend;
+	REBOOL braced;
 
 	// Empty string:
 	if (idx >= VAL_TAIL(value)) {
 		Append_Bytes(mold->series, "\"\"");  //Trap0(RE_PAST_END);
 		return;
 	}
-	
-	if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
+
+	if (MOLD_HAS_LIMIT(mold)) {
+		if (!MOLD_OVER_LIMIT(mold)) Mold_String_Limited(ser, idx, mold);
+		return;
+	}
+
+	bp = STR_SKIP(ser, idx);
+	ep = STR_TAIL(ser);
+	Sniff_UTF8(bp, ep, &sf);
+	if (sf.has_unicode)
+		UTF8_SERIES(mold->series); // Mark mold result as UTF8.
+
+	// A short one is emitted as "string", otherwise as {string}:
+	braced = !(sf.chars <= MAX_QUOTED_STR && sf.quote == 0 && sf.newline < 3);
+	if (braced) {
+		if (!sf.malign) sf.brace_in = sf.brace_out = 0;
+		dlen = sf.bytes + sf.brace_in + sf.brace_out + sf.escape + sf.paren + 2;
+	}
+	else {
+		dlen = sf.bytes + sf.newline + sf.escape + sf.paren + 2;
+	}
+	dp = Prep_Mold_Series(mold, dlen);
+	*dp++ = braced ? '{' : '"';
+	dp = Emit_Mold_Text(dp, bp, ep, braced, sf.malign != 0);
+	*dp++ = braced ? '}' : '"';
+	*dp = 0;
+}
+
+STOID Mold_String_Limited(REBSER *ser, REBCNT idx, REB_MOLD *mold)
+{
+	// Molding with a limit (mold/part) counts chars and cuts the output,
+	// so it decodes the string char by char.
+	REB_STRF sf = {0};
+	const REBYTE *bp;
+	const REBYTE *ep;
+	REBYTE *dp;
+	REBU32 c;
+	REBLEN dlen;
+	REBYTE *dend;
 
 	Sniff_String(ser, idx, &sf, mold);
 	if (sf.has_unicode)
@@ -536,7 +714,7 @@ STOID Mold_All_Constr_String(REBVAL *value, REB_MOLD *mold)
 	// post...
 	if (VAL_INDEX(value)) {
 		Append_Byte(mold->series, ' ');
-		Append_Int(mold->series, VAL_INDEX(value) + 1);
+		Append_Int(mold->series, Mold_Index(value));
 	}
 	Append_Byte(mold->series, ')');
 }
@@ -614,28 +792,38 @@ STOID Mold_File(REBVAL *value, REB_MOLD *mold)
 	REBCNT len = VAL_LEN(value);
 	const REBYTE *bp;
 	REBCNT bytes = len;
+	REBCNT esc = 0;   // chars escaped in %file notation
+	REBCNT qesc = 0;  // chars escaped in %"file" notation
+	REBOOL quote;
 
-
-	// Compute extra space needed for hex encoded characters:
+	// Count chars which must be hex encoded in each notation:
 	bp = VAL_DATA(value);
 	while (bytes > 0) {
 		c = UTF8_Decode_Codepoint(&bp, &bytes);
-		if (IS_FILE_ESC(c)) len += 2;
+		if (IS_FILE_ESC(c))  esc++;
+		if (IS_QFILE_ESC(c)) qesc++;
 	}
 
-	len++; // room for % at start
+	// Use %"..." when some chars may stay literal only inside quotes (space, ()[]{}<>),
+	// or when the file is just a colon (%: is a set-word).
+	// (ESC_QFILE chars are a subset of ESC_FILE chars)
+	quote = (esc > qesc) || (len == 1 && VAL_DATA(value)[0] == ':');
+
+	len += 1 + (quote ? 2 + 2 * qesc : 2 * esc); // % (+ quotes) + hex escapes
 
 	dp = Prep_Mold_Series(mold, len);
 	*dp++ = '%';
+	if (quote) *dp++ = '"';
 
 	// reset input
 	bp = VAL_DATA(value);
 	bytes = VAL_LEN(value);
 	while (bytes > 0) {
 		c = UTF8_Decode_Codepoint(&bp, &bytes);
-		if (IS_FILE_ESC(c)) dp = Form_Hex_Esc(dp, c);  // c => %xx
+		if (quote ? IS_QFILE_ESC(c) : IS_FILE_ESC(c)) dp = Form_Hex_Esc(dp, c);  // c => %xx
 		else dp += Encode_UTF8_Char(dp, c);
 	}
+	if (quote) *dp++ = '"';
 	*dp = 0; // tail already set from Prep.
 }
 
@@ -749,7 +937,7 @@ STOID Mold_Block_Series(REB_MOLD *mold, REBSER *series, REBCNT index, REBYTE *se
 
 	if (!sep) sep = b_cast("[]");
 
-	if (IS_END(value)) {
+	if (SERIES_TAIL(series) <= index) { // empty
 		Append_Bytes(out, cs_cast(sep));
 		return;
 	}
@@ -765,12 +953,15 @@ STOID Mold_Block_Series(REB_MOLD *mold, REBSER *series, REBCNT index, REBYTE *se
 	Set_Block(value, series);
 
 	if (sep[1]) {
-		Append_Byte(out, sep[0]);
+		Append_Byte(out, sep[0]); // Opening bracket.
 	}
-//	else out->tail--;  // why?????
+
+	// I'm not using the original IS_END macro because the series may be sliced (and thus not null-terminated).
+	// SERIES_TAIL value is validated above.
+	REBLEN len = SERIES_TAIL(series) - index;
 
 	value = BLK_SKIP(series, index);
-	while (NOT_END(value)) {
+	while (len-- > 0) {
 		// check if we can end sooner with molding..
 		if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
 		if (VAL_GET_LINE(value)) {
@@ -786,7 +977,7 @@ STOID Mold_Block_Series(REB_MOLD *mold, REBSER *series, REBCNT index, REBYTE *se
 		line_flag = TRUE;
 		Mold_Value(mold, value, TRUE);
 		value++;
-		if (NOT_END(value))
+		if (len > 0)
 			Append_Byte(out, (sep[0] == '/') ? '/' : ' ');
 	}
 
@@ -834,10 +1025,14 @@ STOID Mold_Block(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 
 
 	if (all) {
+		REBOOL was_all = GET_MOPT(mold, MOPT_MOLD_ALL);
 		SET_FLAG(mold->opts, MOPT_MOLD_ALL);
 		Pre_Mold(value, mold); // #(block! part
 		Mold_Block_Series(mold, VAL_SERIES(value), 0, 0);
 		Post_Mold(value, mold);
+		// Construction syntax may be forced only for this value (special path cases),
+		// so don't let it leak to the values which follow.
+		if (!was_all) CLR_FLAG(mold->opts, MOPT_MOLD_ALL);
 	}
 	else
 	{
@@ -883,13 +1078,24 @@ STOID Mold_Block(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 	}
 }
 
-STOID Mold_Hash(REBVAL *value, REB_MOLD *mold, REBFLG molded) {
-	Pre_Mold(value, mold); // #(hash! part
-	Mold_Block_Series(mold, VAL_SERIES(value), VAL_INDEX(value), 0);
-	if (GET_MOPT(mold, MOPT_MOLD_ALL))
-		Post_Mold(value, mold);
-	else
-		End_Mold(mold);
+STOID Mold_Hash(REBVAL *value, REB_MOLD *mold)
+{
+	// Always uses the construction syntax: #(hash! [...])
+	// With /all the whole series is molded followed by the index (if not at head),
+	// else only values from the current position.
+	REBOOL all = GET_MOPT(mold, MOPT_MOLD_ALL);
+
+	// Reset index if it is over series tail
+	if (VAL_INDEX(value) > VAL_TAIL(value))
+		VAL_INDEX(value) = VAL_TAIL(value);
+
+	Emit(mold, "#(T ", value);
+	Mold_Block_Series(mold, VAL_SERIES(value), all ? 0 : VAL_INDEX(value), 0);
+	if (all && VAL_INDEX(value)) {
+		Append_Byte(mold->series, ' ');
+		Append_Int(mold->series, Mold_Index(value));
+	}
+	Append_Byte(mold->series, ')');
 }
 
 STOID Mold_Simple_Block(REB_MOLD *mold, REBVAL *block, REBCNT len)
@@ -1019,6 +1225,8 @@ STOID Mold_Map(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 
 	// Prevent endless mold loop:
 	if (Find_Same_Block(MOLD_LOOP, value) > 0) {
+		// Value containing itself cannot be expressed in the construction syntax
+		if (all) Trap1(RE_RECURSIVE_VALUE, Get_Type(VAL_TYPE(value)));
 		Append_Bytes(mold->series, "#[...]");
 		return;
 	}
@@ -1083,13 +1291,16 @@ STOID Form_Object(REBVAL *value, REB_MOLD *mold)
 	Remove_Last(MOLD_LOOP);
 }
 
-STOID Mold_Object(REBVAL *value, REB_MOLD *mold)
+STOID Mold_Object_Block(REBVAL *value, REB_MOLD *mold, REBOOL no_none)
 {
+	// Mold words and values of the object as a block: [word: value ...]
+	// Hidden words are not included; none values are skipped when requested.
 	REBSER *wser;
 	REBVAL *words;
 	REBVAL *vals; // first value is context
 	REBCNT n;
 	REBOOL indented = !GET_MOPT(mold, MOPT_INDENT);
+	REBOOL first = TRUE;
 
 	ASSERT(VAL_OBJ_FRAME(value), RP_NO_OBJECT_FRAME);
 
@@ -1100,12 +1311,12 @@ STOID Mold_Object(REBVAL *value, REB_MOLD *mold)
 
 	vals  = VAL_OBJ_VALUES(value); // first value is context
 
-	Pre_Mold(value, mold);
-
 	Append_Byte(mold->series, '[');
 
 	// Prevent infinite looping:
 	if (Find_Same_Block(MOLD_LOOP, value) > 0) {
+		// Value containing itself cannot be expressed in the construction syntax
+		if (GET_MOPT(mold, MOPT_MOLD_ALL)) Trap1(RE_RECURSIVE_VALUE, Get_Type(VAL_TYPE(value)));
 		Append_Bytes(mold->series, "...]");
 		return;
 	}
@@ -1115,12 +1326,13 @@ STOID Mold_Object(REBVAL *value, REB_MOLD *mold)
 	for (n = 1; n < SERIES_TAIL(wser); n++) {
 		if (
 			!VAL_GET_OPT(words+n, OPTS_HIDE) &&
-			((VAL_TYPE(vals+n) > REB_NONE) || !GET_MOPT(mold, MOPT_NO_NONE))
+			((VAL_TYPE(vals+n) > REB_NONE) || !(no_none || GET_MOPT(mold, MOPT_NO_NONE)))
 		){
 			if(indented)
 				New_Indented_Line(mold);
-			else if (n > 1)
+			else if (!first)
 				Append_Byte(mold->series, ' ');
+			first = FALSE;
 
 			Append_UTF8(mold->series, Get_Sym_Name(VAL_WORD_SYM(words+n)), -1);
 			//Print("Slot: %s", Get_Sym_Name(VAL_WORD_SYM(words+n)));
@@ -1137,8 +1349,46 @@ STOID Mold_Object(REBVAL *value, REB_MOLD *mold)
 	mold->indent--;
 	if (indented) New_Indented_Line(mold);
 	Append_Byte(mold->series, ']');
-	End_Mold(mold);
 	Remove_Last(MOLD_LOOP);
+}
+
+STOID Mold_Object(REBVAL *value, REB_MOLD *mold)
+{
+	Pre_Mold(value, mold);
+	Mold_Object_Block(value, mold, FALSE);
+	if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
+	End_Mold(mold);
+}
+
+STOID Mold_Module(REBVAL *value, REB_MOLD *mold)
+{
+	// Module is molded as its spec (header) and body (words and values):
+	//     make module! [[title: "..." ...] [word: value ...]]
+	// Only used (not none) fields of the spec are included.
+	REBVAL spec;
+	REBOOL indented = !GET_MOPT(mold, MOPT_INDENT);
+
+	Pre_Mold(value, mold);
+	Append_Byte(mold->series, '[');
+	mold->indent++;
+
+	if (indented) New_Indented_Line(mold);
+	if (VAL_MOD_SPEC(value)) {
+		SET_OBJECT(&spec, VAL_MOD_SPEC(value));
+		Mold_Object_Block(&spec, mold, TRUE);
+	}
+	else Append_Bytes(mold->series, "[]");
+	if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
+
+	if (indented) New_Indented_Line(mold);
+	else Append_Byte(mold->series, ' ');
+	Mold_Object_Block(value, mold, FALSE);
+	if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
+
+	mold->indent--;
+	if (indented) New_Indented_Line(mold);
+	Append_Byte(mold->series, ']');
+	End_Mold(mold);
 }
 
 STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
@@ -1218,11 +1468,23 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 	REBYTE buf[60];
 	REBINT len;
 	REBSER *ser = mold->series;
+	REBVAL snapped;
 
 	CHECK_STACK(&len);
 
 	ASSERT2(SERIES_WIDE(mold->series) == sizeof(REBUNI), RP_BAD_SIZE);
 	ASSERT2(ser, RP_NO_BUFFER);
+
+	// Index may be inside of a multi-byte sequence (invalidated by a modification
+	// made through another reference), use a value with a valid index instead.
+	if (ANY_STR(value) && VAL_INDEX(value) < VAL_TAIL(value)) {
+		REBCNT idx = Val_Str_Index(value);
+		if (idx != VAL_INDEX(value)) {
+			snapped = *value;
+			VAL_INDEX(&snapped) = idx;
+			value = &snapped;
+		}
+	}
 
 	// Special handling of string series: {
 	if (ANY_STR(value) && !IS_TAG(value)) { // tag! has different rules!
@@ -1277,12 +1539,11 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 		break;
 
 	case REB_PAIR:
-		len = Emit_Decimal(buf, VAL_PAIR_X(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
+		// Both coordinates fit the buffer, so they are appended at once.
+		len = Emit_Float32(buf, VAL_PAIR_X(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
+		buf[len++] = 'x';
+		len += Emit_Float32(buf + len, VAL_PAIR_Y(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
 		Append_Bytes_Len(ser, buf, len);
-		Append_Byte(ser, 'x');
-		len = Emit_Decimal(buf, VAL_PAIR_Y(value), DEC_MOLD_MINIMAL, Punctuation[PUNCT_DOT], mold->digits/2);
-		Append_Bytes_Len(ser, buf, len);
-		//Emit(mold, "IxI", VAL_PAIR_X(value), VAL_PAIR_Y(value));
 		break;
 
 	case REB_TUPLE:
@@ -1325,18 +1586,22 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 		break;
 
 	case REB_EMAIL:
-	case REB_URL:
+	case REB_URL: {
+		REBYTE c0 = VAL_DATA(value)[0];
 		if ((GET_MOPT(mold, MOPT_MOLD_ALL) && VAL_INDEX(value) != 0)
 			|| VAL_TAIL(value) == 0
 			|| NOT_FOUND == Find_Str_Char(VAL_SERIES(value), 0, 0,
 				VAL_TAIL(value), 1, VAL_TYPE(value) == REB_EMAIL ? '@' : ':', 0)
-			|| VAL_DATA(value)[0] == '%')
+			|| c0 == '%'
+			|| (VAL_TYPE(value) == REB_EMAIL
+				&& (c0 == '#' || c0 == '\'' || c0 == ':' || c0 == '<')))
 		{
 			Mold_All_Constr_String(value, mold);
 			return;
 		}
 		Mold_Url(value, mold);
 		break;
+	}
 
 	case REB_TAG:
 		if (GET_MOPT(mold, MOPT_MOLD_ALL)
@@ -1458,8 +1723,12 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 		Mold_Function(value, mold);
 		break;
 
-	case REB_OBJECT:
 	case REB_MODULE:
+		if (!molded) Form_Object(value, mold);
+		else Mold_Module(value, mold);
+		break;
+
+	case REB_OBJECT:
 	case REB_PORT:
 		if (!molded) Form_Object(value, mold);
 		else Mold_Object(value, mold);
@@ -1479,21 +1748,10 @@ STOID Mold_Error(REBVAL *value, REB_MOLD *mold, REBFLG molded)
 
 	case REB_HASH:
 		if (molded)
-			Mold_Hash(value, mold, molded);
+			Mold_Hash(value, mold);
 		else
 			Form_Block_Series(VAL_SERIES(value), VAL_INDEX(value), mold, 0);
 		break;
-
-	case REB_GOB:
-	{
-		REBSER *blk;
-		Pre_Mold(value, mold);
-		blk = Gob_To_Block(VAL_GOB(value));
-		Mold_Block_Series(mold, blk, 0, 0);
-		End_Mold(mold);
-	}
-		break;
-
 	
 	case REB_EVENT:
 		Mold_Event(value, mold);
@@ -1719,6 +1977,7 @@ append:
 	REBYTE *cp;
 	REBYTE c;
 	REBYTE *dc;
+	REBCNT n;
 
 	Set_Root_Series(TASK_MOLD_LOOP, Make_Block(size/10), cb_cast("mold loop"));
 	Set_Root_Series(TASK_BUF_MOLD, Make_Binary(size), cb_cast("mold buffer"));
@@ -1730,6 +1989,17 @@ append:
 	Char_Escapes[LF]  = '/';
 	Char_Escapes['"'] = '"';
 	Char_Escapes['^'] = '^';
+
+	for (n = 0; n < 0x80; n++) Mold_Class[n] = IS_CHR_ESC(n) ? MC_ESC : MC_PLAIN;
+	for (n = 0x80; n < 0xC0; n++) Mold_Class[n] = MC_CONT;
+	for (n = 0xC0; n < 0x100; n++) Mold_Class[n] = MC_LEAD;
+	Mold_Class['{']  = MC_BRACE_IN;
+	Mold_Class['}']  = MC_BRACE_OUT;
+	Mold_Class['"']  = MC_QUOTE;
+	Mold_Class[LF]   = MC_NEWLINE;
+	Mold_Class[0x1E] = MC_PAREN;  // would be ^^, which reads as an escaped caret
+	Mold_Class[0x7F] = MC_PAREN;
+	Mold_Class[0xC2] = MC_C2;
 	
 	URL_Escapes = cp = Make_CMem(MAX_URL_CHAR+1); // cleared
 	// escape all chars from #"^(00)" to #"^(20)"
@@ -1743,10 +2013,15 @@ append:
 	// so include also folowing chars for url escaping...
 	URL_Escapes['\x60'] |= ESC_URL;
 	URL_Escapes['\x7C'] |= ESC_URL;
-	// required file escaping... https://github.com/Oldes/Rebol-issues/issues/2491
-	URL_Escapes['\x3A'] |= ESC_FILE;
-	//URL_Escapes['\x40'] |= ESC_FILE;
-	
+
+	// colon is not escaped in files (the lexer accepts it), file ":" is molded as %":"
+	//URL_Escapes['\x3A'] |= ESC_FILE;
+
+	// chars which must be escaped also in quoted file notation %"..."
+	// (control chars, quote, and chars with special meaning inside quoted file)
+	for (c = 0; c < ' '; c++) cp[c] |= ESC_QFILE;
+	dc = b_cast("\"%;\x5C\x5E\x7F");
+	for (c = (REBYTE)LEN_BYTES(dc); c > 0; c--) URL_Escapes[*dc++] |= ESC_QFILE;
 }
 
 

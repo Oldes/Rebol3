@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %crypt-port-gcm-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+    type:    private
 ]
 
 ~~~start-file~~~ "Crypt port (GCM)"
@@ -558,7 +559,7 @@ decrypt-tests: [
                 modify port 'aad-length length? :aad
                 write port :aad
                 write port :src
-                result: read port
+                result: any [read port #{}] ;; none when there is no output yet
                 tagcmp: take port
                 --assert all [
                     res = result
@@ -584,12 +585,14 @@ decrypt-tests: [
                 modify port 'tag-length length? :tag
                 modify port 'aad-length length? :aad
                 write port :aad
-                write port :src
-                result: read port
-                tagcmp: take port
+                ;; the input is the ciphertext followed by the tag, checked on TAKE
+                --assert res = take write port join src tag
+                ;; a modified tag is refused
+                modify port 'iv :iv
+                write port :aad
                 --assert all [
-                    res = result
-                    tag = tagcmp
+                    error? e: try [take write port rejoin [src copy/part tag (length? tag) - 1 (last tag) xor 1]]
+                    e/id = 'crypt-auth
                 ]
             ]
             close port

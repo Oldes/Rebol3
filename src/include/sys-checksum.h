@@ -133,3 +133,20 @@ void XXH128_Finish(void* c, REBYTE* md);
 int  XXH128_CtxSize(void);
 
 #endif
+
+/***********************************************************************
+**
+**  Checksum registry (n-strings.c)
+**
+***********************************************************************/
+typedef struct rebol_checksum_method {
+	REBCNT sym;                                        // canonical word
+	REBCSP spec;
+	REBYTE *(*digest)(REBYTE *, REBCNT, REBYTE *);     // optional one-shot
+	REBFLG builtin;                                    // not (yet) replaced by an extension
+} REBCSM;
+
+// A pointer from Find_Checksum is valid only until the next registration.
+REBCSM *Find_Checksum(REBCNT sym);
+void Checksum_Digest(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *out);
+void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, REBCNT keylen, REBYTE *out);

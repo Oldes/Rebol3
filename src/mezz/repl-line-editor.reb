@@ -3,8 +3,8 @@ Rebol [
 	Purpose: {Reusable line editor}
 	Name:    line-editor
 	Type:    module
-	Version: 0.3.0
-	Date:    6-May-2026
+	Version: 0.3.4
+	Date:    9-Dec-2026
 	Needs:   3.21.18
 	exports: [line-editor!]
 ]
@@ -18,6 +18,7 @@ line-editor!: context [
 	prev-col: col: 0
 	history: clear []
 	current-key: _
+	more?: false ;; more keys are pending (e.g. pasted text); output waits for the last one
 	console-ctx: context []
 	ansi: system/options/ansi
 
@@ -30,15 +31,31 @@ line-editor!: context [
 			try [append history load system/options/data/.repl-history]
 		]
 		system/console/current: context? 'parent-console
-		if string? :banner [print banner]
-		prin prompt
+		if string? :banner [out ajoin [banner LF]]
+		out prompt
+	]
+	bind-code: func [
+		"Binds console code, innermost context last."
+		code [block!]
+		/local index
+	][
+		code: bind code system/contexts/lib   ;; core values
+		code: bind code system/contexts/user  ;; e.g. values from startup scripts
+		index: 1 + length? console-ctx
+		code: bind/set code console-ctx       ;; per console session values
+		;; new console words start off with their outer value, if any
+		resolve/only console-ctx system/contexts/user index
+		resolve/only console-ctx lib index
+		code
 	]
 
 	;-- Main callbacks ---
 	on-key: func[key /local tmp][
 		current-key: key
 		prev-col: col
-		clear buffer
+		;; Enter evaluates, and the evaluation writes to the terminal directly,
+		;; so everything before it must be written first.
+		if key = #"^M" [more?: false]
 		switch/default key [
 			#"^M"         [ on-enter  ]
 			#"^-" backtab [ on-tab    ]
@@ -74,7 +91,7 @@ line-editor!: context [
 				]
 			]
 			#"^C" [
-				print ajoin [clear-newline ansi/magenta "(CTRL+C)"]
+				out ajoin [clear-newline ansi/magenta "(CTRL+C)" LF]
 				on-exit
 				break
 			]
@@ -144,7 +161,7 @@ line-editor!: context [
 	]
 	on-enter: does [
 		if empty? line [
-			prin ajoin [unless multiline [clear-line] clear-newline prompt]
+			out ajoin [unless multiline [clear-line] clear-newline prompt]
 			exit
 		]
 		if line != first history: head history [
@@ -154,14 +171,12 @@ line-editor!: context [
 	]
 	on-line: does [
 		result: try [transcode code: line]
-		prin clear-newline
+		out clear-newline
 		either error? :result [
 			;; It's an error from transcode, no need to show the stack!
 			unset in :result 'where
 		][
-			code: bind result system/contexts/lib  ;; core values
-			code: bind code system/contexts/user   ;; e.g. values from startup scripts
-			code: bind/set code console-ctx        ;; per console session values
+			code: bind-code result
 			;; Evaluate code with protection from all errors and quit.
 			set/any 'result try/all [ catch/quit code ]
 			if system/state/quit? [
@@ -182,6 +197,10 @@ line-editor!: context [
 				if molded/length > result-limit [ append trim/tail molded "^[[m…" ]
 				emit [ansi/green "== " ansi/bright-green molded LF LF]
 			]
+			all [error? :result  result/id = 'halt][
+				;; interrupted (CTRL+C, or e.g. a window's interrupt binding)
+				emit [clear-line ansi/magenta "(interrupted)" ansi/reset LF LF]
+			]
 			error? :result [
 				;; ignore stack values after first `catch`
 				if block? select :result 'where [clear find result/where 'catch]
@@ -191,7 +210,7 @@ line-editor!: context [
 				]
 				emit LF
 			]
-			unset? :result [prin LF] ; ignored
+			unset? :result [out LF] ; ignored
 		]
 		unset 'result
 		emit [clear-line prompt]
@@ -229,6 +248,15 @@ line-editor!: context [
 	;-- Private editor functions ---
 
 	emit: func[s][append buffer either block? s [ajoin s][s]]
+
+	;; Editor output goes to the console port itself, so it is not caught
+	;; by a redirected `system/ports/output` (which gets only user output).
+	;; It is collected in the buffer while more keys are pending, so pasted
+	;; text is written at once, not key by key.
+	out: func[s [string! char!]][
+		append buffer s
+		unless any [more?  empty? buffer][write system/ports/input take/all buffer]
+	]
 
 	prompt-width: function/with [][
 		either prev-prompt == prompt [ width ][
@@ -279,7 +307,7 @@ line-editor!: context [
 	flush: does [
 		;; Move cursor only if really changed its position.
 		if prev-col != col [skip-to col]
-		prin take/all buffer
+		out "" ;; writes the buffer, unless more keys are pending
 	]		
 
 	;---- Constants ----
@@ -325,7 +353,7 @@ line-editor!: context [
 		;	clear skip txt max-cols - 2
 		;	append txt "…^[[m"
 		;]
-		prin ajoin [
+		out ajoin [
 			LF clear-down ansi/gray txt ansi/reset move-up "^[[" (prompt-width + col + 1) #"G"
 		]
 	]
@@ -333,7 +361,7 @@ line-editor!: context [
 	hide-status: does [
 		if status? [
 			status?: off
-			prin "^[[1B^[[1K^[[J^[[1A" ;= move-down, clear-to-pos, clear-down, move-up
+			out "^[[1B^[[1K^[[J^[[1A" ;= move-down, clear-to-pos, clear-down, move-up
 		]
 	]
 ]

@@ -1,8 +1,8 @@
 Rebol [
 	Title:   "Rebol Console"
 	Purpose: {Rebol Console with multiline input and TAB completion}
-	Version: 0.4.0
-	Date:    27-May-2026
+	Version: 0.4.3
+	Date:    8-Dec-2026
 	Needs:   3.21.18
 	type:    module
 	name:    rebol-console
@@ -16,10 +16,20 @@ rebol-console: function [
 	/with "Customize the console by overriding line-editor! defaults."
 	 spec [block!]
 ][
-	unless tty? [exit] ;; start console only if input is available!
+	;; start console only if input is available: a terminal, or a custom
+	;; input port (e.g. a terminal in a window), which supplies the keys
+	port: system/ports/input
+	unless any [tty?  all [port? port  'console <> port/scheme/name]] [exit]
 	editor: make line-editor! any [spec default-spec]
 	editor/init
-	forever [ editor/on-key read-key ]
+	keys: []
+	forever [
+		;; All pending keys are taken at once (e.g. pasted text) and the
+		;; output is written after the last one of them.
+		if empty? keys [keys: read-key/all]
+		editor/more?: 1 < length? keys
+		editor/on-key take keys
+	]
 ]
 
 acceptable-code: function/with [
@@ -103,7 +113,7 @@ default-spec: [
 				]
 			]
 		][
-			prin next-line
+			out next-line
 			result: system/state/last-error
 			on-result
 		]
@@ -162,10 +172,10 @@ default-spec: [
 			]
 			;; It's an error from transcode, no need to show the stack!
 			unset in :result 'where
-			prin next-line
+			out next-line
 			reset-multiline
 		][
-			prin next-line
+			out next-line
 			if multiline [ reset-multiline ]
 			index: 1 + length? console-ctx        ;; optimization (only new words)
 			code: bind/new result console-ctx     ;; extend current console's context with new words

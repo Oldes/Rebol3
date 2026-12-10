@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2025 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,7 +21,7 @@
 ************************************************************************
 **
 **  Module:  n-crypt.c
-**  Summary: native functions for data sets
+**  Summary: native functions for cryptography
 **  Section: natives
 **  Author:  Oldes, Cyphre
 **  Notes:
@@ -40,10 +40,80 @@
 #include "sys-chacha20.h"
 #include "sys-poly1305.h"
 #endif
+#ifdef INCLUDE_MLKEM
+#include "sys-mlkem.h"
+#endif
 
 
 static mbedtls_entropy_context entropy;
 static mbedtls_ctr_drbg_context ctr_drbg;
+static REBOOL ctr_drbg_seeded = FALSE;
+
+static REBOOL Seed_Ctr_Drbg(void);
+
+
+/***********************************************************************
+**
+*/	int Crypt_Random(void *ctx, unsigned char *output, size_t len)
+/*
+**		Fills the buffer with cryptographically secure random bytes from
+**		the shared CTR-DRBG. Never raises an error: returns 0 on success.
+**		Has the mbedtls f_rng signature; ctx is ignored (pass NULL), as
+**		there is just the shared CTR-DRBG.
+**
+***********************************************************************/
+{
+	size_t n;
+	int err;
+	UNUSED(ctx);
+	if (!ctr_drbg_seeded && !Seed_Ctr_Drbg())
+		return MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
+	while (len > 0) {
+		// a single request is limited by MBEDTLS_CTR_DRBG_MAX_REQUEST
+		n = MIN(len, MBEDTLS_CTR_DRBG_MAX_REQUEST);
+		if ((err = mbedtls_ctr_drbg_random(&ctr_drbg, output, n))) return err;
+		output += n;
+		len    -= n;
+	}
+	return 0;
+}
+
+/***********************************************************************
+**
+*/	void Crypt_Random_Bytes(REBYTE *dest, REBCNT length)
+/*
+**		Same as Crypt_Random, but raises an error on failure.
+**
+***********************************************************************/
+{
+	if (Crypt_Random(NULL, dest, length)) Trap0(RE_FEATURE_NA);
+}
+
+
+/***********************************************************************
+**
+*/	static REBOOL Seed_Ctr_Drbg(void)
+/*
+**		Initializes and seeds the shared CTR-DRBG from OS entropy.
+**		May be called lazily if secure random data is requested
+**		before Init_Crypt (or if the initial seeding failed).
+**
+***********************************************************************/
+{
+	const char *pers = "rebol";
+
+	if (ctr_drbg_seeded) return TRUE;
+
+	mbedtls_ctr_drbg_free(&ctr_drbg);
+	mbedtls_entropy_free(&entropy);
+	mbedtls_ctr_drbg_init(&ctr_drbg);
+	mbedtls_entropy_init(&entropy);
+
+	ctr_drbg_seeded = (0 == mbedtls_ctr_drbg_seed(
+		&ctr_drbg, mbedtls_entropy_func, &entropy,
+		(const unsigned char *)pers, strlen(pers)));
+	return ctr_drbg_seeded;
+}
 
 
 /***********************************************************************
@@ -58,13 +128,8 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 
 	mbedtls_platform_set_calloc_free(Make_Managed_CMem, Free_Managed_CMem);
 
-	mbedtls_ctr_drbg_init(&ctr_drbg);
-	mbedtls_entropy_init(&entropy);
-	const char *pers = "rebol";
+	Seed_Ctr_Drbg(); // failure is reported on first use of secure random data
 
-	mbedtls_ctr_drbg_seed(
-		&ctr_drbg, mbedtls_entropy_func, &entropy,
-		(const unsigned char *)pers, strlen(pers));
 #ifdef INCLUDE_AES_DEPRECATED
 	Register_Handle(SYM_AES,  sizeof(AES_CTX), NULL);
 #endif
@@ -203,44 +268,6 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 		add_ec_word(SYM_CURVE448)
 		#endif
 	}
-
-
-	blk = Get_System(SYS_CATALOG, CAT_CHECKSUMS);
-	if (blk && IS_BLOCK(blk)) {
-		add_ec_word(SYM_ADLER32)
-		add_ec_word(SYM_CRC24)
-		add_ec_word(SYM_CRC32)
-#ifdef INCLUDE_MD4
-		add_ec_word(SYM_MD4)
-#endif
-		add_ec_word(SYM_MD5)
-#ifdef INCLUDE_RIPEMD160
-			add_ec_word(SYM_RIPEMD160)
-#endif
-		add_ec_word(SYM_SHA1)
-#ifdef INCLUDE_SHA224
-		add_ec_word(SYM_SHA224)
-#endif
-		add_ec_word(SYM_SHA256)
-#ifdef INCLUDE_SHA384
-		add_ec_word(SYM_SHA384)
-#endif
-		add_ec_word(SYM_SHA512)
-#ifdef INCLUDE_SHA3
-		add_ec_word(SYM_SHA3_224)
-		add_ec_word(SYM_SHA3_256)
-		add_ec_word(SYM_SHA3_384)
-		add_ec_word(SYM_SHA3_512)
-#endif
-#ifdef INCLUDE_XXHASH
-		add_ec_word(SYM_XXH3)
-		add_ec_word(SYM_XXH32)
-		add_ec_word(SYM_XXH64)
-		add_ec_word(SYM_XXH128)
-#endif
-		add_ec_word(SYM_TCP)
-	}
-
 }
 
 
@@ -250,7 +277,9 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 /*
 ***********************************************************************/
 {
+	mbedtls_ctr_drbg_free(&ctr_drbg);
 	mbedtls_entropy_free(&entropy);
+	ctr_drbg_seeded = FALSE;
 }
 
 /***********************************************************************
@@ -318,6 +347,7 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 {
 #ifndef INCLUDE_RSA
 	Trap0(RE_FEATURE_NA);
+	return R_NONE; // just to silent a warning
 #else
 	REBVAL *n       = D_ARG(1);
 	REBVAL *e       = D_ARG(2);
@@ -347,7 +377,7 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 		if (err != 0 
 			|| mbedtls_rsa_complete(rsa_ctx) != 0
 			|| mbedtls_rsa_check_privkey(rsa_ctx) != 0 
-		) return R_NONE;
+		) goto error;
 	} else {
 		err = mbedtls_rsa_import_raw(
 			rsa_ctx,
@@ -360,48 +390,17 @@ static mbedtls_ctr_drbg_context ctr_drbg;
 		if (err != 0 
 			|| mbedtls_rsa_complete(rsa_ctx) != 0
 			|| mbedtls_rsa_check_pubkey(rsa_ctx) != 0 
-		) return R_NONE;
+		) goto error;
 	}
 	return R_RET;
+
+error:
+	// release the handle (and its mbedtls data) now; don't wait for GC
+	Free_Hob(VAL_HANDLE_CTX(ret));
+	return R_NONE;
 #endif //INCLUDE_RSA
 }
-#ifdef unused 
-static int myrand(void *rng_state, unsigned char *output, size_t len)
-{
-#if !defined(__OpenBSD__) && !defined(__NetBSD__)
-	size_t i;
 
-	if (rng_state != NULL)
-		rng_state = NULL;
-
-	for (i = 0; i < len; ++i)
-		output[i] = rand();
-#else
-	if (rng_state != NULL)
-		rng_state = NULL;
-
-	arc4random_buf(output, len);
-#endif /* !OpenBSD && !NetBSD */
-
-	return(0);
-}
-#endif
-
-/* This table is used to convert Rebol symbol values (words) to MbedTLS (3.5.1) MD types */
-static const REBYTE Map_Sym_to_MD_type[] = {
-	0x03, /* SYM_MD5        The MD5 message digest.        */
-	0x05, /* SYM_SHA1       The SHA-1 message digest.      */
-	0x08, /* SYM_SHA224     The SHA-224 message digest.    */
-	0x09, /* SYM_SHA256     The SHA-256 message digest.    */
-	0x0a, /* SYM_SHA384     The SHA-384 message digest.    */
-	0x0b, /* SYM_SHA512     The SHA-512 message digest.    */
-	0x04, /* SYM_RIPEMD-160 The RIPEMD-160 message digest. */
-	// Unused in Rebol yet:
-//	0x10, /* SYM_ The SHA3-224 message digest. */
-//	0x11, /* SYM_ The SHA3-256 message digest. */
-//	0x12, /* SYM_ The SHA3-384 message digest. */
-//	0x13  /* SYM_ The SHA3-512 message digest. */
-};
 /***********************************************************************
 **
 */	REBNATIVE(rsa)
@@ -425,6 +424,7 @@ static const REBYTE Map_Sym_to_MD_type[] = {
 {
 #ifndef INCLUDE_RSA
 	Trap0(RE_FEATURE_NA);
+	return R_NONE; // just to silent a warning
 #else
 	REBVAL *key         = D_ARG(1);
 	REBVAL *val_data    = D_ARG(2);
@@ -471,7 +471,6 @@ static const REBYTE Map_Sym_to_MD_type[] = {
 		return R_NONE;
 	}
 
-	data     = VAL_SERIES(val_data);
 	inBinary = VAL_BIN_AT(val_data);
 	inBytes  = VAL_LEN(val_data);
 
@@ -483,43 +482,44 @@ static const REBYTE Map_Sym_to_MD_type[] = {
 		else {
 			// if /hash was not used, make default to SHA256
 			hashSym = IS_NONE(val_hash) ? SYM_SHA256 : VAL_WORD_CANON(val_hash);
-			// count message digest off the input data
-			if (Message_Digest(hash, inBinary, inBytes, hashSym, &inBytes)) {
-				// map Rebol word to mbedtls_md_type_t
-				// no need to test a range as only known will pass above run
-				md_alg = Map_Sym_to_MD_type[hashSym - SYM_MD5];
-				inBinary = hash;
-			}
-			else {
-				return R_NONE;
-			}
+			md_alg = Sym_To_MD_Type(hashSym);
+			if (md_alg == MBEDTLS_MD_NONE) Trap_Arg(val_hash);
+			// count message digest off the input data (fails if excluded from this build)
+			if (!Message_Digest(hash, inBinary, inBytes, hashSym, &inBytes))
+				Trap_Arg(val_hash);
+			inBinary = hash;
 		}
 	}
 	else if (padding) {
 		hashSym = IS_NONE(val_hash) ? SYM_SHA256 : VAL_WORD_CANON(val_hash);
-		md_alg = Map_Sym_to_MD_type[hashSym - SYM_MD5];
+		md_alg = Sym_To_MD_Type(hashSym);
+		if (md_alg == MBEDTLS_MD_NONE) Trap_Arg(val_hash);
 	}
-	
+
 	mbedtls_rsa_set_padding(rsa, padding ? MBEDTLS_RSA_PKCS_V21 : MBEDTLS_RSA_PKCS_V15, md_alg);
 	if (refVerify) {
+		// signature must have exactly the key size (mbedtls reads that many bytes)
+		if (VAL_LEN(val_sign) != mbedtls_rsa_get_len(rsa)) return R_FALSE;
 		err = mbedtls_rsa_pkcs1_verify(rsa, md_alg, inBytes, inBinary, VAL_BIN_AT(val_sign));
 		return (err == 0) ? R_TRUE : R_FALSE;
 	}
 
 	//allocate new binary!
 	outBytes = (REBLEN)mbedtls_rsa_get_len(rsa);
+	// ciphertext must have exactly the key size (mbedtls reads that many bytes)
+	if (refDecrypt && inBytes != outBytes) return R_NONE;
 	data = Make_Binary(outBytes-1);
 	outBinary = BIN_DATA(data);
 
 	if (refSign) {
-		err = mbedtls_rsa_pkcs1_sign(rsa, mbedtls_ctr_drbg_random, &ctr_drbg, md_alg, inBytes, inBinary, outBinary);
+		err = mbedtls_rsa_pkcs1_sign(rsa, Crypt_Random, &ctr_drbg, md_alg, inBytes, inBinary, outBinary);
 	}
 	else if (refEncrypt) {
-		err = mbedtls_rsa_pkcs1_encrypt(rsa, mbedtls_ctr_drbg_random, &ctr_drbg, inBytes, inBinary, outBinary);
+		err = mbedtls_rsa_pkcs1_encrypt(rsa, Crypt_Random, &ctr_drbg, inBytes, inBinary, outBinary);
 	}
 	else {
 		size_t olen = 0;
-		err = mbedtls_rsa_pkcs1_decrypt(rsa, mbedtls_ctr_drbg_random, &ctr_drbg, &olen, inBinary, outBinary, outBytes);
+		err = mbedtls_rsa_pkcs1_decrypt(rsa, Crypt_Random, &ctr_drbg, &olen, inBinary, outBinary, outBytes);
 		outBytes = (REBLEN)olen;
 	}
 	if (err) goto error;
@@ -549,9 +549,7 @@ error:
 {
 	REBVAL *g        = D_ARG(1);
 	REBVAL *p        = D_ARG(2);
-	REBOOL  ref_into = D_REF(3);
-	REBVAL *val_dh   = D_ARG(4);
-	
+
 	REBINT  err = 0;
 	DHM_CTX *dhm;
 
@@ -571,7 +569,7 @@ error:
 	err = dhm_random_below(
 		&dhm->MBEDTLS_PRIVATE(X),
 		&dhm->MBEDTLS_PRIVATE(P),
-		mbedtls_ctr_drbg_random, &ctr_drbg);
+		Crypt_Random, &ctr_drbg);
 	if (err) goto error;
 
 	/*
@@ -621,9 +619,10 @@ error:
 	DHM_CTX *dhm;
 	REBLEN   gx_len, gy_len;
 	size_t   olen = 0;
+	size_t   p_len;
 
-	if (refPublic && refSecret) {
-		// only one can be used
+	if (refPublic == refSecret) {
+		// exactly one of /public or /secret must be used
 		Trap0(RE_BAD_REFINES);
 	}
 
@@ -644,9 +643,11 @@ error:
 		gy_len = VAL_SERIES(gy)->tail - VAL_INDEX(gy);
 		err = mbedtls_mpi_read_binary(&dhm->MBEDTLS_PRIVATE(GY), VAL_BIN_AT(gy), gy_len);
 		if (err) goto error;
-		out = Make_Binary(gy_len-1);
+		// the secret may be as large as P (not as the peer's key!)
+		p_len = mbedtls_dhm_get_len(dhm);
+		out = Make_Binary((REBLEN)p_len);
 		// and derive the shared secret of these 2 public parts
-		err = mbedtls_dhm_calc_secret(dhm, BIN_DATA(out), gy_len, &olen, mbedtls_ctr_drbg_random, &ctr_drbg);
+		err = mbedtls_dhm_calc_secret(dhm, BIN_DATA(out), p_len, &olen, Crypt_Random, &ctr_drbg);
 		if (err) goto error;
 		BIN_LEN(out) = (REBLEN)olen;
 	}
@@ -657,7 +658,8 @@ error:
 	return R_NONE;
 }
 
-#define ECP_GROUP_ID_VAL(v) (mbedtls_ecp_group_id)(VAL_WORD_CANON(v) - SYM_SECP192R1 + 1);
+// curve words are in the same order as mbedtls_ecp_group_id (see words.reb)
+#define ECP_GROUP_ID_VAL(v) ((mbedtls_ecp_group_id)(VAL_WORD_CANON(v) - SYM_SECP192R1 + 1))
 
 /***********************************************************************
 **
@@ -665,7 +667,7 @@ error:
 /*
 //  ecdh: native [
 //		"Elliptic-curve Diffie-Hellman key exchange"
-//		key [handle! none!] "Keypair to work with, may be NONE for /init refinement"
+//		key [handle! binary! none!] "Keypair to work with; with /init NONE (a new key) or a private key"
 //		/init   "Initialize ECC keypair."
 //			type [word!] "One of supported curves: system/catalog/elliptic-curves"
 //		/curve  "Returns handles curve type"
@@ -690,6 +692,8 @@ error:
 	mbedtls_ecp_group_id gid;
 	mbedtls_ecdh_context_mbed *mbed;
 	size_t olen = 0;
+	REBYTE priv[MBEDTLS_ECP_MAX_BYTES]; // a copy: the binary may be collected
+	REBCNT priv_len = 0;
 
 	// make sure that only valid combination of refinements is used!
 	if (
@@ -700,7 +704,16 @@ error:
 		Trap0(RE_BAD_REFINES);
 	}
 
+	if (IS_BINARY(val_handle)) {
+		// a private key, from which a keypair is made
+		priv_len = VAL_LEN(val_handle);
+		if (!ref_init || priv_len == 0 || priv_len > sizeof(priv)) Trap_Arg(val_handle);
+		COPY_MEM(priv, VAL_BIN_AT(val_handle), priv_len);
+	}
 	if (ref_init) {
+		gid = ECP_GROUP_ID_VAL(val_curve);
+		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
+			Trap_Arg(val_curve);
 		MAKE_HANDLE(val_handle, SYM_ECDH);
 	}
 	if (NOT_VALID_CONTEXT_HANDLE(val_handle, SYM_ECDH))
@@ -710,14 +723,26 @@ error:
 
 	if (ref_init) {
 		mbedtls_ecdh_init(ctx);
-		gid = ECP_GROUP_ID_VAL(val_curve);
-		err = mbedtls_ecdh_setup(ctx, gid);
-		if (err) goto error;
-		mbed = &ctx->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
-		err = mbedtls_ecdh_gen_public(
-			&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d), &mbed->MBEDTLS_PRIVATE(Q),
-			mbedtls_ctr_drbg_random, &ctr_drbg);
-		if (err) goto error;
+		if (priv_len) {
+			// the given private key (for example from GENERATE) and its public key
+			mbedtls_ecp_keypair kp;
+			mbedtls_ecp_keypair_init(&kp);
+			err = mbedtls_ecp_read_key(gid, &kp, priv, priv_len);
+			if (!err) err = mbedtls_ecp_keypair_calc_public(&kp, Crypt_Random, &ctr_drbg);
+			if (!err) err = mbedtls_ecdh_get_params(ctx, &kp, MBEDTLS_ECDH_OURS);
+			mbedtls_ecp_keypair_free(&kp);
+			CLEAR(priv, sizeof(priv));
+			if (err) goto error;
+		}
+		else {
+			err = mbedtls_ecdh_setup(ctx, gid);
+			if (err) goto error;
+			mbed = &ctx->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
+			err = mbedtls_ecdh_gen_public(
+				&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d), &mbed->MBEDTLS_PRIVATE(Q),
+				Crypt_Random, &ctr_drbg);
+			if (err) goto error;
+		}
 		if (!(ref_type || ref_public || ref_secret)) return R_ARG1;
 	}
 
@@ -735,7 +760,7 @@ error:
 		if (Q.MBEDTLS_PRIVATE(X).MBEDTLS_PRIVATE(p) == NULL) {
 			err = mbedtls_ecdh_gen_public(
 				&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d), &mbed->MBEDTLS_PRIVATE(Q),
-				mbedtls_ctr_drbg_random, &ctr_drbg);
+				Crypt_Random, &ctr_drbg);
 			if (err) goto error;
 		}
 		// and return it.
@@ -759,7 +784,7 @@ error:
 		);
 		if (err) goto error;
 		bin = Make_Binary(256);
-		err = mbedtls_ecdh_calc_secret(ctx, &olen, BIN_DATA(bin), SERIES_REST(bin), mbedtls_ctr_drbg_random, &ctr_drbg);
+		err = mbedtls_ecdh_calc_secret(ctx, &olen, BIN_DATA(bin), SERIES_REST(bin), Crypt_Random, &ctr_drbg);
 		if (err) goto error;
 		
 		SET_BINARY(D_RET, bin);
@@ -777,46 +802,264 @@ error:
 
 /***********************************************************************
 **
+*/	static void Append_Key_Part(REBSER *blk, REBCNT sym, const REBYTE *data, REBCNT len)
+/*
+**		Appends `name: #{...}` to a block made by GENERATE.
+**
+***********************************************************************/
+{
+	REBVAL *val;
+	REBSER *bin = Make_Binary(len);
+	COPY_MEM(BIN_DATA(bin), data, len);
+	BIN_LEN(bin) = len;
+
+	val = Append_Value(blk);
+	Init_Word(val, sym);
+	VAL_TYPE(val) = REB_SET_WORD;
+	VAL_SET_LINE(val);
+	val = Append_Value(blk);
+	SET_BINARY(val, bin);
+}
+
+#if defined(INCLUDE_RSA) && defined(MBEDTLS_GENPRIME)
+/***********************************************************************
+**
+*/	static REBOOL Append_Mpi(REBSER *blk, REBCNT sym, const mbedtls_mpi *x)
+/*
+***********************************************************************/
+{
+	REBYTE buf[MBEDTLS_MPI_MAX_SIZE];
+	size_t len = mbedtls_mpi_size(x);
+	if (len == 0 || len > sizeof(buf) || mbedtls_mpi_write_binary(x, buf, len)) return FALSE;
+	Append_Key_Part(blk, sym, buf, (REBCNT)len);
+	CLEAR(buf, len);
+	return TRUE;
+}
+#endif
+
+
+#ifdef INCLUDE_MLKEM
+/***********************************************************************
+**
+*/	static int MLKEM_Level(const REBVAL *word, MLKEM_SIZES *sizes)
+/*
+**		Returns 768 or 1024 for ML-KEM-768 or ML-KEM-1024, else 0.
+**
+***********************************************************************/
+{
+	int level;
+	switch (VAL_WORD_CANON(word)) {
+	case SYM_ML_KEM_768:  level = 768;  break;
+	case SYM_ML_KEM_1024: level = 1024; break;
+	default: return 0;
+	}
+	return MLKEM_Sizes(level, sizes) ? level : 0;
+}
+
+/***********************************************************************
+**
+*/	static int MLKEM_Level_Of_Key(REBCNT len, REBOOL private_key, MLKEM_SIZES *sizes)
+/*
+**		The level is known from the key length, as all sizes differ.
+**
+***********************************************************************/
+{
+	static const int levels[] = {768, 1024};
+	int n;
+	for (n = 0; n < 2; n++) {
+		if (MLKEM_Sizes(levels[n], sizes)
+			&& len == (private_key ? sizes->private_key : sizes->public_key))
+			return levels[n];
+	}
+	return 0;
+}
+#endif
+
+
+/***********************************************************************
+**
 */	REBNATIVE(generate)
 /*
+**
+**		The private part of a key is never readable from a key handle, so
+**		this is the only place where it exists as data. The result is used
+**		to make a handle:
+**			RSA: [n: e: d: p: q:] -> rsa-init/private n e d p q
+**			EC:  [private: public:] -> ecdh/init private curve
+**			ML-KEM: [private: public:] -> used directly by MLKEM
+**
 //  generate: native [
-//		"Generate specified cryptographic key"
-//		type [word!] "Key type: system/catalog/elliptic-curves"
+//		"Generates a new key pair and returns its parts as binaries"
+//		type [word!] "RSA, ML-KEM-768, ML-KEM-1024, or one of system/catalog/elliptic-curves"
+//		/size "RSA modulus size in bits (default 2048)"
+//			bits [integer!]
 //  ]
 ***********************************************************************/
 {
 	REBVAL *val_type = D_ARG(1);
-	REBINT  err;
-	REBSER *bin = NULL;
-	
-	mbedtls_ecdsa_context ctx;
-	mbedtls_ecp_group_id gid;
+	REBOOL  ref_size = D_REF(2);
+	REBVAL *val_bits = D_ARG(3);
+	REBSER *blk = NULL;
+	REBINT  err = 0;
+#ifdef INCLUDE_MLKEM
+	MLKEM_SIZES ks;
+	int level = MLKEM_Level(val_type, &ks);
+#endif
 
-	gid = ECP_GROUP_ID_VAL(val_type);
-	if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
-		Trap_Arg(val_type);
+	if (VAL_WORD_CANON(val_type) == SYM_RSA) {
+#if !defined(INCLUDE_RSA) || !defined(MBEDTLS_GENPRIME)
+		Trap0(RE_FEATURE_NA);
+#else
+		RSA_CTX rsa;
+		mbedtls_mpi N, P, Q, D, E;
+		REBI64 bits = ref_size ? VAL_INT64(val_bits) : 2048;
 
-	mbedtls_ecdsa_init(&ctx);
+		if (bits < 1024 || bits > 4096 || (bits & 1)) Trap_Arg(val_bits);
 
-	//err = mbedtls_ecdsa_genkey(&ctx, gid, mbedtls_ctr_drbg_random, &ctr_drbg);
-	//if (err) goto exit;
-	err = mbedtls_ecp_group_load(&ctx.MBEDTLS_PRIVATE(grp), MBEDTLS_ECP_DP_SECP192R1);
-	//err = mbedtls_ecp_gen_keypair(&ctx.MBEDTLS_PRIVATE(grp), &ctx->d, &ctx->Q, f_rng, p_rng);
-	size_t len;
-	bin = Make_Binary(300);
-	err = mbedtls_ecp_point_write_binary(&ctx.MBEDTLS_PRIVATE(grp), &ctx.MBEDTLS_PRIVATE(Q),
-		MBEDTLS_ECP_PF_UNCOMPRESSED, &len, BIN_DATA(bin), SERIES_REST(bin));
-	if (err) {
-		FREE_SERIES(bin);
+		mbedtls_rsa_init(&rsa);
+		mbedtls_mpi_init(&N); mbedtls_mpi_init(&P); mbedtls_mpi_init(&Q);
+		mbedtls_mpi_init(&D); mbedtls_mpi_init(&E);
+
+		err = mbedtls_rsa_gen_key(&rsa, Crypt_Random, &ctr_drbg, (unsigned int)bits, 65537);
+		if (!err) err = mbedtls_rsa_export(&rsa, &N, &P, &Q, &D, &E);
+		if (!err) {
+			blk = Make_Block(10);
+			SAVE_SERIES(blk);
+			if (!Append_Mpi(blk, SYM_N, &N) || !Append_Mpi(blk, SYM_E, &E)
+			 || !Append_Mpi(blk, SYM_D, &D) || !Append_Mpi(blk, SYM_P, &P)
+			 || !Append_Mpi(blk, SYM_Q, &Q)) err = 1;
+			UNSAVE_SERIES(blk);
+		}
+		mbedtls_mpi_free(&N); mbedtls_mpi_free(&P); mbedtls_mpi_free(&Q); // (zeroized)
+		mbedtls_mpi_free(&D); mbedtls_mpi_free(&E);
+		mbedtls_rsa_free(&rsa);
+#endif
+	}
+#ifdef INCLUDE_MLKEM
+	else if (level) {
+		REBYTE coins[MLKEM_COINS_KEYPAIR];
+		REBSER *pk, *sk;
+		if (ref_size) Trap0(RE_BAD_REFINES); // the level sets the size
+		pk = Make_Binary(ks.public_key);
+		SAVE_SERIES(pk);
+		sk = Make_Binary(ks.private_key);
+		SAVE_SERIES(sk);
+		Crypt_Random_Bytes(coins, sizeof(coins));
+		err = MLKEM_Keypair(level, BIN_DATA(pk), BIN_DATA(sk), coins);
+		CLEAR(coins, sizeof(coins));
+		if (!err) {
+			BIN_LEN(pk) = ks.public_key;
+			BIN_LEN(sk) = ks.private_key;
+			blk = Make_Block(4);
+			SAVE_SERIES(blk);
+			Append_Key_Part(blk, SYM_PRIVATE, BIN_DATA(sk), ks.private_key);
+			Append_Key_Part(blk, SYM_PUBLIC,  BIN_DATA(pk), ks.public_key);
+			UNSAVE_SERIES(blk);
+		}
+		CLEAR(BIN_DATA(sk), ks.private_key);
+		UNSAVE_SERIES(sk);
+		UNSAVE_SERIES(pk);
+	}
+#endif
+	else {
+		mbedtls_ecp_keypair kp;
+		mbedtls_ecp_group_id gid = ECP_GROUP_ID_VAL(val_type);
+		REBYTE priv[MBEDTLS_ECP_MAX_BYTES];
+		REBYTE pub[MBEDTLS_ECP_MAX_PT_LEN];
+		size_t priv_len = 0, pub_len = 0;
+
+		if (ref_size) Trap0(RE_BAD_REFINES); // the curve sets the size
+		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX) Trap_Arg(val_type);
+
+		mbedtls_ecp_keypair_init(&kp);
+		err = mbedtls_ecp_gen_key(gid, &kp, Crypt_Random, &ctr_drbg);
+		if (!err) err = mbedtls_ecp_write_key_ext(&kp, &priv_len, priv, sizeof(priv));
+		if (!err) err = mbedtls_ecp_write_public_key(&kp, MBEDTLS_ECP_PF_UNCOMPRESSED, &pub_len, pub, sizeof(pub));
+		if (!err) {
+			blk = Make_Block(4);
+			SAVE_SERIES(blk);
+			Append_Key_Part(blk, SYM_PRIVATE, priv, (REBCNT)priv_len);
+			Append_Key_Part(blk, SYM_PUBLIC,  pub,  (REBCNT)pub_len);
+			UNSAVE_SERIES(blk);
+		}
+		CLEAR(priv, sizeof(priv));
+		mbedtls_ecp_keypair_free(&kp);
+	}
+	if (err || !blk) return R_NONE;
+	Set_Block(D_RET, blk);
+	return R_RET;
+}
+
+/***********************************************************************
+**
+*/	REBNATIVE(mlkem)
+/*
+**
+**		Encapsulation returns [ciphertext: shared:], where the ciphertext
+**		is sent to the owner of the private key and the shared secret is
+**		kept. Decapsulation returns the same 32 byte shared secret.
+**		The level (ML-KEM-768 or ML-KEM-1024) is known from the key length.
+**
+**		A modified ciphertext is not reported: decapsulation then returns
+**		another (pseudorandom) secret, as FIPS 203 requires.
+**
+//  mlkem: native [
+//		"ML-KEM key encapsulation (FIPS 203)"
+//		key [binary!] "Public key, or private key with /decaps (both from GENERATE)"
+//		/decaps "Recovers the shared secret from a ciphertext"
+//			ciphertext [binary!]
+//  ]
+***********************************************************************/
+{
+	REBVAL *val_key  = D_ARG(1);
+	REBOOL  ref_dec  = D_REF(2);
+	REBVAL *val_ct   = D_ARG(3);
+#ifndef INCLUDE_MLKEM
+	UNUSED(val_key); UNUSED(ref_dec); UNUSED(val_ct);
+	Trap0(RE_FEATURE_NA);
+	return R_NONE;
+#else
+	MLKEM_SIZES ks;
+	REBYTE ss[MLKEM_SHARED_BYTES];
+	REBYTE *key = VAL_BIN_AT(val_key);
+	int level = MLKEM_Level_Of_Key(VAL_LEN(val_key), ref_dec, &ks);
+	int err;
+
+	if (!level) Trap_Arg(val_key);
+
+	if (ref_dec) {
+		if (VAL_LEN(val_ct) != ks.ciphertext) Trap_Arg(val_ct);
+		err = MLKEM_Decaps(level, ss, VAL_BIN_AT(val_ct), key);
+		// fails only when the private key does not pass its hash check
+		if (err) Trap_Arg(val_key);
+		SET_BINARY(D_RET, Copy_Bytes(ss, MLKEM_SHARED_BYTES));
 	}
 	else {
-		SET_BINARY(D_RET, bin);
-		BIN_LEN(bin) = (REBLEN)len;
+		REBYTE coins[MLKEM_COINS_ENCAPS];
+		REBSER *ct = Make_Binary(ks.ciphertext);
+		REBSER *blk;
+		SAVE_SERIES(ct);
+		Crypt_Random_Bytes(coins, sizeof(coins));
+		err = MLKEM_Encaps(level, BIN_DATA(ct), ss, key, coins);
+		CLEAR(coins, sizeof(coins));
+		// fails only when the public key does not pass its modulus check
+		if (err) {
+			UNSAVE_SERIES(ct);
+			Trap_Arg(val_key);
+		}
+		blk = Make_Block(4);
+		SAVE_SERIES(blk);
+		Append_Key_Part(blk, SYM_CIPHERTEXT, BIN_DATA(ct), ks.ciphertext);
+		Append_Key_Part(blk, SYM_SHARED, ss, MLKEM_SHARED_BYTES);
+		UNSAVE_SERIES(blk);
+		UNSAVE_SERIES(ct);
+		Set_Block(D_RET, blk);
 	}
-//exit:
-	mbedtls_ecdsa_free(&ctx);
-	return (err) ? R_NONE : R_RET;
+	CLEAR(ss, sizeof(ss));
+	return R_RET;
+#endif
 }
+
 
 /***********************************************************************
 **
@@ -850,19 +1093,23 @@ error:
 	mbedtls_ecdh_context_mbed *mbed;
 	mbedtls_mpi r, s;
 
+	if (ref_sign && ref_verify) Trap0(RE_BAD_REFINES);
 	if (!ref_sign && !ref_verify) ref_sign = TRUE; //using SIGN as a default action
 
 	if (IS_BINARY(val_key)) {
+		// raw binary key is only a public key (point), so it cannot be used to sign
+		if (ref_sign) Trap_Arg(val_key);
 		if (!ref_curve) Trap0(RE_MISSING_ARG);
 		gid = ECP_GROUP_ID_VAL(val_curve);
 		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
 			Trap_Arg(val_curve);
 
 		ctx_ecdh = (ECDH_CTX *)malloc(sizeof(ECDH_CTX));
+		if (ctx_ecdh == NULL) return R_NONE;
 		mbedtls_ecdh_init(ctx_ecdh);
 		err = mbedtls_ecdh_setup(ctx_ecdh, gid);
 		if (err) goto failed_init;
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		err = mbedtls_ecp_point_read_binary(
 			&mbed->MBEDTLS_PRIVATE(grp),
 			&mbed->MBEDTLS_PRIVATE(Q),
@@ -885,14 +1132,11 @@ error:
 	}
 
 	if (ref_sign) {
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		mbedtls_mpi_init(&r);
 		mbedtls_mpi_init(&s);
-		err = mbedtls_ecp_gen_keypair(
-			&mbed->MBEDTLS_PRIVATE(grp),
-			&mbed->MBEDTLS_PRIVATE(d),
-			&mbed->MBEDTLS_PRIVATE(Q),
-			mbedtls_ctr_drbg_random, &ctr_drbg);
+		// sign with the existing private key (never generate a new one!)
+		err = mbedtls_ecp_check_privkey(&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d));
 		if (err) goto done;
 
 		err = mbedtls_ecdsa_sign(
@@ -900,7 +1144,7 @@ error:
 			&r, &s,
 			&mbed->MBEDTLS_PRIVATE(d),
 			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
-			mbedtls_ctr_drbg_random, &ctr_drbg);
+			Crypt_Random, &ctr_drbg);
 		if (err) goto done;
 
 		bin = Make_Binary(300);
@@ -913,22 +1157,22 @@ error:
 		BIN_LEN(bin) = (REBLEN)len;
 	}
 	if (ref_verify) {
-		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).private_mbed_ecdh;
+		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		unsigned char *p = VAL_BIN_AT(val_sign);
 		const unsigned char *end = VAL_BIN_TAIL(val_sign);
 		mbedtls_mpi_init(&r);
 		mbedtls_mpi_init(&s);
-		err = mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE);
-		if (err || p + len != end) goto done;
-		if ((err = mbedtls_asn1_get_mpi(&p, end, &r)) != 0 ||
-			(err = mbedtls_asn1_get_mpi(&p, end, &s)) != 0) {
-			goto done;
-		}
-		err = mbedtls_ecdsa_verify(
-			&mbed->MBEDTLS_PRIVATE(grp),
-			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
-			&mbed->MBEDTLS_PRIVATE(Q), &r, &s);
-		if (err) goto done;
+		SET_FALSE(D_RET); // any failure below means an invalid signature
+		if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0
+			|| p + len != end
+			|| mbedtls_asn1_get_mpi(&p, end, &r) != 0
+			|| mbedtls_asn1_get_mpi(&p, end, &s) != 0
+			|| p != end
+			|| mbedtls_ecdsa_verify(
+				&mbed->MBEDTLS_PRIVATE(grp),
+				VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
+				&mbed->MBEDTLS_PRIVATE(Q), &r, &s) != 0
+		) goto done;
 		SET_TRUE(D_RET);
 	}
 
@@ -943,5 +1187,21 @@ done:
 
 }
 
-
-
+/***********************************************************************
+**
+*/	REBNATIVE(random_bytes)
+/*
+//  random-bytes: native [
+//		"Returns a binary of cryptographically secure random bytes"
+//		length [integer!]
+//  ]
+***********************************************************************/
+{
+	REBI64 length = VAL_INT64(D_ARG(1));
+	if (length < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(1));
+	REBSER *bin = Make_Binary(MAX(1,length));
+	Crypt_Random_Bytes(BIN_DATA(bin), length);
+	SET_BINARY(D_RET, bin);
+	BIN_LEN(bin) = (REBLEN)length;
+	return R_RET;
+}

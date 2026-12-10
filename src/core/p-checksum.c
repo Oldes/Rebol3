@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2024 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -36,272 +36,80 @@
 
 #include "sys-core.h"
 #include "sys-checksum.h"
-#ifdef INCLUDE_MBEDTLS
 #include "reb-net.h"
-#include "mbedtls/md4.h"
-#include "mbedtls/md5.h"
-#include "mbedtls/ripemd160.h"
-#include "mbedtls/sha1.h"
-#include "mbedtls/sha256.h"
-#include "mbedtls/sha512.h"
-#include "mbedtls/sha3.h"
-#else
-#include "deprecated/sys-sha2.h"
-#include "reb-net.h"
-#include "deprecated/sys-sha1.h"
-#include "deprecated/sys-md5.h"
-#endif
 
 
 /***********************************************************************
 **
-*/	static void Init_sizes(REBVAL *method, REBLEN *blk, REBLEN *ctx)
+*/	static void Checksum_Open(REBSER *port, REBCSM *method)
 /*
-***********************************************************************/
-{
-    if(!method) return;
-	switch (VAL_WORD_CANON(method)) {
-#ifdef INCLUDE_MBEDTLS
-		case SYM_MD5:
-			*ctx = sizeof(mbedtls_md5_context);
-			*blk = 16;
-			break;
-		case SYM_SHA1:
-			*ctx = sizeof(mbedtls_sha1_context);
-			*blk = 20;
-			return;
-		case SYM_SHA256:
-			*ctx = sizeof(mbedtls_sha256_context);
-			*blk = 32;
-			return;
-		case SYM_SHA224:
-			*ctx = sizeof(mbedtls_sha256_context);
-			*blk = 28;
-			return;
-#ifdef INCLUDE_SHA384
-		case SYM_SHA384:
-			*ctx = sizeof(mbedtls_sha512_context);
-			*blk = 48;
-			return;
-#endif
-		case SYM_SHA512:
-			*ctx = sizeof(mbedtls_sha512_context);
-			*blk = 64;
-			return;
-#ifdef INCLUDE_SHA3
-		case SYM_SHA3_224:
-			*ctx = sizeof(mbedtls_sha3_context);
-			*blk = 28;
-			return;
-		case SYM_SHA3_256:
-			*ctx = sizeof(mbedtls_sha3_context);
-			*blk = 32;
-			return;
-		case SYM_SHA3_384:
-			*ctx = sizeof(mbedtls_sha3_context);
-			*blk = 48;
-			return;
-		case SYM_SHA3_512:
-			*ctx = sizeof(mbedtls_sha3_context);
-			*blk = 64;
-			return;
-#endif
-#ifdef INCLUDE_RIPEMD160
-		case SYM_RIPEMD160:
-			*ctx = sizeof(mbedtls_ripemd160_context);
-			*blk = 20;
-			return;
-#endif
-#ifdef INCLUDE_MD4
-		case SYM_MD4:
-			*ctx = sizeof(mbedtls_md4_context);
-			*blk = 16;
-			break;
-#endif
-#else
-		// NO MBEDTLS
-		case SYM_MD5:
-			*ctx = sizeof(MD5_CTX);
-			*blk = MD5_DIGEST_LENGTH;
-			break;
-		case SYM_SHA1:
-			*ctx = sizeof(SHA_CTX);
-			*blk = SHA_DIGEST_LENGTH;
-			break;
-		case SYM_SHA256:
-			*ctx = sizeof(SHA256_CTX);
-			*blk = SHA256_DIGEST_LENGTH;
-			return;
-		case SYM_SHA384:
-			*ctx = sizeof(SHA384_CTX);
-			*blk = SHA384_DIGEST_LENGTH;
-			return;
-		case SYM_SHA512:
-			*ctx = sizeof(SHA512_CTX);
-			*blk = SHA512_DIGEST_LENGTH;
-			return;
-#endif
-#ifdef INCLUDE_XXHASH
-		case SYM_XXH3:
-			*ctx = sizeof(XXH3_CTX);
-			*blk = 8;
-			break;
-		case SYM_XXH32:
-			*ctx = sizeof(XXH32_CTX);
-			*blk = 4;
-			break;
-		case SYM_XXH64:
-			*ctx = sizeof(XXH64_CTX);
-			*blk = 8;
-			break;
-		case SYM_XXH128:
-			*ctx = sizeof(XXH128_CTX);
-			*blk = 16;
-			break;
-#endif
-		default:
-			*ctx = *blk = 0;
-			break;
-	}
-}
-
-/***********************************************************************
+**		Starts a new computation, reusing the state binary if it fits.
 **
-*/	static REBOOL Checksum_Open(REBSER *port, REBVAL *method, int ctx_size)
-/*
 ***********************************************************************/
 {
-	//REBVAL *data = BLK_SKIP(port, STD_PORT_DATA);
 	REBVAL *ctx  = BLK_SKIP(port, STD_PORT_EXTRA);
+	REBCNT  size = method->spec.ctx_size;
 
-	if(!IS_BINARY(ctx)) {
-		SET_BINARY(ctx, Make_Binary(ctx_size));
+	if (!IS_BINARY(ctx) || SERIES_REST(VAL_SERIES(ctx)) < size) {
+		SET_BINARY(ctx, Make_Binary(size));
 		PROTECT_SERIES(VAL_SERIES(ctx));
-	} else {
-		CLEAR(VAL_BIN(ctx), VAL_TAIL(ctx));
 	}
-	VAL_TAIL(ctx) = ctx_size;
-	switch (VAL_WORD_CANON(method)) {
-#ifdef INCLUDE_MBEDTLS
-		case SYM_MD5:
-			mbedtls_md5_starts((mbedtls_md5_context*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA1:
-			mbedtls_sha1_starts((mbedtls_sha1_context*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA256:
-			mbedtls_sha256_starts((mbedtls_sha256_context*)VAL_BIN(ctx), 0);
-			return TRUE;
-		case SYM_SHA224:
-			mbedtls_sha256_starts((mbedtls_sha256_context*)VAL_BIN(ctx), 1);
-			return TRUE;
-		case SYM_SHA512:
-			mbedtls_sha512_starts((mbedtls_sha512_context*)VAL_BIN(ctx), 0);
-			return TRUE;
-	#ifdef INCLUDE_SHA384
-		case SYM_SHA384:
-			mbedtls_sha512_starts((mbedtls_sha512_context*)VAL_BIN(ctx), 1);
-			return TRUE;
-	#endif
-	#ifdef INCLUDE_SHA3
-		case SYM_SHA3_224:
-			SHA3_224_Starts((mbedtls_sha3_context*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA3_256:
-			SHA3_256_Starts((mbedtls_sha3_context*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA3_384:
-			SHA3_384_Starts((mbedtls_sha3_context*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA3_512:
-			SHA3_512_Starts((mbedtls_sha3_context*)VAL_BIN(ctx));
-			return TRUE;
-	#endif
-	#ifdef INCLUDE_RIPEMD160
-		case SYM_RIPEMD160:
-			mbedtls_ripemd160_starts((mbedtls_ripemd160_context*)VAL_BIN(ctx));
-			return TRUE;
-	#endif
-	#ifdef INCLUDE_MD4
-		case SYM_MD4:
-			mbedtls_md4_starts((mbedtls_md4_context*)VAL_BIN(ctx));
-			return TRUE;
-	#endif
-#else
-		case SYM_MD5:
-			MD5_Starts((MD5_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA1:
-			SHA1_Starts((SHA_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA256:
-			SHA256_Starts((SHA256_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA384:
-			SHA384_Starts((SHA384_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_SHA512:
-			SHA512_Starts((SHA512_CTX*)VAL_BIN(ctx));
-			return TRUE;
-#endif
-#ifdef INCLUDE_XXHASH
-		case SYM_XXH3:
-			XXH3_Starts((XXH3_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_XXH32:
-			XXH32_Starts((XXH32_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_XXH64:
-			XXH64_Starts((XXH64_CTX*)VAL_BIN(ctx));
-			return TRUE;
-		case SYM_XXH128:
-			XXH128_Starts((XXH128_CTX*)VAL_BIN(ctx));
-			return TRUE;
-#endif
+	else {
+		CLEAR(VAL_BIN(ctx), size);
 	}
-	return FALSE;
+	VAL_TAIL(ctx) = size;
+	method->spec.init(VAL_BIN(ctx));
 }
 
 /***********************************************************************
 **
 */	static int Checksum_Actor(REBVAL *ds, REBVAL *port_value, REBCNT action)
 /*
+**		Works for every method in the checksum registry (see n-strings.c).
+**
 ***********************************************************************/
 {
 	REBSER *port;
 	REBVAL *spec;
-	REBVAL *method;
+	REBVAL *word;
+	REBCSM *method;
 	REBREQ *req;
 	REBVAL *arg;
 	REBCNT  args = 0;
 	REBVAL *data;
 	REBVAL *ctx;
+	REBLEN  ctx_size, blk_size;
 
 	port = Validate_Port_With_Request(port_value, RDI_CHECKSUM, &req);
 
 	spec = BLK_SKIP(port, STD_PORT_SPEC);
 	if (!IS_OBJECT(spec)) Trap1(RE_INVALID_SPEC, spec);
-	method = Obj_Value(spec, STD_PORT_SPEC_CHECKSUM_METHOD);
-    if (!method || !IS_WORD(method)) {
-        Trap1(RE_INVALID_SPEC, spec);
-    }
+	word = Obj_Value(spec, STD_PORT_SPEC_CHECKSUM_METHOD);
+	if (!word || !IS_WORD(word)) {
+		Trap1(RE_INVALID_SPEC, spec);
+	}
+	// Only used during this call: the registry may grow (and move) when
+	// an extension registers a method.
+	method = Find_Checksum(VAL_WORD_CANON(word));
+	if (!method) Trap1(RE_INVALID_SPEC, word);
 
 	data = BLK_SKIP(port, STD_PORT_DATA); //will hold result
 	ctx  = BLK_SKIP(port, STD_PORT_EXTRA);
-	REBLEN ctx_size = 0, blk_size = 0;
-
-	Init_sizes(method, &blk_size, &ctx_size);
-
-	if(ctx_size == 0) Trap1(RE_INVALID_SPEC, method);
+	ctx_size = method->spec.ctx_size;
+	blk_size = method->spec.digest_size;
 
 	*D_RET = *port_value;
 
 	switch (action) {
 	case A_WRITE:
 		if (!IS_OPEN(req)) {
-			Checksum_Open(port, method, ctx_size);
+			Checksum_Open(port, method);
 			SET_OPEN(req);
 		}
+		// The state must be the method's: one replaced while the port was
+		// open would read past it. Reopening the port starts afresh.
+		if (!IS_BINARY(ctx) || VAL_TAIL(ctx) != ctx_size) Trap1(RE_INVALID_SPEC, word);
+
 		args = Find_Refines(ds, ALL_WRITE_REFS);
 		arg = D_ARG(2);
 		if (!ANY_BINSTR(arg)) Trap_Arg(arg);
@@ -325,79 +133,16 @@
 			} else if (cnt < part) part = cnt;
 		}
 		if(part <= 0) return R_RET;
-		switch (VAL_WORD_CANON(method)) {
-#ifdef INCLUDE_MBEDTLS
-			case SYM_MD5:
-				mbedtls_md5_update((mbedtls_md5_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA1:
-				mbedtls_sha1_update((mbedtls_sha1_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA256:
-			case SYM_SHA224:
-				mbedtls_sha256_update((mbedtls_sha256_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA512:
-#ifdef INCLUDE_SHA384
-			case SYM_SHA384:
-#endif
-				mbedtls_sha512_update((mbedtls_sha512_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-#ifdef INCLUDE_SHA3
-			case SYM_SHA3_224:
-			case SYM_SHA3_256:
-			case SYM_SHA3_384:
-			case SYM_SHA3_512:
-				SHA3_Update((mbedtls_sha3_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), AS_REBLEN(part));
-				break;
-#endif
-#ifdef INCLUDE_RIPEMD160
-			case SYM_RIPEMD160:
-				mbedtls_ripemd160_update((mbedtls_ripemd160_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-#endif
-#ifdef INCLUDE_MD4
-			case SYM_MD4:
-				mbedtls_md4_update((mbedtls_md4_context*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-#endif
-#else
-			case SYM_MD5:
-				MD5_Update((MD5_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA1:
-				SHA1_Update((SHA_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA256:
-				SHA256_Update((SHA256_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA384:
-				SHA384_Update((SHA384_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-			case SYM_SHA512:
-				SHA512_Update((SHA512_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), part);
-				break;
-#endif
-#ifdef INCLUDE_XXHASH
-			case SYM_XXH3:
-				XXH3_Update((XXH3_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), AS_REBLEN(part));
-				break;
-			case SYM_XXH32:
-				XXH32_Update((XXH32_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), AS_REBLEN(part));
-				break;
-			case SYM_XXH64:
-				XXH64_Update((XXH64_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), AS_REBLEN(part));
-				break;
-			case SYM_XXH128:
-				XXH128_Update((XXH128_CTX*)VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), AS_REBLEN(part));
-				break;
-#endif
-			}
+		method->spec.update(VAL_BIN(ctx), VAL_BIN_SKIP(arg, pos), (REBCNT)part);
 		break;
+
 	case A_READ:
 	case A_UPDATE:
 		if (!IS_OPEN(req)) return R_NONE;
-
+		// The state must be the method's: one replaced while the port was
+		// open would read past it. Reopening the port starts afresh.
+		if (!IS_BINARY(ctx) || VAL_TAIL(ctx) != ctx_size) Trap1(RE_INVALID_SPEC, word);
+		
 		if (!IS_BINARY(data)) {
 			SET_BINARY(data, Make_Binary(blk_size));
 			VAL_TAIL(data) = blk_size;
@@ -411,101 +156,33 @@
 			}
 		}
 
-		//using copy so READ will not destroy intermediate context state by calling *_Finish
-		memcpy(DS_TOP, VAL_BIN(ctx), ctx_size);
-
-		switch (VAL_WORD_CANON(method)) {
-
-#ifdef INCLUDE_MBEDTLS
-		case SYM_MD5:
-			mbedtls_md5_finish((mbedtls_md5_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA1:
-			mbedtls_sha1_finish((mbedtls_sha1_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA256:
-		case SYM_SHA224:
-			mbedtls_sha256_finish((mbedtls_sha256_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA512:
-#ifdef INCLUDE_SHA384
-		case SYM_SHA384:
-#endif
-			mbedtls_sha512_finish((mbedtls_sha512_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#ifdef INCLUDE_SHA3
-		case SYM_SHA3_224:
-			SHA3_224_Finish((mbedtls_sha3_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA3_256:
-			SHA3_256_Finish((mbedtls_sha3_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA3_384:
-			SHA3_384_Finish((mbedtls_sha3_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA3_512:
-			SHA3_512_Finish((mbedtls_sha3_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#endif
-#ifdef INCLUDE_RIPEMD160
-		case SYM_RIPEMD160:
-			mbedtls_ripemd160_finish((mbedtls_ripemd160_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#endif
-#ifdef INCLUDE_MD4
-		case SYM_MD4:
-			mbedtls_md4_finish((mbedtls_md4_context*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#endif
-#else
-		case SYM_MD5:
-			MD5_Finish((MD5_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA1:
-			SHA1_Finish((SHA_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA256:
-			SHA256_Finish((SHA256_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA384:
-			SHA384_Finish((SHA384_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_SHA512:
-			SHA512_Finish((SHA512_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#endif
-#ifdef INCLUDE_XXHASH
-		case SYM_XXH3:
-			XXH3_Finish((XXH3_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_XXH32:
-			XXH32_Finish((XXH32_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_XXH64:
-			XXH64_Finish((XXH64_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-		case SYM_XXH128:
-			XXH128_Finish((XXH128_CTX*)DS_TOP, VAL_BIN_DATA(data));
-			break;
-#endif
+		if (method->spec.flags & CHECKSUM_FINAL_KEEPS_STATE) {
+			// The digest does not modify the state (the xxHash family, whose
+			// state must not be moved either - its alignment is per address).
+			method->spec.final(VAL_BIN(ctx), VAL_BIN_DATA(data));
+		}
+		else {
+			// The digest destroys the state, so it is computed on a copy:
+			// READ must not end the computation.
+			void *tmp = Make_CMem(ctx_size);
+			if (!tmp) Trap0(RE_NO_MEMORY);
+			COPY_MEM(tmp, VAL_BIN(ctx), ctx_size);
+			method->spec.final(tmp, VAL_BIN_DATA(data));
+			CLEAR(tmp, ctx_size);
+			Free_Mem(tmp, ctx_size);
 		}
 		if(action == A_READ) *D_RET = *data;
 		break;
 
 	case A_OPEN:
-		if (Checksum_Open(port, method, ctx_size)) {
-			SET_OPEN(req);
-		} else {
-			//@@ throw an error?
-			//Trap_Port(RE_CANNOT_OPEN, port, 0);
-			return R_FALSE;
-		}
+		Checksum_Open(port, method);
+		SET_OPEN(req);
 		break;
 
 	case A_CLOSE:
 		if (IS_OPEN(req)) {
 			if (IS_BINARY(ctx)) {
-				CLEAR(VAL_BIN(ctx), ctx_size);
+				CLEAR(VAL_BIN(ctx), VAL_TAIL(ctx));
 				VAL_TAIL(ctx) = 0;
 			}
 			SET_NONE(data);

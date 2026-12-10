@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %port-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 ~~~start-file~~~ "port"
@@ -41,6 +42,14 @@ if system/platform = 'Windows [
 				txt = try [read 'clipboard]
 				txt = try [read open 'clipboard] 
 			]
+
+		--test-- "clipboard non-ASCII round trip"
+			write clipboard:// "žluťoučký kůň"
+			--assert "žluťoučký kůň" = read clipboard://
+			write clipboard:// "😀 abc"
+			--assert "😀 abc" = read clipboard://
+			write clipboard:// ""
+			--assert "" = read clipboard://
 			
 	===end-group===
 ]

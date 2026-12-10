@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2025 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -33,6 +33,8 @@
 
 #define OUT_BUF_SIZE 32*1024
 
+#define MAX_PENDING_KEYS 4096 // limit of keys taken at once by TAKE/ALL
+
 #ifndef DEFAULT_WINDOW_COLS
 #define DEFAULT_WINDOW_COLS 80 // used when reported console width is zero (not available)
 #endif
@@ -43,6 +45,118 @@
 #else
 #define MAKE_OS_BUFFER Make_Binary
 #endif
+
+
+/***********************************************************************
+**
+*/	static REBOOL Set_Console_Mode_Value(REBREQ *req, REBCNT mode, REBVAL *ret)
+/*
+**		Set a value with file data according specified mode
+**
+***********************************************************************/
+{
+	switch (mode) {
+	case SYM_BUFFER_COLS:
+		SET_INTEGER(ret, req->console.buffer_cols);
+		break;
+	case SYM_BUFFER_ROWS:
+		SET_INTEGER(ret, req->console.buffer_rows);
+		break;
+	case SYM_WINDOW_COLS:
+		if (req->console.window_cols == 0)
+			req->console.window_cols = DEFAULT_WINDOW_COLS;
+		SET_INTEGER(ret, req->console.window_cols);
+		break;
+	case SYM_WINDOW_ROWS:
+		SET_INTEGER(ret, req->console.window_rows);
+		break;
+	case SYM_LENGTH:
+		SET_INTEGER(ret, req->console.length);
+		break;
+	default:
+		return FALSE;
+	}
+	return TRUE;
+}
+
+
+static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void *ctx)
+{
+	return Set_Console_Mode_Value((REBREQ *)ctx, VAL_WORD_CANON(word), ret);
+}
+
+
+/***********************************************************************
+**
+*/	REBCNT Read_Console_Key(REBVAL *out)
+/*
+**		Reads a single keypress from the console without echoing it.
+**		Sets a char, a key word (from system/catalog/event-keys)
+**		or none, and the control?, shift? and alt? states.
+**		Returns the key's EVF_* flags.
+**
+***********************************************************************/
+{
+	REBKEY key = { 0 };
+	SET_NONE(out);
+	if (OS_Read_Key(&key)) {
+		// On CTRL+C, clear the signal (it has been handled).
+		if (key.uchar == 0x03) CLR_SIGNAL(SIG_ESCAPE);
+		// Update the states of special keys.
+		SET_LOGIC(Get_System(SYS_STATE, STATE_CONTROLQ), GET_FLAG(key.flags, EVF_CONTROL));
+		SET_LOGIC(Get_System(SYS_STATE, STATE_SHIFTQ), GET_FLAG(key.flags, EVF_SHIFT));
+		SET_LOGIC(Get_System(SYS_STATE, STATE_ALTQ), GET_FLAG(key.flags, EVF_ALT));
+		if (key.uchar) SET_CHAR(out, key.uchar); // Return a char...
+		else if (key.virtu) {
+			// ... or a word.
+			REBVAL* arg = Get_System(SYS_CATALOG, CAT_EVENT_KEYS);
+			if (IS_BLOCK(arg) && key.virtu <= (REBINT)VAL_TAIL(arg)) {
+				*out = *VAL_BLK_SKIP(arg, key.virtu - 1);
+			}
+		}
+	}
+	return key.flags;
+}
+
+
+/***********************************************************************
+**
+*/	static REBOOL Console_Keys_Pending(REBREQ *req)
+/*
+**		TRUE when more input is already waiting (bytes on Posix,
+**		key presses in the Windows console).
+**
+***********************************************************************/
+{
+	if (OS_Do_Device(req, RDC_QUERY) < 0) return FALSE;
+	return req->console.length > 0;
+}
+
+
+/***********************************************************************
+**
+*/	void Read_Console_Keys(REBVAL *out)
+/*
+**		Waits for a keypress and returns a block with it and all keys
+**		which are already pending, so e.g. pasted text may be processed
+**		at once. The block ends with a key which is not a plain char
+**		(a key word, or a char with control or alt), as the control?,
+**		shift? and alt? states are those of the last key only.
+**
+***********************************************************************/
+{
+	REBSER *blk = Make_Block(8);
+	REBVAL *key;
+	REBCNT flags;
+
+	Set_Block(out, blk); // keeps the block safe
+	do {
+		key = Append_Value(blk);
+		flags = Read_Console_Key(key);
+		if (IS_NONE(key)) { blk->tail--; BLK_TERM(blk); break; } // nothing read
+		if (!IS_CHAR(key) || GET_FLAG(flags, EVF_CONTROL) || GET_FLAG(flags, EVF_ALT)) break;
+	} while (blk->tail < MAX_PENDING_KEYS && Console_Keys_Pending(Std_IO));
+}
 
 /***********************************************************************
 **
@@ -111,8 +225,20 @@
 		return R_RET;
 
 	case A_WRITE:
-		Prin_Value(arg, 0, FALSE, FALSE);
+		// Always the console itself, not system/ports/output: writing to
+		// this port is how interactive output (the REPL, prompts) gets past
+		// a redirection of user output.
+		Out_Prin_Value(arg, 0, FALSE, FALSE);
 		break;
+
+	case A_TAKE:
+		// The next key press (this is what READ-KEY uses for any input port);
+		// with /all a block with it and the keys already pending.
+		// Other refinements are reserved for later use:
+		if (D_REF(2) || D_REF(4) || D_REF(5)) Trap0(RE_BAD_REFINES);
+		if (D_REF(6)) Read_Console_Keys(D_RET);
+		else Read_Console_Key(D_RET);
+		return R_RET;
 
 	case A_UPDATE:
 		// do nothing here, no wake-up, events should be handled by user defined port's awake function
@@ -151,19 +277,13 @@
 
 	case A_QUERY:
 		spec = Get_System(SYS_STANDARD, STD_CONSOLE_INFO);
-		if (!IS_OBJECT(spec)) Trap_Arg(spec);
-		if (IS_NONE(D_ARG(ARG_QUERY_FIELD))) {
-			Set_Block(D_RET, Get_Object_Words(spec));
-			return R_RET;
+		arg  = D_ARG(ARG_QUERY_FIELD);
+		if (!IS_NONE(arg) && OS_Do_Device(req, RDC_QUERY) < 0) {
+			if (req->error == 25) return R_NONE; //Inappropriate ioctl for device (not running in terminal)
+			SET_INTEGER(D_ARG(2), req->error);
+			Trap1(RE_PROTOCOL, D_ARG(2));
 		}
-		if (OS_Do_Device(req, RDC_QUERY) < 0) {
-			if(req->error == 25) return R_NONE; //Inappropriate ioctl for device (not running in terminal) 
-			SET_INTEGER(arg, req->error);
-			Trap1(RE_PROTOCOL, arg);
-			//return R_NONE;
-		}
-
-		Ret_Query_Console(req, D_RET, D_ARG(ARG_QUERY_FIELD), spec);
+		Query_Fields(port_value, arg, spec, Query_Console_Field, req, D_RET);
 		return R_RET;
 
 	case A_FLUSH:
@@ -177,80 +297,19 @@
 	return R_ARG1; //= port
 }
 
-/***********************************************************************
-**
-*/	static REBOOL Set_Console_Mode_Value(REBREQ *req, REBCNT mode, REBVAL *ret)
-/*
-**		Set a value with file data according specified mode
-**
-***********************************************************************/
-{
-	switch (mode) {
-	case SYM_BUFFER_COLS:
-		SET_INTEGER(ret, req->console.buffer_cols);
-		break;
-	case SYM_BUFFER_ROWS:
-		SET_INTEGER(ret, req->console.buffer_rows);
-		break;
-	case SYM_WINDOW_COLS:
-		if (req->console.window_cols == 0)
-			req->console.window_cols = DEFAULT_WINDOW_COLS;
-		SET_INTEGER(ret, req->console.window_cols);
-		break;
-	case SYM_WINDOW_ROWS:
-		SET_INTEGER(ret, req->console.window_rows);
-		break;
-	case SYM_LENGTH:
-		SET_INTEGER(ret, req->console.length);
-		break;
-	default:
-		return FALSE;
-	}
-	return TRUE;
-}
 
 /***********************************************************************
 **
-*/	void Ret_Query_Console(REBREQ *req, REBVAL *ret, REBVAL *info, REBVAL *spec)
+*/	REBFLG Is_Console_Port(REBVAL *value)
 /*
-**		Query file and set RET value to resulting STD_FILE_INFO object.
+**		TRUE when the value is a port of the console scheme.
 **
 ***********************************************************************/
 {
-	if (IS_WORD(info)) {
-		if (!Set_Console_Mode_Value(req, VAL_WORD_CANON(info), ret))
-			Trap1(RE_INVALID_ARG, info);
-	}
-	else if (IS_BLOCK(info)) {
-		REBVAL *val;
-		REBSER *values = Make_Block(2 * BLK_LEN(VAL_SERIES(info)));
-		REBVAL *word = VAL_BLK_DATA(info);
-		for (; NOT_END(word); word++) {
-			if (ANY_WORD(word)) {
-				if (!IS_GET_WORD(word)) {
-					// keep the word as a key (converted to the set-word) in the result
-					val = Append_Value(values);
-					*val = *word;
-					VAL_TYPE(val) = REB_SET_WORD;
-					VAL_SET_LINE(val);
-				}
-				val = Append_Value(values);
-				if (!Set_Console_Mode_Value(req, VAL_WORD_CANON(word), val))
-					Trap1(RE_INVALID_ARG, word);
-			}
-			else  Trap1(RE_INVALID_ARG, word);
-		}
-		Set_Series(REB_BLOCK, ret, values);
-	}
-	else {
-		REBSER *obj = CLONE_OBJECT(VAL_OBJ_FRAME(spec));
-		SET_INTEGER(OFV(obj, STD_CONSOLE_INFO_BUFFER_COLS), req->console.buffer_cols);
-		SET_INTEGER(OFV(obj, STD_CONSOLE_INFO_BUFFER_ROWS), req->console.buffer_rows);
-		SET_INTEGER(OFV(obj, STD_CONSOLE_INFO_WINDOW_COLS), req->console.window_cols);
-		SET_INTEGER(OFV(obj, STD_CONSOLE_INFO_WINDOW_ROWS), req->console.window_rows);
-		SET_INTEGER(OFV(obj, STD_CONSOLE_INFO_LENGTH), req->console.length);
-		SET_OBJECT(ret, obj);
-	}
+	REBVAL *actor;
+	if (!IS_PORT(value) || !Is_Port_Frame(VAL_PORT(value))) return FALSE;
+	actor = OFV(VAL_PORT(value), STD_PORT_ACTOR);
+	return IS_NATIVE(actor) && VAL_FUNC_CODE(actor) == (REBFUN)Console_Actor;
 }
 
 

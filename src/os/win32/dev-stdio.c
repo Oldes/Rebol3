@@ -245,6 +245,21 @@ static size_t Write_UTF8_To_Console(const char* utf8, size_t utf8_len, size_t of
 	return offset;
 }
 
+static DWORD Count_Pending_Keys(void) {
+	// Number of key presses waiting in the console input
+	// (other events and key releases are skipped by Read_IO).
+	INPUT_RECORD ir[64];
+	DWORD n = 0, i, keys = 0;
+	if (!Std_Inp || !PeekConsoleInputW(Std_Inp, ir, 64, &n)) return 0;
+	for (i = 0; i < n; i++) {
+		if (ir[i].EventType != KEY_EVENT || !ir[i].Event.KeyEvent.bKeyDown) continue;
+		WORD vk = ir[i].Event.KeyEvent.wVirtualKeyCode;
+		if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;
+		keys++;
+	}
+	return keys;
+}
+
 static int Normalize_Virtual_Key(int vk) {
 	// Map the virtual key code to a supported Rebol control key event code
 	int k;
@@ -709,14 +724,14 @@ error:
 					if (GetKeyState(VK_CONTROL) < 0) SET_FLAG(evt.flags, EVF_CONTROL);
 
 					if (evt.data == 0) {
-						evt.type = ker.bKeyDown ? EVT_CONTROL : EVT_CONTROL_UP;
+						evt.type = ker.bKeyDown ? EVT_NAMED_KEY : EVT_NAMED_KEY_UP;
 						// Map the virtual key code to a supported Rebol control key event code
 						int vk = Normalize_Virtual_Key(ker.wVirtualKeyCode);
 						if (vk) evt.data = vk;
 						else continue; // ignore not supported keys
 					}
 					else if (evt.data == 3 || evt.data == 27) {
-						evt.type = EVT_CONTROL;
+						evt.type = EVT_NAMED_KEY;
 						evt.data = EVK_ESCAPE;
 					} else {
 						evt.type = ker.bKeyDown ? EVT_KEY : EVT_KEY_UP;
@@ -815,8 +830,12 @@ error:
 	req->console.window_cols = csbiInfo.srWindow.Right - csbiInfo.srWindow.Left + 1;
 
 	// resolve number of bytes already available in the stdin
+	// (or key presses, when reading keys from the console)
 	DWORD bytes_available = 0;
-	PeekNamedPipe(Std_Inp, NULL, 0, NULL, &bytes_available, NULL);
+	if (!Redir_Inp && !GET_FLAG(req->modes, RDM_READ_LINE))
+		bytes_available = Count_Pending_Keys();
+	else
+		PeekNamedPipe(Std_Inp, NULL, 0, NULL, &bytes_available, NULL);
 	req->console.length = bytes_available;
 
 	return DR_DONE;

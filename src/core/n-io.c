@@ -90,7 +90,7 @@ static REBSER *Read_All_File(char *fname)
 	if (IS_FILE(val))
 		ser = Value_To_OS_Path(val, TRUE);
 	else if (IS_LOGIC(val) && IS_TRUE(val))
-		ser = To_Local_Path("output.txt", 10, OS_WIDE, TRUE);
+		ser = To_Local_Path(cb_cast("output.txt"), 10, OS_WIDE, TRUE);
 
 	if (ser) {
 		err = Echo_File((REBCHR *)(ser->data));
@@ -953,9 +953,14 @@ chk_neg:
 	blk = Make_Block(len*2);
 
 	str = start;
-	while (NZ(n = (REBCNT)LEN_STR(str)) && NZ(eq = FIND_CHR(str+1, '='))) {
-		Set_Series(REB_STRING, Append_Value(blk), Copy_OS_Str(str, eq-str));
-		Set_Series(REB_STRING, Append_Value(blk), Copy_OS_Str(eq+1, n-(eq-str)-1));
+	while (NZ(n = (REBCNT)LEN_STR(str))) {
+		// Search from the second char, as on Windows there are entries like: =C:=C:\dir
+		eq = FIND_CHR(str+1, '=');
+		// Skip entries without the separator (don't stop on them)
+		if (eq) {
+			Set_Series(REB_STRING, Append_Value(blk), Copy_OS_Str(str, eq-str));
+			Set_Series(REB_STRING, Append_Value(blk), Copy_OS_Str(eq+1, n-(eq-str)-1));
+		}
 		str += n + 1; // next
 	}
 
@@ -1028,11 +1033,11 @@ chk_neg:
 		str += n + 1; // next
 		len = dir->tail;
 		while ((n = (REBCNT)LEN_STR(str))) {
-			const REBYTE *utf8 = 0;
+			REBYTE *utf8 = 0;
 			REBLEN sz = OS_Wide_To_Multibyte((const REBUNI*)str, &utf8, n);
 			dir->tail = len;
 			Append_Bytes_Len(dir, utf8, sz);
-			OS_Free((void*)utf8);
+			OS_Free(utf8);
 			Set_Series(REB_FILE, Append_Value(blk), Copy_String(dir, 0, -1));
 			str += n + 1; // next
 		}
@@ -1417,28 +1422,40 @@ chk_neg:
 **
 */	REBNATIVE(read_key)
 /*
+**		The key is TAKEn from system/ports/input. A custom input port
+**		returns a char, a key word (like the console's) or none, and
+**		may set system/state/control?, shift? and alt? itself.
+**		With /all it is TAKE/ALL, which returns a block of keys; a port
+**		without /all support returns a single key, which is put in a block.
+**
 //  read-key: native [
-//		"Reads a single keypress from the console without echoing it."
+//		"Reads a single keypress from the input port without echoing it."
+//		/all "Returns a block with the keypress and all keys already pending"
 //  ]
 ***********************************************************************/
 {
-	REBKEY key = { 0 };
-	SET_NONE(D_RET);
-	if (OS_Read_Key(&key)) {
-		// On CTRL+C, clear the signal (it has been handled).
-		if (key.uchar == 0x03) CLR_SIGNAL(SIG_ESCAPE);
-		// Update the states of special keys.
-		SET_LOGIC(Get_System(SYS_STATE, STATE_CONTROLQ), GET_FLAG(key.flags, EVF_CONTROL));
-		SET_LOGIC(Get_System(SYS_STATE, STATE_SHIFTQ), GET_FLAG(key.flags, EVF_SHIFT));
-		SET_LOGIC(Get_System(SYS_STATE, STATE_ALTQ), GET_FLAG(key.flags, EVF_ALT));
-		if (key.uchar) SET_CHAR(D_RET, key.uchar); // Return a char...
-		else if (key.virtu) {
-			// ... or a word.
-			REBVAL* arg = Get_System(SYS_CATALOG, CAT_EVENT_KEYS);
-			if (IS_BLOCK(arg) && key.virtu <= (REBINT)VAL_TAIL(arg)) {
-				*D_RET = *VAL_BLK_SKIP(arg, key.virtu - 1);
-			}
-		}
+	REBVAL *input = Get_System(SYS_PORTS, PORTS_INPUT);
+	REBFLG all = D_REF(1);
+	REBVAL port, key, none, refine;
+	REBSER *blk;
+
+	// The console (also when it is not open, or input is not a port):
+	if (!IS_PORT(input) || !Is_Port_Frame(VAL_PORT(input)) || Is_Console_Port(input)) {
+		if (all) Read_Console_Keys(D_RET);
+		else Read_Console_Key(D_RET);
+		return R_RET;
 	}
+	port = *input; // a safe copy; the port's TAKE may change system/ports/input
+	SET_NONE(&none);
+	SET_LOGIC(&refine, all);
+	// take port /part range /deep /last /all
+	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, &none, &none, &none, &none, &refine, 0); // volatile result
+	DS_RELOAD(ds); // the stack may have moved
+	if (all && !IS_BLOCK(&key)) {
+		blk = Make_Block(1);
+		if (!IS_NONE(&key)) Append_Val(blk, &key);
+		Set_Block(&key, blk);
+	}
+	*D_RET = key;
 	return R_RET;
 }

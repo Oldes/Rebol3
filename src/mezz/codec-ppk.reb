@@ -73,6 +73,7 @@ register-codec [
 					key: join checksum join #{00000000} pass 'sha1
 					          checksum join #{00000001} pass 'sha1
 					aes: open crypt:aes-256-cbc#decrypt
+					modify aes 'iv #{00000000000000000000000000000000}
 					modify aes 'key copy/part key 32
 					pri: take write aes :pri
 					close aes
@@ -85,13 +86,13 @@ register-codec [
 			]
 
 			macdata: either vers = 1 [ pri ][
-				select binary/write 800 [
+				binary/write/read 800 [
 					UI32BYTES :type
 					UI32BYTES :encr
 					UI32BYTES :comm
 					UI32BYTES :pub
 					UI32BYTES :pri
-				] 'buffer
+				] 'bytes
 			]
 			mackey: checksum join "putty-private-key-file-mac-key" any [pass ""] 'sha1
 			if pass [forall pass [pass/1: random 255]]

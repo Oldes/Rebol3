@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %compress-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 ~~~start-file~~~ "Compress/Decompress"
@@ -131,22 +132,85 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 		--assert  #{74657374} = decompress compress/part tail data   'gzip -4 'gzip
 
 	--test-- "GZIP codec"
-		--assert  binary? alice: load %units/files/alice29.txt.gz
+		--assert  binary? alice: load %files/alice29.txt.gz
 		--assert  #{37A087D23C8709E97AA45ECE662FAF3D07006A58} = checksum alice 'sha1
-		--assert  file? save %units/files/tmp.gz alice
-		--assert  binary? alice: load %units/files/tmp.gz
+		--assert  file? save %files/tmp.gz alice
+		--assert  binary? alice: load %files/tmp.gz
 		--assert  #{37A087D23C8709E97AA45ECE662FAF3D07006A58} = checksum alice 'sha1
-		delete %units/files/tmp.gz
+		delete %files/tmp.gz
 		
+	--test-- "decompress of data with high compression ratio (buffer resizing)"
+		bin: append/dup copy #{} 0 1000000
+		--assert bin = decompress compress bin 'deflate 'deflate
+		--assert bin = decompress compress bin 'zlib 'zlib
+		--assert bin = decompress compress bin 'gzip 'gzip
+		bin: #{41}
+		--assert bin = decompress compress bin 'zlib 'zlib
+
+	--test-- "reused deflate decompressor works after a failure"
+		--assert error? try [decompress #{0102030405} 'zlib]
+		--assert #{41} = decompress compress #{41} 'zlib 'zlib
+		--assert error? try [decompress #{0102030405} 'gzip]
+		--assert #{41} = decompress compress #{41} 'gzip 'gzip
+===end-group===
+
+
+===start-group=== "LZ4 compression / decompression"
+	--test-- "LZ4 compress/decompress"
+	either error? e: try [compress "test" 'lz4][
+		;-- LZ4 compression is not available in current build
+		--assert  'invalid-arg = e/id
+	][
+		--assert  data = to string! decompress compress data 'lz4 'lz4
+		--assert  text = to string! decompress compress text 'lz4 'lz4
+		--assert  #{} = decompress compress #{} 'lz4 'lz4
+
+		--test-- "LZ4 decompress well compressed data (output buffer must grow)"
+			bin: append/dup copy #{} #{0102030405} 1000
+			--assert  bin = decompress compress bin 'lz4 'lz4
+			bin: append/dup copy #{} #{00} 100000
+			--assert  bin = decompress compress bin 'lz4 'lz4
+
+		--test-- "LZ4 compress/decompress while specifing level of compression"
+			--assert  text = to string! decompress compress/level text 'lz4 0  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 1  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 3  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 6  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 9  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 12 'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 99 'lz4 ;- clipped to max
+
+		--test-- "LZ4 decompression with specified uncompressed size"
+			bin: compress data 'lz4
+			--assert  #{74657374} = decompress/size bin 'lz4 4
+			--assert  data = to string! decompress/size bin 'lz4 length? data
+
+		--test-- "LZ4 compression when input is limited"
+			--assert  #{74657374} = decompress compress/part      data   'lz4  4 'lz4
+			--assert  #{74657374} = decompress compress/part skip data 5 'lz4  4 'lz4
+			--assert  #{74657374} = decompress compress/part tail data   'lz4 -4 'lz4
+
+		--test-- "LZ4 decompress when not at head"
+			--assert  data = to string! decompress next join #{00} compress data 'lz4 'lz4
+
+		--test-- "LZ4 decompress invalid data"
+			--assert  error? try [decompress #{FF00FF00FF} 'lz4]
+	]
 ===end-group===
 
 ===start-group=== "Brotli compression / decompression"
 	--test-- "Brotli compress/decompress"
-	either error? e: try [compress "test" 'br][
-		;-- Brotli compression is not available in current build
-		--assert  'feature-na = e/id
-	][	
+	if find system/catalog/compressions 'br [
 		--assert  data = to string! decompress compress data 'br 'br
+		--assert  text = to string! decompress compress text 'br 'br
+		--assert  #{} = decompress compress #{} 'br 'br
+
+		--test-- "Brotli decompress well compressed data (output buffer must grow)"
+			bin: append/dup copy #{} #{0102030405} 1000
+			--assert  bin = decompress compress bin 'br 'br
+
+		--test-- "Brotli repeated use (encoder/decoder state is released)"
+			loop 3 [--assert  text = to string! decompress compress text 'br 'br]
 
 		--test-- "Brotli compress/decompress while specifing level of compression"
 			--assert (compress/level "" 'br 0) =
@@ -177,6 +241,32 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 
 		--test-- "Brotli decompress when not at head"
 			--assert data = to string! decompress next join #{00} compress data 'br 'br
+
+		--test-- "Brotli decompress invalid data"
+			--assert  error? try [decompress #{FF00FF00FF} 'br]
+	]
+===end-group===
+
+===start-group=== "LZAV compression / decompression"
+	--test-- "LZAV compress/decompress"
+	either error? e: try [compress "test" 'lzav][
+		;-- LZAV compression is not available in current build
+		--assert  'invalid-arg = e/id
+	][
+		;; LZAV requires the exact uncompressed size
+		bin: compress data 'lzav
+		--assert  data = to string! decompress/size bin 'lzav length? data
+		--assert  error? try [decompress bin 'lzav]
+		bin: to binary! text
+		--assert  bin = decompress/size compress bin 'lzav 'lzav length? bin
+
+		--test-- "LZAV compression when input is limited"
+			--assert  #{74657374} = decompress/size compress/part      data   'lzav  4 'lzav 4
+			--assert  #{74657374} = decompress/size compress/part skip data 5 'lzav  4 'lzav 4
+			--assert  #{74657374} = decompress/size compress/part tail data   'lzav -4 'lzav 4
+
+		--test-- "LZAV decompress when not at head"
+			--assert  data = to string! decompress/size next join #{00} compress data 'lzav 'lzav length? data
 	]
 ===end-group===
 
@@ -184,7 +274,7 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 	--test-- "LZMA compress/decompress"
 	either error? e: try [compress "test" 'lzma][
 		;-- LZMA compression is not available in current build
-		--assert  'feature-na = e/id
+		--assert  'invalid-arg = e/id
 	][	
 		--assert  data = to string! decompress compress data 'lzma 'lzma
 
@@ -222,7 +312,7 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 	--test-- "LZW compress/decompress"
 	either error? e: try [compress "test" 'lzw][
 		;-- LZW compression is not available in current build
-		--assert  'feature-na = e/id
+		--assert  'invalid-arg = e/id
 	][	
 		--assert  data = to string! decompress compress data 'lzw 'lzw
 
@@ -256,11 +346,77 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 	]
 ===end-group===
 
+===start-group=== "LZ4 compression / decompression"
+	--test-- "LZ4 compress/decompress"
+	either error? e: try [compress "test" 'lz4][
+		;-- LZ4 compression is not available in current build
+		--assert  'invalid-arg = e/id
+	][
+		--assert  data = to string! decompress compress data 'lz4 'lz4
+		--assert  text = to string! decompress compress text 'lz4 'lz4
+		--assert  #{} = decompress compress #{} 'lz4 'lz4
+
+		--test-- "LZ4 decompress well compressed data (output buffer must grow)"
+			bin: append/dup copy #{} #{0102030405} 1000
+			--assert  bin = decompress compress bin 'lz4 'lz4
+			bin: append/dup copy #{} #{00} 100000
+			--assert  bin = decompress compress bin 'lz4 'lz4
+
+		--test-- "LZ4 compress/decompress while specifing level of compression"
+			--assert  text = to string! decompress compress/level text 'lz4 0  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 1  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 3  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 6  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 9  'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 12 'lz4
+			--assert  text = to string! decompress compress/level text 'lz4 99 'lz4 ;- clipped to max
+
+		--test-- "LZ4 decompression with specified uncompressed size"
+			bin: compress data 'lz4
+			--assert  #{74657374} = decompress/size bin 'lz4 4
+			--assert  data = to string! decompress/size bin 'lz4 length? data
+
+		--test-- "LZ4 compression when input is limited"
+			--assert  #{74657374} = decompress compress/part      data   'lz4  4 'lz4
+			--assert  #{74657374} = decompress compress/part skip data 5 'lz4  4 'lz4
+			--assert  #{74657374} = decompress compress/part tail data   'lz4 -4 'lz4
+
+		--test-- "LZ4 decompress when not at head"
+			--assert  data = to string! decompress next join #{00} compress data 'lz4 'lz4
+
+		--test-- "LZ4 decompress invalid data"
+			--assert  error? try [decompress #{FF00FF00FF} 'lz4]
+	]
+===end-group===
+
+===start-group=== "LZAV compression / decompression"
+	--test-- "LZAV compress/decompress"
+	either error? e: try [compress "test" 'lzav][
+		;-- LZAV compression is not available in current build
+		--assert  'invalid-arg = e/id
+	][
+		;; LZAV requires the exact uncompressed size
+		bin: compress data 'lzav
+		--assert  data = to string! decompress/size bin 'lzav length? data
+		--assert  error? try [decompress bin 'lzav]
+		bin: to binary! text
+		--assert  bin = decompress/size compress bin 'lzav 'lzav length? bin
+
+		--test-- "LZAV compression when input is limited"
+			--assert  #{74657374} = decompress/size compress/part      data   'lzav  4 'lzav 4
+			--assert  #{74657374} = decompress/size compress/part skip data 5 'lzav  4 'lzav 4
+			--assert  #{74657374} = decompress/size compress/part tail data   'lzav -4 'lzav 4
+
+		--test-- "LZAV decompress when not at head"
+			--assert  data = to string! decompress/size next join #{00} compress data 'lzav 'lzav length? data
+	]
+===end-group===
+
 ===start-group=== "CRUSH compression / decompression"
 	--test-- "CRUSH compress/decompress"
 	either error? e: try [compress "test" 'crush][
 		;-- CRUSH compression is not available in current build
-		--assert  'feature-na = e/id
+		--assert  'invalid-arg = e/id
 	][	
 		--assert  data = to string! decompress compress data 'crush 'crush
 

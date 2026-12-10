@@ -57,9 +57,6 @@
 
 #ifdef MBEDTLS_CHACHAPOLY_C
 #include "mbedtls/chachapoly.h"
-typedef mbedtls_chachapoly_context CHACHAPOLY_CTX;
-#define CHACHAPOLY_STATE_AAD (1)
-#define CHACHAPOLY_STATE_CIPHERTEXT (2)
 #endif
 
 #ifdef MBEDTLS_CCM_C
@@ -85,36 +82,45 @@ typedef enum {
 	CRYPT_PORT_NEEDS_INIT,
 	CRYPT_PORT_NO_DATA,
 	CRYPT_PORT_HAS_DATA,
-	CRYPT_PORT_READY,
-	CRYPT_PORT_FINISHED,
 } crypt_port_state_t;
 
 typedef enum {
 	CRYPT_OK = 0,
-	CRYPT_ERROR_BAD_BLOCK_SIZE,
-	CRYPT_ERROR_BAD_PROCESSED_SIZE,
-	CRYPT_ERROR_BAD_UNPROCESSED_SIZE,
+	CRYPT_ERROR_BAD_KEY,         // key of a wrong length
+	CRYPT_ERROR_BAD_IV,          // IV of a wrong length
+	CRYPT_ERROR_BAD_TAG_LENGTH,
+	CRYPT_ERROR_BAD_AAD,         // AAD for a non-AEAD cipher, or not all of it given
+	CRYPT_ERROR_AUTH,            // tag mismatch
+	CRYPT_ERROR_FINISHED,        // written after TAKE
+	CRYPT_ERROR_CIPHER,          // a callback reported an error
+	CRYPT_ERROR_NO_MEMORY,
 } crypt_port_error_t;
+
+enum Crypt_Flags {
+	CRYPT_DONE    = 1 << 0,      // the message was ended by TAKE
+	CRYPT_TAG_SET = 1 << 1,      // tag-length given explicitly (0 = no tag)
+};
 
 typedef struct crypt_ctx {
 	crypt_port_state_t  state;
 	mbedtls_operation_t operation;
-	REBCNT              cipher_type;
-	mbedtls_cipher_mode_t cipher_mode;
-	REBCNT              cipher_block_size;
-	void                *cipher_ctx;
-	REBSER              *buffer;
+	REBCNT              cipher_type; // the cipher's word
+	REBCNT              flags;       // Crypt_Flags
+	REBCIS              cis;         // spec of the running cipher, copied at init
+	void                *cipher_ctx; // cis.ctx_size bytes, allocated by the core
+	REBSER              *buffer;     // output not read yet
 	REBINT              error;
-	unsigned int        key_bitlen;
-	unsigned int        IV_len;
+	unsigned int        key_len;     // key and IV lengths as given
+	unsigned int        iv_len;      // (a wrong one is refused on init)
 	unsigned int        tag_len;
 	unsigned int        aad_len;
+	unsigned int        aad_left;    // AAD bytes still to come
+	unsigned int        held_len;    // decrypting: possible tag bytes held back
 	unsigned int        unprocessed_len;
-	unsigned char       nonce[MBEDTLS_MAX_IV_LENGTH]; // nonce may be changed, like in Camellia cipher!
+	unsigned char       held[CIPHER_MAX_TAG];
 	unsigned char       IV[MBEDTLS_MAX_IV_LENGTH];
 	unsigned char       key[MBEDTLS_MAX_KEY_LENGTH];
-	// Block-based ciphers needs full block to process, if the input is not long enough,
-	// it is stored in this temp buffer...
+	// Block ciphers need whole blocks; the rest of the input waits here.
 	unsigned char       unprocessed_data[MBEDTLS_MAX_BLOCK_LENGTH];
 } CRYPT_CTX;
 
@@ -136,3 +142,17 @@ extern int ecdsa_verify_restartable(mbedtls_ecp_group *grp,
 	const mbedtls_mpi *r, const mbedtls_mpi *s,
 	mbedtls_ecdsa_restart_ctx *rs_ctx);
 
+/* Maps a Rebol hash word to an mbedtls MD type; MBEDTLS_MD_NONE if unsupported */
+static inline mbedtls_md_type_t Sym_To_MD_Type(REBCNT sym)
+{
+	switch (sym) {
+	case SYM_MD5:       return MBEDTLS_MD_MD5;
+	case SYM_SHA1:      return MBEDTLS_MD_SHA1;
+	case SYM_SHA224:    return MBEDTLS_MD_SHA224;
+	case SYM_SHA256:    return MBEDTLS_MD_SHA256;
+	case SYM_SHA384:    return MBEDTLS_MD_SHA384;
+	case SYM_SHA512:    return MBEDTLS_MD_SHA512;
+	case SYM_RIPEMD160: return MBEDTLS_MD_RIPEMD160;
+	default:            return MBEDTLS_MD_NONE;
+	}
+}

@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %port-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 ~~~start-file~~~ "port"
@@ -124,18 +125,18 @@ Rebol [
 
 	--test-- "READ wildcard"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/158
-		--assert all [block? b: try [read %*.r3]             not empty? b]
-		--assert all [block? b: try [read %run-tests.?3]     not empty? b]
-		--assert all [block? b: try [read %units/files/*.r3] not empty? b]
-		--assert all [block? b: try [read %*.xxx]                empty? b]
+		--assert all [block? b: try [read %../*.r3]         not empty? b]
+		--assert all [block? b: try [read %../run-tests.?3] not empty? b]
+		--assert all [block? b: try [read %files/*.r3]      not empty? b]
+		--assert all [block? b: try [read %../*.xxx]            empty? b]
 
 	--test-- "DELETE-DIR"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/1545
 		--assert all [
-			not error? try [make-dir/deep %units/temp-dir/sub-dir/]
-			not error? try [write %units/temp-dir/file "hello"]
-			not error?      delete-dir %units/temp-dir/
-			not exists? %units/temp-dir/
+			not error? try [make-dir/deep %temp-dir/sub-dir/]
+			not error? try [write %temp-dir/file "hello"]
+			not error?      delete-dir %temp-dir/
+			not exists? %temp-dir/
 		]
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2447
 		--assert all [
@@ -147,19 +148,19 @@ if system/platform = 'Windows [
 ;@@ it looks that on Linux there is no lock on opened file
 		--assert all [
 			all [
-				not error? try [make-dir/deep %units/temp-dir/]
+				not error? try [make-dir/deep %temp-dir/]
 				; open a file for writing in the directory
-				p: open/write %units/temp-dir/file
+				p: open/write %temp-dir/file
 				; and see that the directory cannot be deleted
-				error? e: delete-dir %units/temp-dir/
+				error? e: delete-dir %temp-dir/
 				e/id = 'no-delete
-				exists? %units/temp-dir/
+				exists? %temp-dir/
 			]
 			all [
 				; closing the file
 				close p
 				; and now the file and dir are both deleted
-				not error? delete-dir %units/temp-dir/
+				not error? delete-dir %temp-dir/
 			]
 		]
 ]
@@ -182,10 +183,10 @@ if system/platform = 'Windows [
 	--test-- "RENAME dir"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/1533
 		--assert all [
-			not error? try [make-dir %units/temp-dir/]
-			not error? try [rename %units/temp-dir/ %units/new-dir/]
-			exists? %units/new-dir/
-			not error? try [delete-dir %units/new-dir/]
+			not error? try [make-dir %temp-dir/]
+			not error? try [rename %temp-dir/ %new-dir/]
+			exists? %new-dir/
+			not error? try [delete-dir %new-dir/]
 		]
 
 if system/platform = 'Windows [
@@ -230,7 +231,7 @@ if system/platform = 'Windows [
 ===start-group=== "file port"
 	--test-- "query file info"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/1712
-		file: %units/files/alice29.txt.gz
+		file: %files/alice29.txt.gz
 		--assert (words-of system/standard/file-info) = query file none
 		--assert 'file = query file 'type
 		--assert date?   query file 'modified
@@ -240,12 +241,12 @@ if system/platform = 'Windows [
 
 	--test-- "query file name"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2442
-		file: %units/files/čeština.txt
+		file: %files/čeština.txt
 		--assert not none? find (query file 'name) file
 
 	--test-- "query file info (port)"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2008
-		file: open %units/files/alice29.txt.gz
+		file: open %files/alice29.txt.gz
 		--assert (words-of system/standard/file-info) = query file none
 		--assert 'file = query file 'type
 		--assert date?   query file 'modified
@@ -265,16 +266,16 @@ if system/platform = 'Windows [
 		delete %tmp.txt
 
 	--test-- "read/lines - issue/1794"
-		--assert 1 = length? read/lines %units/files/issue-1794.txt
+		--assert 1 = length? read/lines %files/issue-1794.txt
 
 	--test-- "read/string - issue/622"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/622
 			; making file where is one CRLF and one LF
-			write %units/files/issue-622.txt to-binary "a^M^/b^/c"
-			--assert "a^M^/b^/c" = to string! read %units/files/issue-622.txt
-			--assert "a^/b^/c" = deline to string! read %units/files/issue-622.txt
-			--assert "a^/b^/c" = read/string %units/files/issue-622.txt
-			delete %units/files/issue-622.txt
+			write %files/issue-622.txt to-binary "a^M^/b^/c"
+			--assert "a^M^/b^/c" = to string! read %files/issue-622.txt
+			--assert "a^/b^/c" = deline to string! read %files/issue-622.txt
+			--assert "a^/b^/c" = read/string %files/issue-622.txt
+			delete %files/issue-622.txt
 
 	--test-- "read write CRLF conversion"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2586
@@ -373,7 +374,7 @@ if system/platform = 'Windows [
 		f: open %zeroes-445.txt
 		write/part f #{1020304050} 100
 		close f
-		--assert 10873462 = checksum read %zeroes-445.txt 'crc24
+		--assert 2851051 = checksum read %zeroes-445.txt 'crc24
 		delete %zeroes-445.txt
 
 	--test-- "write/append"
@@ -565,14 +566,16 @@ if system/platform = 'Windows [
 		--assert all [
 			not error? try [
 				p: open/new %issue-1894
-				write/append p "Hello"
+				write/append p #{CAFE 00}
 				write/append p newline
+				write/append p #"č"    ;; 2 bytes in UTF-8
+				write/append p #"😀"   ;; 4 bytes in UTF-8
 				close p
 				p: open %issue-1894
-				write/append p #{5265626F6C}
+				write/append p #{00 DEAD}
 				close p
 			]
-			"Hello^/Rebol" = read/string %issue-1894
+			#{CAFE 00 0A C48D F09F9880 00 DEAD} = read %issue-1894
 		]
 
 	--test-- "APPEND file-port"
@@ -636,6 +639,48 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2661
 		--assert none? query %"" 'type
 
+	--test-- "Closed port does not share state with a port opened later"
+		;; The state of a closed port was returned to the pool while the port
+		;; still referred to it, so it became the state of the next opened port!
+		write %tmp-a.txt "AAAA"
+		write %tmp-b.txt "BBBB"
+		a: open %tmp-a.txt
+		close a
+		b: open %tmp-b.txt
+		--assert not same? a/state b/state
+		--assert not open? a
+		--assert open? b
+		--assert "AAAA" = read/string a ;; not the content of the other file!
+		--assert port? try [close a]    ;; must not close the other port
+		--assert open? b
+		--assert "BBBB" = read/string b
+		close b
+		--assert not open? b
+
+	--test-- "Reopen a closed port"
+		a: open %tmp-a.txt
+		close a
+		--assert all [
+			port? try [open a]
+			open? a
+			"AAAA" = read/string a
+		]
+		close a
+		--assert not open? a
+		recycle ;; the released state is still referred by the port
+		--assert not open? a
+		--assert all [
+			port? try [open a]
+			open? a
+			port? try [close a]
+		]
+
+	--test-- "Wait on a closed port"
+		--assert not error? try [wait [a 0.01]]
+		--assert not open? a
+		delete %tmp-a.txt
+		delete %tmp-b.txt
+
 ===end-group===
 
 
@@ -644,6 +689,530 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1373
 	;; not implemented yet!
 		--assert all [error? e: try [query system:// object!]  e/id = 'no-port-action]
+
+	--test-- "event scheme removed"
+		--assert none? in system/schemes 'event
+		--assert none? in system/ports 'event
+		--assert error? try [open [scheme: 'event]]
+	--test-- "system/view removed"
+		--assert none? in system 'view
+	--test-- "system and callback ports still open"
+		--assert port? system/ports/system
+		--assert port? system/ports/callback
+	--test-- "system ports cannot be closed"
+		--assert error? try [close system/ports/system]
+		--assert error? try [close system/ports/callback]
+	--test-- "open of a system port is a no-op"
+		--assert same? system/ports/system open system/ports/system
+	--test-- "events still processed after the close attempts"
+		--assert none? wait 0.01
+		;; async callbacks still reach their port
+		--assert port? system/ports/callback
+===end-group===
+
+
+===start-group=== "timer scheme"
+	--test-- "repeating timer"
+		n: 0  e: none
+		t: open [scheme: 'timer timeout: repeat: 0.1]
+		t/awake: func [event] [n: n + 1  e: event  false]
+		wait 0.55
+		--assert all [n >= 4  n <= 6]
+		--assert event? e
+		--assert e/type = 'time
+		--assert same? e/port t
+	--test-- "close and reopen"
+		--assert open? t
+		close t
+		--assert not open? t
+		n: 0  wait 0.3
+		--assert n = 0
+		open t
+		wait 0.35
+		--assert n >= 2
+		close t
+	--test-- "one-shot timer"
+		m: 0
+		t1: open [scheme: 'timer timeout: 0.1 awake: func [event] [m: m + 1  false]]
+		wait 0.4
+		--assert m = 1
+		--assert not open? t1
+	--test-- "time! value"
+		m: 0
+		t1: open [scheme: 'timer timeout: 0:0:0.1 awake: func [event] [m: m + 1  false]]
+		wait 0.25
+		--assert m = 1
+	--test-- "wait on a timer port"
+		t1: open [scheme: 'timer timeout: 0.1] ;; default awake returns true
+		--assert same? t1 wait [t1 1]
+	--test-- "invalid timer specs"
+		--assert error? try [open [scheme: 'timer]]
+		--assert error? try [open [scheme: 'timer timeout: -1]]
+		--assert error? try [open [scheme: 'timer repeat: "1"]]
+	--test-- "unreferenced timer is released by GC"
+		n: 0
+		t: open [scheme: 'timer repeat: 0.05 awake: func [event] [n: n + 1  false]]
+		wait 0.2
+		--assert n > 0
+		t: none
+		n1: n  wait 0.2
+		--assert n > n1        ;; still active until GC
+		loop 2 [recycle recycle]
+		n: 0  wait 0.2
+		--assert n = 0         ;; released
+	--test-- "kept handle does not keep the timer alive"
+		n: 0
+		t: open [scheme: 'timer repeat: 0.05 awake: func [event] [n: n + 1  false]]
+		h: t/state  t: none
+		loop 2 [recycle recycle]
+		n: 0  wait 0.2
+		--assert n = 0
+		h: none
+
+	--test-- "two timers in the same wait"
+		a: b: 0  wrong: 0
+		t1: open [scheme: 'timer timeout: repeat: 0.1]
+		t2: open [scheme: 'timer timeout: repeat: 0.25]
+		t1/awake: func [e] [if not same? e/port t1 [++ wrong]  ++ a  false]
+		t2/awake: func [e] [if not same? e/port t2 [++ wrong]  ++ b  false]
+		wait 1.05
+		close t1  close t2
+		--assert all [a >= 9  a <= 11]   ;; ~10 ticks of 0.1s
+		--assert all [b >= 3  b <= 5]    ;; ~4 ticks of 0.25s
+		--assert zero? wrong             ;; each event went to its own port
+
+	--test-- "one-shot and repeating timer in the same wait"
+		a: b: 0
+		t1: open [scheme: 'timer timeout: 0.2   awake: func [e] [++ a  false]]
+		t2: open [scheme: 'timer repeat:  0.1   awake: func [e] [++ b  false]]
+		wait 0.55
+		--assert a = 1                   ;; one-shot fired exactly once
+		--assert not open? t1            ;; ...and disarmed itself
+		--assert all [b >= 4  b <= 6]    ;; repeating one kept going
+		--assert open? t2
+		close t2
+
+	--test-- "closing one timer does not stop the other"
+		a: b: 0
+		t1: open [scheme: 'timer timeout: repeat: 0.1 awake: func [e] [++ a  false]]
+		t2: open [scheme: 'timer timeout: repeat: 0.1 awake: func [e] [++ b  if b = 2 [close t1]  false]]
+		wait 0.55
+		close t2
+		--assert a <= 3                  ;; t1 stopped early (closed from t2's awake)
+		--assert all [b >= 4  b <= 6]    ;; t2 kept running
+
+	--test-- "dt measures wait"
+		t: dt [wait 0.2]
+		--assert all [t >= 0:0:0.19  t < 0:0:0.5]
+	--test-- "timer interval matches measured time"
+		n: 0
+		t: open [scheme: 'timer timeout: repeat: 0.1 awake: func [e] [n: n + 1  false]]
+		d: dt [wait 1.05]
+		close t
+		--assert all [n >= 9  n <= 11]
+		--assert all [d >= 0:0:1  d < 0:0:1.5]
+===end-group===
+
+===start-group=== "timer precision"
+	--test-- "60 fps timer"
+		n: 0
+		t: open [scheme: 'timer repeat: 1 / 60 awake: func [e] [++ n  false]]
+		wait 1
+		close t
+		--assert all [n >= 58  n <= 61]
+	--test-- "60 fps timer in a short wait"
+		n: 0
+		t: open [scheme: 'timer repeat: 1 / 60 awake: func [e] [++ n  false]]
+		loop 4 [wait 0.25]               ;; res < 1000 path
+		close t
+		--assert all [n >= 57  n <= 61]
+	--test-- "late ticks are caught up"
+		n: 0  slow: true
+		t: open [scheme: 'timer repeat: 0.05 awake: func [e] [
+			++ n
+			if slow [slow: false  s: stats/timer  until [stats/timer - s > 0:0:0.12]] ;; block ~2 ticks
+			false
+		]]
+		wait 1.01
+		close t
+		--assert all [n >= 19  n <= 21]  ;; missed ticks were delivered
+	--test-- "too late ticks are dropped (resync)"
+		n: 0  slow: true
+		t: open [scheme: 'timer repeat: 0.05 awake: func [e] [
+			++ n
+			if slow [slow: false  s: stats/timer  until [stats/timer - s > 0:0:0.5]] ;; block ~10 ticks
+			false
+		]]
+		wait 1.01
+		close t
+		--assert n < 17                  ;; backlog over 4 ticks was dropped
+===end-group===
+
+
+===start-group=== "Scheme modules imported on first use"
+	--test-- "delayed module providing a scheme"
+		sys/load-module/delay {Rebol [name: test-lazy-scheme type: module options: [delay]] sys/make-scheme [name: 'test-lazy-scheme title: "Lazy"]}
+		--assert block? select system/modules 'test-lazy-scheme
+		--assert none? in system/schemes 'test-lazy-scheme
+		--assert port? p: make port! test-lazy-scheme://x
+		--assert module? select system/modules 'test-lazy-scheme
+		--assert "Lazy" = p/scheme/title
+	--test-- "module file in the modules directory"
+		dir: system/options/modules
+		system/options/modules: make-dir %tmp-modules/
+		write %tmp-modules/test-lazy-file.reb {Rebol [name: test-lazy-file type: module] sys/make-scheme [name: 'test-lazy-file title: "Lazy file"]}
+		--assert port? p: make port! test-lazy-file://x
+		--assert "Lazy file" = p/scheme/title
+		--assert module? select system/modules 'test-lazy-file
+		system/options/modules: dir
+		delete %tmp-modules/test-lazy-file.reb
+		delete %tmp-modules/
+	--test-- "scheme provided by a module with another name"
+		;; https scheme is in the http module
+		--assert port? p: make port! https://example.com/
+		--assert module? select system/modules 'http
+		--assert 'https = p/scheme/name
+	--test-- "unknown scheme"
+		--assert all [error? e: try [make port! test-unknown-scheme://x] e/id = 'no-scheme]
+	--test-- "module which does not provide the scheme"
+		;; already imported module is not imported again
+		--assert all [error? e: try [make port! help://x] e/id = 'no-scheme]
+
+===end-group===
+
+
+===start-group=== "system/ports/output"
+	console-port: system/ports/output
+
+	--test-- "print to string!"
+		out: make string! 10
+		system/ports/output: out
+		print "hi" prin 1 probe [a]
+		system/ports/output: console-port
+		--assert out = "hi^/1[a]^/"
+
+	--test-- "print to string! - not only ASCII"
+		out: make string! 10
+		system/ports/output: out
+		prin "č"
+		system/ports/output: console-port
+		--assert out = "č"
+		--assert 1 = length? out
+
+	--test-- "print to binary!"
+		out: make binary! 10
+		system/ports/output: out
+		prin "č"
+		system/ports/output: console-port
+		--assert out = #{C48D}
+
+	--test-- "print to a port"
+		sys/make-scheme [
+			title: "Output test" name: 'output-test
+			actor: [
+				open:  func [port][port/data: copy "" port]
+				write: func [port data][
+					append port/data to string! data
+					;; goes to the console, not back into this port
+					prin ""
+					port
+				]
+			]
+		]
+		port: open output-test://
+		system/ports/output: port
+		print "hi"
+		prin 42
+		system/ports/output: console-port
+		--assert port/data = "hi^/42"
+
+	--test-- "failing port target"
+		sys/make-scheme [
+			title: "Failing output" name: 'output-fail
+			actor: [
+				open:  func [port][port]
+				write: func [port data][do make error! "boom"]
+			]
+		]
+		system/ports/output: open output-fail://
+		--assert error? try [print "x"]
+		;; the console is the output again, so the error could be seen
+		--assert none? system/ports/output
+		system/ports/output: console-port
+
+	--test-- "console port write is not redirected"
+		out: make string! 10
+		system/ports/output: out
+		write console-port ""
+		system/ports/output: console-port
+		--assert empty? out
+
+	--test-- "unusable target means the console"
+		system/ports/output: 42
+		--assert unset? print ""   ;; no error
+		system/ports/output: console-port
+
+	--test-- "protected string target"
+		out: protect copy ""
+		system/ports/output: out
+		--assert error? try [prin "x"]
+		system/ports/output: console-port
+
+	--test-- "REPL output is not redirected"
+		;; the line editor writes to the console port directly
+		ed: make line-editor! [prompt: ""]
+		out: make string! 10
+		system/ports/output: out
+		ed/result: 1
+		ed/on-result                      ;; result, prompt and flush
+		ed/show-status 'test "status"
+		ed/hide-status
+		ed/out LF
+		system/ports/output: console-port
+		--assert empty? out
+
+	--test-- "ask and input use system/ports/input"
+		answers: ["one" "two" "pw" "pw" "y"]
+		sys/make-scheme [
+			title: "Input test" name: 'input-test
+			actor: [
+				open:  func [port][port/data: copy "" port]
+				read:  func [port][take answers]
+				write: func [port data][append port/data data port]
+			]
+		]
+		console-in: system/ports/input
+		port: open input-test://
+		out: make string! 10
+		system/ports/input: port
+		system/ports/output: out
+		a1: ask "Q? "
+		a2: ask/hide "H? "                    ;; not the console: just reads
+		a3: ask-password/confirm "P? "
+		a4: confirm "Sure? "
+		system/ports/input: console-in
+		system/ports/output: console-port
+		--assert a1 = "one"
+		--assert a2 = "two"
+		--assert a3 = "pw"
+		--assert a4 = true
+		--assert port/data = "Q? H? P? Repeat password: Sure? "
+		--assert empty? out
+
+	--test-- "input-port reopens the console"
+		console-in: system/ports/input
+		system/ports/input: none
+		port: input-port
+		--assert 'console = port/scheme/name
+		system/ports/input: console-in
+
+===end-group===
+
+===start-group=== "read-key from system/ports/input"
+	console-in: system/ports/input
+	keys: [#"a" up #"^C" #"y" #"x"]
+	sys/make-scheme [
+		title: "Key test" name: 'key-test
+		actor: [
+			open: func [port][port]
+			take: func [port][                ;; one key per call
+				system/state/control?: did find [up] first keys
+				lib/take keys              ;; `take` here is this actor's own
+			]
+		]
+	]
+	--test-- "read-key takes from a custom input port"
+		system/ports/input: open key-test://
+		k1: read-key
+		k2: read-key
+		ctrl?: system/state/control?
+		system/ports/input: console-in
+		system/state/control?: false
+		--assert k1 = #"a"
+		--assert k2 = 'up
+		--assert ctrl?                       ;; as set by the port
+
+	--test-- "wait-key with a custom input port"
+		system/ports/input: open key-test://
+		k3: wait-key                          ;; CTRL+C means none
+		k4: wait-key/only #"x"                ;; #"y" is skipped
+		system/ports/input: console-in
+		--assert none? k3
+		--assert k4 = #"x"
+		--assert empty? keys
+
+	--test-- "take on a custom input port"
+		append keys #"z"
+		port: open key-test://
+		--assert #"z" = take port
+
+===end-group===
+
+===start-group=== "rebol-console with a custom input port"
+	--test-- "the REPL reads keys from system/ports/input"
+		;; runs even when not started from a terminal (no `tty?`)
+		keys: [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]   ;; 1 + 2, Enter, CTRL+C ends it
+		output: make string! 100
+		sys/make-scheme [
+			title: "REPL test" name: 'repl-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port][lib/take keys]
+				write: func [port data][append output data  port]
+			]
+		]
+		console-in:  system/ports/input
+		console-cur: system/console/current
+		;; not the root console, so no history is loaded or saved
+		system/console/current: context []
+		system/ports/input: open repl-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert empty? keys
+		--assert did find output "== "
+		--assert did find output "(CTRL+C)"
+
+===end-group===
+
+===start-group=== "terminal-size"
+	--test-- "terminal-size of a non-port is the default"
+		--assert 80x24 = terminal-size make string! 10
+		--assert 80x24 = terminal-size none
+
+	--test-- "terminal-size of a custom port"
+		sys/make-scheme [
+			title: "Size test" name: 'size-test
+			actor: [
+				open:  func [port][port]
+				query: func [port field /local info][
+					info: [window-cols 100 window-rows 30]
+					either block? field [               ;; like the console port
+						collect [foreach f field [keep select info f]]
+					][	select info field ]
+				]
+			]
+		]
+		--assert 100x30 = terminal-size open size-test://
+
+	--test-- "terminal-size of a port without query"
+		sys/make-scheme [
+			title: "No size test" name: 'no-size-test
+			actor: [open: func [port][port]]
+		]
+		--assert 80x24 = terminal-size open no-size-test://
+
+===end-group===
+
+===start-group=== "input/hide with a custom input port"
+	--test-- "input/hide turns the echo off and on again"
+		echo-log: copy []
+		sys/make-scheme [
+			title: "Hidden input test" name: 'hide-test
+			actor: [
+				open:   func [port][port]
+				read:   func [port]["secret"]
+				write:  func [port data][port]
+				modify: func [port field value][repend echo-log [field value] value]
+			]
+		]
+		console-in: system/ports/input
+		system/ports/input: open hide-test://
+		pass: ask/hide "Password: "
+		line: input
+		system/ports/input: console-in
+		--assert pass = "secret"
+		--assert line = "secret"
+		--assert echo-log = reduce ['echo false 'echo true]   ;; only for /hide
+
+	--test-- "input/hide with a port without modify"
+		sys/make-scheme [
+			title: "Hidden input test 2" name: 'hide-test-2
+			actor: [
+				open: func [port][port]
+				read: func [port]["secret"]
+				write: func [port data][port]
+			]
+		]
+		system/ports/input: open hide-test-2://
+		pass: input/hide
+		system/ports/input: console-in
+		--assert pass = "secret"
+
+===end-group===
+
+===start-group=== "read-key/all"
+	--test-- "read-key/all with a port which supports take/all"
+		keys: [#"a" #"b" #"c"]
+		writes: 0
+		sys/make-scheme [
+			title: "Keys test" name: 'keys-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port /all][
+					either all [also copy keys clear keys][lib/take keys]
+				]
+				write: func [port data][writes: writes + 1  port]
+			]
+		]
+		console-in: system/ports/input
+		system/ports/input: open keys-test://
+		k: read-key/all
+		system/ports/input: console-in
+		--assert k = [#"a" #"b" #"c"]
+
+	--test-- "read-key/all with a port without take/all"
+		keys: [#"a" #"b"]
+		system/ports/input: open key-test://   ;; its take has no /all
+		k: read-key/all
+		system/ports/input: console-in
+		--assert k = [#"a"]
+
+	--test-- "the REPL writes pending keys at once"
+		keys: [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]   ;; all taken at once
+		writes: 0
+		console-cur: system/console/current
+		system/console/current: context []   ;; not the root console (no history)
+		system/ports/input: open keys-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert empty? keys
+		;; key by key it would be a write per key at least
+		--assert writes < length? [#"1" #" " #"+" #" " #"2" #"^M" #"^C"]
+
+===end-group===
+
+===start-group=== "REPL reports an interrupted evaluation"
+	--test-- "catch/quit returns a halt as an error"
+		e: catch/quit [halt]
+		--assert error? :e
+		--assert e/id = 'halt
+		e: catch/quit [quit/return 42]
+		--assert e = 42
+		system/state/quit?: false
+
+	--test-- "halt shows (interrupted)"
+		keys: [#"h" #"a" #"l" #"t" #"^M" #"^C"]
+		output: make string! 100
+		sys/make-scheme [
+			title: "REPL halt test" name: 'repl-halt-test
+			actor: [
+				open:  func [port][port]
+				take:  func [port][lib/take keys]
+				write: func [port data][append output data  port]
+			]
+		]
+		console-in:  system/ports/input
+		console-cur: system/console/current
+		system/console/current: context []   ;; not the root console (no history)
+		system/ports/input: open repl-halt-test://
+		rebol-console
+		system/ports/input: console-in
+		system/console/current: :console-cur
+		--assert did find output "(interrupted)"
+		--assert not find output "[ESC]"
+
 ===end-group===
 
 ~~~end-file~~~

@@ -40,15 +40,18 @@ It is possible to extend Rebol functionality using external modules (native or w
 * [Rebol/Easing](https://github.com/Oldes/Rebol-Easing) - Collection of easing functions
 * [Rebol/EBML](https://github.com/Oldes/Rebol-EBML) - Extensible Binary Meta Language codec
 * [Rebol/Deflate](https://github.com/Oldes/Rebol-Deflate) - Deflate, Zlib and Gzip compression (based on `libdeflate`)
+* [Rebol/FastNoise](https://github.com/oldes/Rebol-FastNoise) - SIMD noise generation from node graphs
 * [Rebol/GitHub](https://github.com/Oldes/Rebol-GitHub) - GitHub GraphQL and REST API
 * [Rebol/Godot](https://github.com/Oldes/Rebol-Godot) - Extractor of Godot's `.pck` files
 * [Rebol/Google](https://github.com/Oldes/Rebol-Google) - Google Web API
+* [Rebol/GUI](https://github.com/Oldes/Rebol-GUI) - Native OS graphical user interface
 * [Rebol/HTTPd](https://github.com/Oldes/Rebol-HTTPd) - Webserver scheme
 * [Rebol/IRC](https://github.com/Oldes/Rebol-IRC) - Internet Relay Chat scheme
 * [Rebol/MathPresso](https://github.com/Siskin-framework/Rebol-MathPresso) - Mathematical Expression Parser And JIT Compiler
 * [Rebol/MiniAudio](https://github.com/Oldes/Rebol-MiniAudio) - An audio playback extension
 * [Rebol/Mobi](https://github.com/Oldes/Rebol-Mobi) - MobiPocket/Kindle eBook `mobi` file codec
 * [Rebol/Names](https://github.com/Oldes/Rebol-Names) - Random names generator scheme
+* [Rebol/Pugl](https://github.com/Oldes/Rebol-Pugl) - Pugl (PlUgin Graphics Library)
 * [Rebol/RDAP](https://github.com/Oldes/Rebol-RDAP) - Registration Data Access Protocol (RDAP) scheme
 * [Rebol/Scheduler](https://github.com/Oldes/Rebol-Scheduler) - Task scheduling library with dialect
 * [Rebol/Speak](https://github.com/Oldes/Rebol-Speak) - Rebol text-to-speach native extension

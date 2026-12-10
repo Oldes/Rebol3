@@ -590,7 +590,6 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 /*
 ***********************************************************************/
 {
-	REBYTE *name;
 	if (id == -1) return NULL;
 	for(int i = 0; codepage_alias[i].name != NULL; i++) {
 		if(codepage_alias[i].codepage == id)
@@ -645,12 +644,12 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 		ucs2_bin = (REBUNI *)src_bin;
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
-		if (ucs2_bin[0] == 0xFEFF) {
+		if (src_len >= 2 && ucs2_bin[0] == 0xFEFF) {
 			cp = 1200;
 			ucs2_bin++;
 			src_len -= 2;
 		}
-		else if (ucs2_bin[0] == 0xFFFE) {
+		else if (src_len >= 2 && ucs2_bin[0] == 0xFFFE) {
 			cp = 1201;
 			src_bin += 2;
 			src_len -= 2;
@@ -662,7 +661,7 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 		}
 	}
 	else if (cp == 4) { // data are said to be wide (UTF-32)
-		REBU32 tmp = *(REBU32 *)src_bin;
+		REBU32 tmp = (src_len >= 4) ? *(REBU32 *)src_bin : 0; // too short for a BOM
 		if (tmp == 0xFFFE0000) {
 			cp = 12001;
 			src_bin += 4;
@@ -719,11 +718,11 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 
 	if (src_len > 0) {
 		// Count number of UCS2 codepoints needed...
-		ucs2_len = MultiByteToWideChar(cp, 0, src_bin, src_len, NULL, 0);
+		ucs2_len = MultiByteToWideChar(cp, 0, cs_cast(src_bin), src_len, NULL, 0);
 		if (ucs2_len <= 0) return R_NONE; //@@ or error?
 		// Convert input to UCS2...
 		ucs2_bin = (REBUNI *)Reset_Buffer(BUF_SCAN, ucs2_len*2); // The SCAN buffer is not UNI (so *2)!
-		ucs2_len = MultiByteToWideChar(cp, 0, src_bin, src_len, ucs2_bin, ucs2_len);
+		ucs2_len = MultiByteToWideChar(cp, 0, cs_cast(src_bin), src_len, ucs2_bin, ucs2_len);
 	} else {
 		// Empty input...
 		ucs2_len = 0;
@@ -758,7 +757,7 @@ convert_to:
 		// Convert to UTF8...
 		dst_len = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, NULL, 0, 0, 0);
 		dest = Make_Series(dst_len, 1, FALSE);
-		dest->tail = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, BIN_HEAD(dest), dst_len, 0, 0);
+		dest->tail = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, s_cast(BIN_HEAD(dest)), dst_len, 0, 0);
 		// Mark result as series with UTF-8 encoding used, if needed!
 		if (!Is_ASCII(BIN_HEAD(dest), dst_len)) UTF8_SERIES(dest);
 		SET_STRING(D_RET, dest);
@@ -782,7 +781,7 @@ convert_to:
 	from_cp = get_codepage_id(val_from);
 
 	if (from_cp == 2) { // data are said to be wide (UTF-16)
-		REBUNI tmp = *(REBUNI *)src_bin;
+		REBUNI tmp = (src_len >= 2) ? *(REBUNI *)src_bin : 0; // too short for a BOM
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
 		if (tmp == 0xFEFF) {
@@ -800,8 +799,8 @@ convert_to:
 			from_cp = DEFAULT_UTF16_CODEPAGE;
 		}
 	}
-	else if (from_cp == 4) { // data are said to be wide (UTF-16)
-		REBU32 tmp = *(REBU32 *)src_bin;
+	else if (from_cp == 4) { // data are said to be wide (UTF-32)
+		REBU32 tmp = (src_len >= 4) ? *(REBU32 *)src_bin : 0; // too short for a BOM
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
 		if (tmp == 0xFFFE0000) {
@@ -895,7 +894,6 @@ convert_to:
 		SET_STRING(D_RET, dest);
 	}
 	
-result:
 	//Reb_Opts->watch_expand = FALSE;
 	iconv_close(cd);
 	return R_RET;

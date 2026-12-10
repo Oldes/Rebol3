@@ -77,27 +77,57 @@ wildcard: func [
 	new-line/all result true
 ]
 
-input: func [
-	{Inputs a string from the console.}
-	/hide "Turns off echoing inputs"
-	/local line port
+terminal-size: func [
+	"Returns the size (columns x rows) of a terminal port; 80x24 when not known"
+	port "system/ports/output for user output, system/ports/input for interactive output"
+	/local cols rows
+][
+	;; Only the given port is asked: the console port reports the real
+	;; terminal, a custom port (e.g. a terminal in a window) its own size
+	;; through its `query` action. Anything else - a string or a file as
+	;; the output, or a port without `query` - has no size, so the default
+	;; is used, not the size of some other terminal.
+	if port? port [
+		set [cols: rows:] attempt [query port [window-cols window-rows]]
+	]
+	as-pair
+		any [all [integer? cols cols > 0 cols] 80]
+		any [all [integer? rows rows > 0 rows] 24]
+]
+
+input-port: function [
+	"Returns `system/ports/input`, opening the console if needed."
 ][
 	port: system/ports/input
 	if any [
 		not port? port
-		not open? port
+		;; only the console is reopened; a custom input port is used as it is
+		all ['console = port/scheme/name  not open? port]
 	][
 		system/ports/input: port: open [scheme: 'console]
 	]
-	either hide [
-		also request-password prin LF
+	port
+]
+
+input: func [
+	{Inputs a string from the console.}
+	/hide "Turns off echoing inputs"
+	/local line port console?
+][
+	port: input-port
+	console?: 'console = port/scheme/name
+	either all [hide console?] [
+		also request-password write port LF
 	][
 		;; Make sure that we are using readline mode.
-		modify port 'line true
-		all [
+		if console? [modify port 'line true]
+		;; A custom port is asked not to echo the input (it may show
+		;; it masked); one without `modify` just reads it as usual.
+		if hide [attempt [modify port 'echo false]]
+		also all [
 			line: read port
 			to string! line
-		]
+		] if hide [attempt [modify port 'echo true]]
 	]
 ]
 
@@ -108,8 +138,24 @@ ask: func [
 	/only "Waits only on single key press and returns char as a result"
 	 limit [bitset! string! block! char! word!] "Limit input to specified chars or control words"
 ][
-	prin question
+	;; The prompt goes where the answer comes from, not to `system/ports/output`.
+	write input-port reform question
 	either only [wait-key/only limit][input/:hide]
+]
+
+ask-password: func [
+	"Asks for a password without echoing the input."
+	question [series!] "Prompt to user"
+	/confirm "Ask again, until the same password is entered twice"
+	/local pass again
+][
+	forever [
+		unless pass: ask/hide question [return none] ;; cancelled
+		unless confirm [return pass]
+		unless again: ask/hide "Repeat password: " [return none]
+		if pass == again [return pass]
+		write input-port ajoin [as-purple "Passwords do not match, try again." LF]
+	]
 ]
 
 confirm: func [
@@ -131,6 +177,7 @@ confirm: func [
 		find second choices response [false]
 	]
 ]
+
 
 dir-tree: func [
 	;----------------------------------------------------------------------
@@ -163,6 +210,7 @@ dir-tree: func [
 			exit
 		]
 		set [directory value] split-path directory
+		if empty? value [directory: %"" value: %/]   ;; root dir case
 		unless system/options/no-color [
 			prin system/options/ansi/red
 		]

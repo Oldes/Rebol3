@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %mold-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 #include  %../../../quick-test/quick-test.red
@@ -214,8 +215,58 @@ Rebol [
 		--assert {"^^@a"} == mold {^@a}
 		--assert {{^^@"}} == mold {^@"}
 
+	--test-- "mold/all of UTF-8 string not at head"
+		--assert {#(string! "🙂b" 2)} == mold/all next "🙂b"
+		--assert "b" == #(string! "🙂b" 2)
+		--assert 2 == index? #(string! "🙂b" 2)
+		--assert "b" == load mold/all next "🙂b"
+		--assert tail? #(string! "🙂b" 3)
+		--assert tail? #(string! "🙂b" 100)
+		;; binary keeps index in bytes
+		--assert {#(binary! #{F09F998262} 5)} == mold/all skip #{F09F998262} 4
+
 
 ===end-group=== 
+
+===start-group=== "mold string! escapes"
+	;; Mold_String_Series copies runs of bytes which need no escape and
+	;; escapes the others by a byte class table; these pin every class.
+	--test-- "mold string! control chars"
+		--assert {"a^^-b"} == mold "a^-b"
+		--assert {"a^^/b"} == mold "a^/b"
+		--assert {"^^@^^A^^_"} == mold "^@^A^_"
+		--assert {"a^^^^b"} == mold "a^^b"
+	--test-- "mold string! paren escapes"
+		--assert {"a^^(1E)b"} == mold "a^(1E)b"
+		--assert {"a^^(7F)b"} == mold "a^(7F)b"
+		--assert {"^^(80)^^(9F)"} == mold "^(80)^(9F)"
+	--test-- "mold string! non-ASCII is not escaped"
+		--assert {"^(A0)é€😀"} == mold "^(A0)é€😀"
+		--assert {"x^^(9F)^(A0)y"} == mold "x^(9F)^(A0)y"
+	--test-- "mold string! quoted or braced"
+		s: append/dup copy "" #"a" 50
+		--assert (ajoin [{"} s {"}]) == mold s
+		append s #"a"
+		--assert (ajoin ["{" s "}"]) == mold s
+		--assert {{a"b}} == mold {a"b}
+		--assert {"a^^/b^^/c"} == mold "a^/b^/c"
+		--assert "{a^/b^/c^/d}" == mold "a^/b^/c^/d"
+	--test-- "mold string! braced keeps quotes and newlines, escapes the rest"
+		--assert "{a^/b^/c^/^^-^"}" == mold "a^/b^/c^/^-^""
+		--assert "{a^/b^/c^/^^(7F)^^(80)é}" == mold "a^/b^/c^/^(7F)^(80)é"
+	--test-- "mold string! braces"
+		--assert "{a^/b^/c^/{x}}" == mold "a^/b^/c^/{x}"
+		--assert "{a^/b^/c^/^^}x^^{}" == mold "a^/b^/c^/}x{"
+		--assert "{a^/b^/c^/^^{x}" == mold "a^/b^/c^/{x"
+	--test-- "mold string! at an index"
+		--assert {"ab"} == mold next "😀ab"
+		--assert {"^^-"} == mold skip "abc^-" 3
+	--test-- "mold/part string! with escapes"
+		--assert {"a^^} == mold/part "a^-bcdef" 3
+		;; é counts as one char; the cut may fall inside an escape
+		--assert {"é^^(} == mold/part "é^(80)bcdef" 3
+
+===end-group===
 
 ===start-group=== "mold url!"
 	
@@ -266,9 +317,42 @@ Rebol [
 		--assert "%%5E" == mold to-file "^^"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/1442
 		--assert "%a%02c" == mold to-file "a^Bc"
-		--assert "%a%20b" == mold to-file "a^ b"
+		--assert {%"a b"} == mold to-file "a^ b"
 
 		--assert "%a@b" == mold to-file "a@b"
+
+	--test-- "mold file with colon"
+		--assert "%c:/foo" == mold %c:/foo
+		--assert "%c:/foo" == mold %c:\foo
+		--assert "%c:/foo" == mold %"c:/foo"
+		--assert "%c:/foo" == mold %"c:\foo"
+		--assert "%a:b"    == mold %a:b
+		--assert "%x:"     == mold %x:
+		--assert "%x:"     == mold %"x:"
+		--assert {%":"}    == mold to-file ":"
+		foreach s ["c:/foo" "x:" ":" ":a" "a::b" "a:b:" "%:"] [
+			--assert (to-file s) == load mold to-file s
+		]
+
+	--test-- "mold file with quoted notation"
+		--assert {%"a b"}             == mold as file! "a b"
+		--assert {%"my file (1).txt"} == mold as file! "my file (1).txt"
+		--assert {%"[a]{b}<c>"}       == mold as file! "[a]{b}<c>"
+		--assert {%":"}               == mold as file! ":"
+		--assert {%"a b%25"}          == mold as file! "a b%"
+		--assert {%"a b%5C"}          == mold as file! "a b\"
+		--assert {%"a%22b c"}         == mold as file! {a"b c}
+		--assert {%"a%3Bb c"}         == mold as file! "a;b c"
+		--assert {%"a%5Eb c"}         == mold as file! "a^^b c"
+		--assert {%"a%09b c"}         == mold as file! "a^-b c"
+		--assert "%c:%5C"             == mold as file! "c:\"
+		--assert "%a%3Bb"             == mold as file! "a;b"
+		--assert "%abc"               == mold %abc
+	--test-- "mold quoted file escaping"
+		for i 0 255 1 [
+			f1: as file! rejoin ["a b" to char! i]
+			--assert f1 == try [load mold f1]
+		]
 
 ===end-group=== 
 
@@ -392,7 +476,7 @@ Rebol [
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2362
 		p: make object! [x: "foo"]
 		e: make event! [type: 'lookup port: p]
-		--assert (mold/flat e) = {make event! [type: 'lookup port: make object! [x: "foo"]]}
+		--assert (mold/flat e) = {make event! [type: 'lookup source: make object! [x: "foo"]]}
 		e: make event! [type: 'move offset: 10x20]
 		--assert (mold/flat e) = {make event! [type: 'move offset: 10x20]}
 		
@@ -472,6 +556,24 @@ Rebol [
 	--test-- "mold with recursive value"
 		m/c: m
 		--assert "#[a: 1 b: 2 c: #[...]]" = mold/flat m
+		;; there is no construction syntax for a value which contains itself
+		--assert all [
+			error? e: try [mold/all m]
+			e/id = 'recursive-value
+			e/arg1 = map!
+		]
+		o: object [a: 1 b: none]
+		o/b: o
+		--assert "make object! [a: 1 b: make object! [...]]" = mold/flat o
+		--assert all [
+			error? e: try [mold/all o]
+			e/id = 'recursive-value
+			e/arg1 = object!
+		]
+		--assert "make object! [a: 1 b: make object! [...]]" = mold/flat o ;; still usable after the error
+		;; path, which must be molded using construction syntax, must not switch it on for the next values
+		--assert "[#(path! [1 2]) make object! [a: 1 b: make object! [...]]]" = mold/flat reduce [to path! [1 2] o]
+		--assert "[#(path! [1 2]) #[a: 1]]" = mold/flat reduce [to path! [1 2] #[a: 1]]
 
 	--test-- "mold #[]"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/725
@@ -543,6 +645,16 @@ Rebol [
 		--assert {#(email! "a@@")} == mold as email! "a@@"
 		--assert {#(email! "a@b@")} == mold as email! "a@b@"
 		--assert {#(email! "%@b")} == mold as email! "%@b"
+
+	--test-- "mold email starting with a prefix char"
+	;@@ https://github.com/Oldes/Rebol3/issues/1481
+		--assert {#(email! "#a@b")} == mold as email! "#a@b"
+		--assert {#(email! "'a@b")} == mold as email! "'a@b"
+		--assert {#(email! ":a@b")} == mold as email! ":a@b"
+		--assert {#(email! "<a@b")} == mold as email! "<a@b"
+		--assert {#(email! "#a@b")} == mold/all as email! "#a@b"
+		--assert "a#b@c" == mold as email! "a#b@c"
+		--assert (e: as email! "#a@b") == load mold e
 ===end-group===
 
 ===start-group=== "mold ref!"
@@ -559,6 +671,14 @@ Rebol [
 		--assert {a@}    = form to ref! "a@"
 		--assert {a^/b}  = form append @a "^/b"
 
+===end-group===
+
+===start-group=== "mold datetime"
+	--test-- "mold datetime"
+		--assert (mold 1-10-2026/1:2:3) == "1-Oct-2026/1:02:03"
+	--test-- "mold/all datetime"
+		--assert (mold/all 1-10-2026/1:2:3) == "2026-10-01T01:02:03"
+		--assert (mold/all 1-10-2026/1:2:3+2:00) == "2026-10-01T01:02:03+02:00"
 ===end-group===
 
 ===start-group=== "mold image!"
@@ -595,17 +715,6 @@ Rebol [
 	;@@ https://github.com/Oldes/Rebol-issues/issues/23
 		x: closure [a] [print a]
 		--assert "make closure! [[a /local][print a]]" = mold/flat :x
-
-===end-group===
-
-===start-group=== "mold gob!"
-
-	--test-- "mold gob!"
-		--assert "make gob! [offset: 0x0 size: 100x100]" = mold make gob! []
-
-	--test-- "mold/all gob!"
-	;@@ https://github.com/Oldes/Rebol-issues/issues/989
-		--assert "#(gob! [offset: 0x0 size: 100x100])" = mold/all make gob! []
 
 ===end-group===
 
@@ -651,6 +760,74 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "mold decimal!"
+	--test-- "mold decimal! digits"
+		--assert "0.1" = mold 0.1
+		--assert "0.3" = mold 0.1 + 0.2
+		--assert "3.14159265358979" = mold pi
+		--assert "-3.14159265358979" = mold negate pi
+		--assert "1.0" = mold 1.0
+		--assert "100.0" = mold 100.0
+		--assert "1.0e20" = mold 1e20
+		--assert "1.0e-7" = mold 1e-7
+		--assert "0.000001" = mold 1e-6
+		--assert "123456789012345.0" = mold 123456789012345.0
+		--assert "1.0e15" = mold 999999999999999.9
+		--assert "1.0e16" = mold 1e16
+		--assert "2.2250738585072e-308" = mold 2.2250738585072014e-308
+		--assert "1.79769313486232e308" = mold 1.7976931348623157e308
+		--assert "0.0" = mold 0.0
+		--assert "4.94065645841247e-324" = mold 4.9406564584124654e-324
+		--assert "1.#INF" = mold 1.#INF
+		--assert "-1.#INF" = mold -1.#INF
+		--assert "1.#NaN" = mold 1.#NaN
+
+	--test-- "mold decimal! decimal-digits"
+		d: system/options/decimal-digits
+		system/options/decimal-digits: 2
+		--assert "0.13" = mold 0.125000001
+		--assert "0.12" = mold 0.125  ; tie, rounded to even
+		--assert "0.38" = mold 0.375
+		--assert "1.0e2" = mold 99.5
+		system/options/decimal-digits: 5
+		--assert "3.1416" = mold pi
+		system/options/decimal-digits: 16
+		--assert "3.141592653589793" = mold pi
+		--assert "0.3" = mold 0.1 + 0.2
+		system/options/decimal-digits: 17
+		--assert "3.141592653589793" = mold pi
+		--assert "0.30000000000000004" = mold 0.1 + 0.2
+		system/options/decimal-digits: d
+
+	--test-- "mold/all decimal! shortest"
+		--assert "0.1" = mold/all 0.1
+		--assert "0.30000000000000004" = mold/all 0.1 + 0.2
+		--assert "3.141592653589793" = mold/all pi
+		--assert "1.0e20" = mold/all 1e20
+		--assert "1.0e23" = mold/all 1e23
+		--assert "5.0e-324" = mold/all 4.9406564584124654e-324
+		--assert "2.2250738585072014e-308" = mold/all 2.2250738585072014e-308
+		--assert "1.7976931348623157e308" = mold/all 1.7976931348623157e308
+		--assert "9007199254740992.0" = mold/all 9007199254740993.0
+		--assert "-0.1" = mold/all -0.1
+		--assert "10%" = mold/all 10%
+		--assert "0.1%" = mold/all 0.1%
+		--assert "-1.5%" = mold/all -1.5%
+		--assert "1.1x2.2" = mold/all 1.1x2.2
+
+	--test-- "mold/all decimal! round trip"
+		foreach x [0.1 0.3 1e23 5e-324 1.7976931348623157e308 2.2250738585072014e-308 123.456 -987654.321e-100] [
+			--assert x == load mold/all x
+		]
+		random/seed 1
+		--assert loop 10000 [
+			x: to decimal! to binary! random/secure #{FFFFFFFFFFFFFFFF}
+			if all [x == x  x <> load mold/all x] [break/return false]
+			true
+		]
+
+===end-group===
+
 ===start-group=== "mold/all"
 	--test-- "mold/all datatype!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/219
@@ -658,8 +835,8 @@ Rebol [
 
 	--test-- "mold/all decimal!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1633
-		--assert "0.10000000000000001" = mold/all 0.1
-		--assert "0.29999999999999999" = mold/all 0.3
+		--assert "0.1" = mold/all 0.1
+		--assert "0.3" = mold/all 0.3
 
 	--test-- "mold/all typeset!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2510
@@ -670,11 +847,12 @@ Rebol [
 
 ===start-group=== "form error!"
 	--test-- "form error!"
+	;@@ https://github.com/Oldes/Rebol3/issues/252
 		; no ANSI escape sequence!
 		--assert parse (form try [1 / 0]) [
 			{^/** Math error: attempt to divide by zero^/}
 			{** Where: / try} thru #"^/"
-			{** Near: / 0^/}
+			{** Near: 1 / 0^/}
 		]
 
 ===end-group===

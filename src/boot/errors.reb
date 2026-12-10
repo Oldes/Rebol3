@@ -44,6 +44,8 @@ Syntax: [
 	malconstruct:       [{invalid construction spec:} :arg1]
 	bad-char:           [{invalid character in:} :arg1]
 	needs:              [{this script needs} :arg1 :arg2 {or better to run correctly}]
+	recursive-needs:    [{module needs itself:} :arg1]
+	bad-compress:       [{script decompression failed:} :arg1]
 ]
 
 Script: [
@@ -135,6 +137,17 @@ Script: [
 
 	vector-not-compatible: [{Vectors not compatible for operation}]
 	type-mismatch:         [{type mismatch:} :arg2 {must be same type as} :arg1]
+
+	fixed-sized-series:    {cannot change the length of a fixed-size series}
+
+	bad-event-type:        [{incompatible event type:} :arg1 {- the event is} :arg2]
+	no-event-key:          [{not a valid event key:} :arg1]
+	recursive-value:       [{cannot use construction syntax for} :arg1 {which contains itself}]
+	newer-module:          [{module} :arg1 {is already imported in a newer version:} :arg2]
+	module-stopped:        [{module} :arg1 {stopped its initialization using} :arg2]
+	not-exported:          [{module} :arg1 {does not export:} :arg2]
+	private-script:        [{cannot import a private script:} :arg1]
+	protect-local:         [{cannot protect or hide a function local:} :arg1]
 ]
 
 Math: [
@@ -168,7 +181,10 @@ Access: [
 	invalid-port-arg:   [{invalid port argument:} arg1]
 	no-port-action:     [{this port does not support:} :arg1]
 	protocol:           [{protocol error:} :arg1]
-	invalid-check:      [{invalid checksum (tampered file):} :arg1] 
+	invalid-check:      [{invalid checksum (tampered file):} :arg1]
+
+	crypt-failed:       [{cipher} :arg1 {cannot be used - check:} :arg2]
+	crypt-auth:         [{decrypted data failed authentication (wrong tag)}]
 
 	write-error:        [{write failed:} :arg1 {reason:} :arg2]
 	read-error:         [{read failed:} :arg1 {reason:} :arg2]
@@ -189,6 +205,7 @@ Access: [
     security-error:     [{invalid} :arg1 {security policy:} :arg2]
 
 	no-codec:           [{cannot decode or encode (no codec):} :arg1]
+	codec-failed:       [{codec} :arg1 {failed:} :arg2]
 	bad-media:          [{bad media data (corrupt image, sound, video)}]
 ;   would-block:        [{operation on port} :arg1 {would block}]
 ;   no-action:          [{this type of port does not support the} :arg1 {action}]
@@ -196,6 +213,7 @@ Access: [
 	no-extension:       [{cannot open extension:} :arg1 {reason:} :arg2]
 	bad-extension:      [{invalid extension format:} :arg1]
 	extension-init:     [{extension cannot be initialized (check version):} :arg1]
+	extension-abi:      [{extension} :arg1 {built for ABI} :arg2 {while this Rebol needs} :arg3]
 
 	call-fail:          [{external process failed:} :arg1]
 
@@ -204,13 +222,14 @@ Access: [
 
 	invalid-utf:		[{invalid Unicode encoding:} :arg1]
 	invalid-char:		[{invalid UTF-8 character:} :arg1]
-
+	locked:             [{file is locked:} :arg1]
 ]
 
 Command: [
 	code: 600
 	type: "command error"
 	command-fail:       [:arg1]
+	bad-return-type:    [{command returned an invalid value of type code:} :arg1]
 ;   fmt-too-short:      {Format string is too short}
 ;   fmt-no-struct-size: [{Missing size spec for struct at arg#} :arg1]
 ;   fmt-no-struct-align: [{Missing align spec for struct at arg#} :arg1]

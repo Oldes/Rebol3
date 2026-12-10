@@ -2,7 +2,7 @@ Rebol [
 	Title:   "Codec: JSON"
 	Name:    json
 	Type:    module
-	Version: 0.1.2
+	Version: 0.1.3
 	Exports: [to-json load-json]
 	Purpose: "Convert Rebol value into JSON format and back."
 	File:    https://raw.githubusercontent.com/Oldes/Rebol3/master/src/mezz/codec-json.reb
@@ -28,6 +28,7 @@ Rebol [
 		0.1.0 13-Feb-2020 "Oldes"    "Ported Red's version back to Rebol"
 		0.1.1 22-Dec-2021 "Oldes"    "Handle '+1' and/or '-1' JSON keys"
 		0.1.2  4-May-2023 "Oldes"    "Fixed decode-unicode-char"
+		0.1.3  9-Dec-2026 "Oldes"    "Fixed string escapes and surrogate pairs handling"
 	]
 
 	Rights:  {
@@ -58,53 +59,18 @@ Rebol [
 
 
 ;-----------------------------------------------------------
-;-- Generic support funcs
-
-
-translit: func [
-	"Transliterate sub-strings in a string"
-	string [string!] "Input (modified)"
-	rule   [block! bitset!] "What to change"
-	xlat   [block! function!] "Translation table or function. MUST map a string! to a string!."
-	/local val
-][
-	parse string [
-		some [
-			change copy val rule (either block? :xlat [xlat/:val][xlat val])
-			| skip
-		]
-	]
-	string
-]
-
-;-----------------------------------------------------------
 ;-- JSON backslash escaping
 
-;TBD: I think this can be improved. --Gregg
-	
-json-to-rebol-escape-table: [
-;   JSON Rebol
-	{\"} "^""
-	{\\} "\"
-	{\/} "/"
-	{\b} "^H"   ; #"^(back)"
-	{\f} "^L"   ; #"^(page)"
-	{\n} "^/"
-	{\r} "^M"
-	{\t} "^-"
-]
-rebol-to-json-escape-table: reverse copy json-to-rebol-escape-table
-
-rebol-esc-ch: charset {^"^-\/^/^M^H^L} ; Rebol chars requiring JSON backslash escapes
 json-esc-ch:  charset {"t\/nrbf}       ; Backslash escaped JSON chars
-json-escaped: [#"\" json-esc-ch]       ; Backslash escape rule
-
-decode-backslash-escapes: func [string [string!] "(modified)"][
-	translit string json-escaped json-to-rebol-escape-table
-]
-
-encode-backslash-escapes: func [string [string!] "(modified)"][
-	translit string rebol-esc-ch rebol-to-json-escape-table
+json-unescape: #[                      ; JSON escape char -> Rebol char
+	#"^"" #"^""
+	#"\"  #"\"
+	#"/"  #"/"
+	#"b"  #"^H"
+	#"f"  #"^L"
+	#"n"  #"^/"
+	#"r"  #"^M"
+	#"t"  #"^-"
 ]
 
 ;-----------------------------------------------------------
@@ -143,45 +109,34 @@ numeric-literal: :number
 
 ;-----------------------------------------------------------
 ;-- String  
+; Escapes are decoded in a single pass, so a decoded char is never
+; seen again as a part of another escape sequence.
 string-literal: [
-	#"^"" copy _str [
-		any [some chars | #"\" [#"u" 4 hex-char | json-esc-ch]]
-	] #"^"" (
-		if not empty? _str: any [_str copy ""][
-			;!! If we reverse the decode-backslash-escapes and replace-unicode-escapes
-			;!! calls, the string gets munged (extra U+ chars). Need to investigate.
-			decode-backslash-escapes _str			; _str is modified
-			replace-unicode-escapes _str			; _str is modified
-			;replace-unicode-escapes decode-backslash-escapes _str
-		]
-	)
-]
-
-decode-unicode-char: func [
-	"Convert \uxxxx format (NOT simple JSON backslash escapes) to a Unicode char"
-	ch [string!] "4 hex digits"
-][
-	try/with [to char! to integer! debase ch 16][ none ]
-]
-
-replace-unicode-escapes: func [
-	s [string!] "(modified)"
-	/local c
-][
-	parse s [
-		any [
-			some chars								; Pass over unescaped chars
-			| dbl-quote								; Quotes are not part of chars but are valid
-			| json-escaped							; Pass over simple backslash escapes
-			| change ["\u" copy c 4 hex-char] (decode-unicode-char c) ()
-			;| "\u" followed by anything else is an invalid \uXXXX escape
+	#"^"" (_str: make string! 16)
+	any [
+		_s: some chars _e: (append/part _str _s _e)
+		| #"\" [
+			  #"u" unicode-escape
+			| set _c json-esc-ch (append _str select json-unescape _c)
 		]
 	]
-	s
+	mark: #"^""
 ]
-;str: {\/\\\"\uCAFE\uBABE\uAB98\uFCDE\ubcda\uef4A\b\f\n\r\t`1~!@#$%&*()_+-=[]{}|;:',./<>?}
-;mod-str: decode-backslash-escapes json-ctx/replace-unicode-escapes copy str
-;mod-str: json-ctx/replace-unicode-escapes decode-backslash-escapes copy str
+
+; 4 hex digits following `\u`. A high surrogate followed by an escaped low
+; surrogate is combined into a single char. Lone surrogates cannot be stored
+; in a Rebol string, so these are replaced with U+FFFD.
+unicode-escape: [
+	copy _c 4 hex-char (_c: to integer! debase _c 16)
+	[
+		if (all [_c >= 0#D800 _c <= 0#DBFF])       ; high surrogate
+		"\u" copy _h 4 hex-char (_h: to integer! debase _h 16)
+		if (all [_h >= 0#DC00 _h <= 0#DFFF])       ; low surrogate
+		(append _str to char! 0#10000 + (_c - 0#D800 * 1024) + (_h - 0#DC00))
+		|
+		(append _str either all [_c >= 0#D800 _c <= 0#DFFF][#"^(FFFD)"][to char! _c])
+	]
+]
 
 ;-----------------------------------------------------------
 ;-- Object  
@@ -216,7 +171,7 @@ property: [
 	)
 	json-value
 ]
-json-name: [ws* string-literal ws* #":"]
+json-name: [ws* mark: string-literal ws* mark: #":"]
 
 ;-----------------------------------------------------------
 ;-- List  
@@ -235,16 +190,21 @@ json-array: [
 ;-----------------------------------------------------------
 ;-- Any JSON Value (top level JSON parse rule)  
 json-value: [
-	ws*
+	ws* mark:										; Set mark for failure location
 	[
-		"true"    (emit true)							; Literals must be lowercase
+		"true"    (emit true)						; Literals must be lowercase
 		| "false" (emit false)
 		| "null"  (emit none)
 		| json-object
 		| json-array
 		| string-literal (emit _str)
-		| copy _str numeric-literal (emit load _str)	; Number
-		mark:   										; Set mark for failure location
+		| copy _str numeric-literal (				; Number
+			;; Rebol has no bigint (yet), so report out of range numbers
+			emit any [
+				attempt [transcode/one _str]
+				cause-error 'access 'codec-failed reduce ['json join "number out of range: " _str]
+			]
+		)
 	]
 	ws*
 ]
@@ -261,6 +221,10 @@ _out: none	; Our overall output target/result
 _res: none	; The current output position where new values are inserted
 _tmp: none  ; Temporary
 _str: none	; Where string value parse results go               
+_c:   none	; Escaped char (in string-literal)
+_h:   none	; Low surrogate (in unicode-escape)
+_s:   none	; String part start (in string-literal)
+_e:   none	; String part end (in string-literal)
 mark: none	; Current parse position
 
 ; Add a new value to our output target, and set the position for
@@ -277,7 +241,7 @@ load-json: func [
 ][
 	_out: _res: copy []		; These point to the same position to start with
 	mark: input
-	either parse/case input json-value [pick _out 1][
+	either parse/case input [json-value mark: end][pick _out 1][
 		make error! form reduce [
 			"Invalid JSON string. Near:"
 			either tail? mark ["<end of input>"][mold copy/part mark 40]
@@ -323,7 +287,7 @@ emit-indent: func [output level][
 
 emit-key-value: function [output sep map key][
 	value: select/case map :key
-	if any-word?   :key [key: form key]
+	if any [any-word? :key char? :key][key: form key]
 	unless string? :key [key: mold :key]
 	rebol-to-json-value output :key
 	append output :sep
@@ -338,6 +302,8 @@ rebol-to-json-value: function [output value][
 		integer!
 		decimal! [append output value]
 		percent! [append output to decimal! value]
+		char!    [rebol-to-json-value output to string! value]
+		binary!  [rebol-to-json-value output enbase/flat value 64]
 		string!  [
 			append output #"^""
 			parse value [
@@ -348,7 +314,17 @@ rebol-to-json-value: function [output value][
 						either escape: select escapes special-char [
 							append output escape
 						][
-							insert insert tail output "\u" to-hex/size to integer! special-char 4
+							code: to integer! special-char
+							either code > 0#FFFF [
+								;; outside of the BMP, so encode it as an UTF-16 surrogate pair
+								code: code - 0#10000
+								append output ajoin [
+									"\u" to-hex/size 0#D800 + (code >> 10) 4
+									"\u" to-hex/size 0#DC00 + (code and 0#3FF) 4
+								]
+							][
+								append output ajoin ["\u" to-hex/size code 4]
+							]
 						]
 					)
 				]

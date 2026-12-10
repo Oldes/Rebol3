@@ -4,6 +4,7 @@ Rebol [
 	File: 	 %integer-test.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
+	type:    private
 ]
 
 ~~~start-file~~~ "integer"
@@ -384,6 +385,27 @@ Rebol [
 		f: 0
 		loop count [if (random a) <= b [f: f + 1]]
 		--assert (b / a) = round/to (f / count) 0.1
+
+	--test-- "random max integer"
+		--assert positive? random 0#7FFFFFFFFFFFFFFF
+		--assert positive? random/secure 0#7FFFFFFFFFFFFFFF
+	--test-- "random min integer"
+		--assert negative? random 0#8000000000000000
+		--assert negative? random/secure 0#8000000000000000
+	--test-- "random -1 (0#FFFFFFFFFFFFFFFF)"
+		--assert -1 = random 0#FFFFFFFFFFFFFFFF
+	--test-- "random above 62-bit range produces high values"
+		--assert loop 100 [if (random 0#7FFFFFFFFFFFFFFF) > 0#4000000000000000 [break/return true] false]
+	--test-- "random just above 62-bit stays in range"
+		--assert loop 1000 [
+			x: random 0#4000000000000001
+			if any [x < 1 x > 0#4000000000000001] [break/return false]
+			true
+		]
+	--test-- "random large range is reproducible with seed"
+		random/seed 1 a: random 0#7FFFFFFFFFFFFFFF
+		random/seed 1 b: random 0#7FFFFFFFFFFFFFFF
+		--assert a = b
 ===end-group===
 
 
@@ -404,6 +426,72 @@ Rebol [
 		--assert 2432902008176640000 == factorial 20
 		--assert 7.25741561530799e306 = factorial 170
 		--assert error? try [factorial 171]
+===end-group===
+
+===start-group=== "Integer overflow boundaries"
+	max-i64: 9223372036854775807
+	min-i64: -9223372036854775807 - 1
+	--test-- "i64 add overflow"
+		--assert max-i64 = (max-i64 - 1 + 1)
+		--assert error? try [max-i64 + 1]
+		--assert error? try [min-i64 + -1]
+		--assert -1 = (max-i64 + min-i64)
+	--test-- "i64 sub overflow"
+		--assert min-i64 = (-9223372036854775807 - 1)
+		--assert error? try [min-i64 - 1]
+		--assert error? try [max-i64 - -1]
+		--assert error? try [0 - min-i64]
+		--assert max-i64 = (-1 - min-i64)
+	--test-- "i64 mul overflow"
+		--assert min-i64 = (min-i64 * 1)
+		--assert min-i64 = (1 * min-i64)
+		--assert error? try [min-i64 * -1]
+		--assert error? try [-1 * min-i64]
+		--assert error? try [min-i64 * 2]
+		--assert min-i64 = (4294967296 * -2147483648)
+		--assert min-i64 = (-4294967296 * 2147483648)
+		--assert error? try [4294967296 * 2147483648]
+		--assert error? try [-4294967296 * -2147483648]
+		--assert 9223372030926249001 = (3037000499 * 3037000499)
+		--assert error? try [3037000500 * 3037000500]
+		--assert error? try [-3037000500 * 3037000500]
+		--assert 0 = (min-i64 * 0)
+===end-group===
+
+===start-group=== "mold/form"
+	;; Form_Int_Len writes two digits at a time; these pin its output at
+	;; every digit count boundary and at both ends of the 64-bit range.
+	--test-- "mold integer"
+		--assert "0" == mold 0
+		--assert "-1" == mold -1
+		--assert "9" == mold 9
+		--assert "10" == mold 10
+		--assert "-10" == mold -10
+		--assert "99" == mold 99
+		--assert "100" == mold 100
+		--assert "101" == mold 101
+		--assert "-100" == mold -100
+		--assert "9223372036854775807" == mold 9223372036854775807
+		--assert "-9223372036854775808" == mold -9223372036854775808
+	--test-- "mold integer at powers of 10"
+		n: 1
+		repeat i 18 [
+			--assert (ajoin ["1" append/dup copy "" #"0" i]) == mold n: n * 10
+			--assert (append/dup copy "" #"9" i) == mold n - 1
+			--assert (ajoin ["-1" append/dup copy "" #"0" i]) == mold negate n
+		]
+	--test-- "form integer"
+		--assert "123456789" == form 123456789
+		--assert "-987654321" == form -987654321
+		--assert "1234567890123" == to string! 1234567890123
+	--test-- "integers formed inside other values"
+		--assert "a-12b" == ajoin ["a" -12 "b"]
+		--assert "[1 -22 333]" == mold [1 -22 333]
+		--assert "1.22.255" == mold 1.22.255
+		--assert "9-Feb-2000" == mold 9-Feb-2000
+		--assert "1-Jan-2000/10:00-10:30" == mold 1-Jan-2000/10:00-10:30
+		--assert "1.0e-20" == mold 1e-20
+		--assert "1.0e100" == mold 1e100
 ===end-group===
 
 ~~~end-file~~~
