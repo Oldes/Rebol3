@@ -1033,11 +1033,11 @@ chk_neg:
 		str += n + 1; // next
 		len = dir->tail;
 		while ((n = (REBCNT)LEN_STR(str))) {
-			const REBYTE *utf8 = 0;
+			REBYTE *utf8 = 0;
 			REBLEN sz = OS_Wide_To_Multibyte((const REBUNI*)str, &utf8, n);
 			dir->tail = len;
 			Append_Bytes_Len(dir, utf8, sz);
-			OS_Free((void*)utf8);
+			OS_Free(utf8);
 			Set_Series(REB_FILE, Append_Value(blk), Copy_String(dir, 0, -1));
 			str += n + 1; // next
 		}
