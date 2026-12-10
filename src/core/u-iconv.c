@@ -590,7 +590,6 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 /*
 ***********************************************************************/
 {
-	REBYTE *name;
 	if (id == -1) return NULL;
 	for(int i = 0; codepage_alias[i].name != NULL; i++) {
 		if(codepage_alias[i].codepage == id)
@@ -719,11 +718,11 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 
 	if (src_len > 0) {
 		// Count number of UCS2 codepoints needed...
-		ucs2_len = MultiByteToWideChar(cp, 0, src_bin, src_len, NULL, 0);
+		ucs2_len = MultiByteToWideChar(cp, 0, cs_cast(src_bin), src_len, NULL, 0);
 		if (ucs2_len <= 0) return R_NONE; //@@ or error?
 		// Convert input to UCS2...
 		ucs2_bin = (REBUNI *)Reset_Buffer(BUF_SCAN, ucs2_len*2); // The SCAN buffer is not UNI (so *2)!
-		ucs2_len = MultiByteToWideChar(cp, 0, src_bin, src_len, ucs2_bin, ucs2_len);
+		ucs2_len = MultiByteToWideChar(cp, 0, cs_cast(src_bin), src_len, ucs2_bin, ucs2_len);
 	} else {
 		// Empty input...
 		ucs2_len = 0;
@@ -758,7 +757,7 @@ convert_to:
 		// Convert to UTF8...
 		dst_len = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, NULL, 0, 0, 0);
 		dest = Make_Series(dst_len, 1, FALSE);
-		dest->tail = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, BIN_HEAD(dest), dst_len, 0, 0);
+		dest->tail = WideCharToMultiByte(CP_UTF8, 0, ucs2_bin, ucs2_len, s_cast(BIN_HEAD(dest)), dst_len, 0, 0);
 		// Mark result as series with UTF-8 encoding used, if needed!
 		if (!Is_ASCII(BIN_HEAD(dest), dst_len)) UTF8_SERIES(dest);
 		SET_STRING(D_RET, dest);
@@ -895,7 +894,6 @@ convert_to:
 		SET_STRING(D_RET, dest);
 	}
 	
-result:
 	//Reb_Opts->watch_expand = FALSE;
 	iconv_close(cd);
 	return R_RET;
