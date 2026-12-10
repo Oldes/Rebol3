@@ -2708,6 +2708,19 @@ try/with [
 	--assert #{80} = iconv/to #{E282AC} 'utf8 'cp1252
 	--assert "€"   = iconv #{80} 'cp1252
 
+--test-- "iconv UTF-16/32 without enough data for a BOM"
+	--assert "" = iconv #{} 'utf16
+	--assert "" = iconv #{} 'utf32
+	--assert "A" = iconv #{4100} 'utf16
+	--assert "A" = iconv #{41000000} 'utf32
+--test-- "iconv UTF-16/32 with BOM"
+	--assert "A" = iconv #{FFFE4100} 'utf16
+	--assert "A" = iconv #{FEFF0041} 'utf16
+	--assert "A" = iconv #{FFFE000041000000} 'utf32
+	--assert "A" = iconv #{0000FEFF00000041} 'utf32
+	--assert "" = iconv #{FFFE} 'utf16
+	--assert "" = iconv #{FFFE0000} 'utf32
+
 ===end-group===
 
 

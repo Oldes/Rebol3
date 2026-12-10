@@ -644,12 +644,12 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 		ucs2_bin = (REBUNI *)src_bin;
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
-		if (ucs2_bin[0] == 0xFEFF) {
+		if (src_len >= 2 && ucs2_bin[0] == 0xFEFF) {
 			cp = 1200;
 			ucs2_bin++;
 			src_len -= 2;
 		}
-		else if (ucs2_bin[0] == 0xFFFE) {
+		else if (src_len >= 2 && ucs2_bin[0] == 0xFFFE) {
 			cp = 1201;
 			src_bin += 2;
 			src_len -= 2;
@@ -661,7 +661,7 @@ static REBYTE* get_codepage_name(REBVAL *cp)
 		}
 	}
 	else if (cp == 4) { // data are said to be wide (UTF-32)
-		REBU32 tmp = *(REBU32 *)src_bin;
+		REBU32 tmp = (src_len >= 4) ? *(REBU32 *)src_bin : 0; // too short for a BOM
 		if (tmp == 0xFFFE0000) {
 			cp = 12001;
 			src_bin += 4;
@@ -781,7 +781,7 @@ convert_to:
 	from_cp = get_codepage_id(val_from);
 
 	if (from_cp == 2) { // data are said to be wide (UTF-16)
-		REBUNI tmp = *(REBUNI *)src_bin;
+		REBUNI tmp = (src_len >= 2) ? *(REBUNI *)src_bin : 0; // too short for a BOM
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
 		if (tmp == 0xFEFF) {
@@ -799,8 +799,8 @@ convert_to:
 			from_cp = DEFAULT_UTF16_CODEPAGE;
 		}
 	}
-	else if (from_cp == 4) { // data are said to be wide (UTF-16)
-		REBU32 tmp = *(REBU32 *)src_bin;
+	else if (from_cp == 4) { // data are said to be wide (UTF-32)
+		REBU32 tmp = (src_len >= 4) ? *(REBU32 *)src_bin : 0; // too short for a BOM
 		// Skip the BOM if exists...
 		// https://github.com/Oldes/Rebol3/issues/19
 		if (tmp == 0xFFFE0000) {
