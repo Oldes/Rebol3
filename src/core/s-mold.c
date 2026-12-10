@@ -55,6 +55,24 @@ REBYTE *Char_Escapes;
 #define MAX_ESC_CHAR (0x60-1) // size of escape table
 #define IS_CHR_ESC(c) ((c) <= MAX_ESC_CHAR && Char_Escapes[c])
 
+// What molding a string does with each byte. A string series holds valid
+// UTF-8 (only ASCII when SER_UTF8 is not set), so a byte's class says
+// enough without decoding: the classes up to MC_CONT are copied as they
+// are, the others are counted by Sniff_UTF8 and escaped by Emit_Mold_Text.
+enum Mold_Char_Class {
+	MC_PLAIN,      // ASCII copied as it is
+	MC_LEAD,       // first byte of a char from U+00C0 (copied)
+	MC_CONT,       // continuation byte (copied, not a char of its own)
+	MC_BRACE_IN,   // {
+	MC_BRACE_OUT,  // }
+	MC_QUOTE,      // "
+	MC_NEWLINE,    // LF
+	MC_ESC,        // ^X escape (Char_Escapes)
+	MC_PAREN,      // ^(XX) escape: ^(1E) and ^(7F)
+	MC_C2,         // 0xC2 lead: U+0080..U+009F are ^(XX), the rest copied
+};
+static REBYTE Mold_Class[256];
+
 REBYTE *URL_Escapes;
 #define MAX_URL_CHAR (0x80-1)
 #define IS_URL_ESC(c)  ((c) <= MAX_URL_CHAR && (URL_Escapes[c] & ESC_URL))
@@ -428,6 +446,118 @@ STOID Mold_Char(REBSER *dst, REBU32 chr, REBOOL molded)
 	STR_TERM(dst);
 }
 
+STOID Sniff_UTF8(const REBYTE *bp, const REBYTE *ep, REB_STRF *sf)
+{
+	// Counts what Sniff_String counts, for a whole string without a mold
+	// limit. Runs of plain ASCII are only skipped over.
+	const REBYTE *rs;
+	REBLEN chars = 0;
+
+	sf->bytes = (REBLEN)(ep - bp);
+	while (bp < ep) {
+		rs = bp;
+		while (bp < ep && Mold_Class[*bp] == MC_PLAIN) bp++;
+		chars += (REBLEN)(bp - rs);
+		if (bp >= ep) break;
+
+		switch (Mold_Class[*bp]) {
+		case MC_CONT:
+			bp++;
+			continue;  // part of the char before
+		case MC_LEAD:
+			sf->has_unicode = 1;
+			break;
+		case MC_C2:
+			if (bp + 1 < ep && bp[1] < 0xA0) sf->paren += 3;  // 2 bytes become ^(XX)
+			else sf->has_unicode = 1;
+			break;
+		case MC_BRACE_IN:
+			sf->brace_in++;
+			break;
+		case MC_BRACE_OUT:
+			sf->brace_out++;
+			if (sf->brace_out > sf->brace_in) sf->malign++;
+			break;
+		case MC_QUOTE:
+			sf->quote++;
+			break;
+		case MC_NEWLINE:
+			sf->newline++;
+			break;
+		case MC_ESC:
+			sf->escape++;
+			break;
+		case MC_PAREN:
+			sf->paren += 4;
+			break;
+		}
+		chars++;
+		bp++;
+	}
+	sf->chars = chars;
+	if (sf->brace_in != sf->brace_out) sf->malign++;
+}
+
+static REBYTE *Emit_Mold_Text(REBYTE *dp, const REBYTE *bp, const REBYTE *ep, REBOOL braced, REBOOL malign)
+{
+	// The text of a string between its delimiters, as Emit_Mold_Char
+	// would write it char by char. Runs of bytes which need no escape are
+	// copied at once.
+	const REBYTE *rs;
+	REBYTE c;
+
+	while (bp < ep) {
+		rs = bp;
+		while (bp < ep && Mold_Class[*bp] <= MC_CONT) bp++;
+		if (bp > rs) {
+			memcpy(dp, rs, bp - rs);
+			dp += bp - rs;
+			if (bp >= ep) break;
+		}
+		c = *bp++;
+		switch (Mold_Class[c]) {
+		case MC_C2:
+			if (*bp < 0xA0) {  // U+0080..U+009F
+				*dp++ = '^';
+				*dp++ = '(';
+				dp = Form_Hex2(dp, *bp++);
+				*dp++ = ')';
+			}
+			else {
+				*dp++ = c;
+				*dp++ = *bp++;
+			}
+			break;
+		case MC_BRACE_IN:
+		case MC_BRACE_OUT:
+			if (braced && malign) *dp++ = '^';
+			*dp++ = c;
+			break;
+		case MC_NEWLINE:
+			if (braced) *dp++ = c;
+			else { *dp++ = '^'; *dp++ = '/'; }
+			break;
+		case MC_QUOTE:
+			if (!braced) *dp++ = '^';  // a quoted string never holds one
+			*dp++ = c;
+			break;
+		case MC_ESC:
+			*dp++ = '^';
+			*dp++ = Char_Escapes[c];
+			break;
+		case MC_PAREN:
+			*dp++ = '^';
+			*dp++ = '(';
+			dp = Form_Hex2(dp, c);
+			*dp++ = ')';
+			break;
+		}
+	}
+	return dp;
+}
+
+STOID Mold_String_Limited(REBSER *ser, REBCNT idx, REB_MOLD *mold);
+
 STOID Mold_String_Series(REBVAL *value, REB_MOLD *mold)
 {
 	REBSER *ser = VAL_SERIES(value);
@@ -436,17 +566,53 @@ STOID Mold_String_Series(REBVAL *value, REB_MOLD *mold)
 	const REBYTE *bp;
 	const REBYTE *ep;
 	REBYTE *dp;
-	REBU32 c;
 	REBLEN dlen;
-	REBYTE *dend;
+	REBOOL braced;
 
 	// Empty string:
 	if (idx >= VAL_TAIL(value)) {
 		Append_Bytes(mold->series, "\"\"");  //Trap0(RE_PAST_END);
 		return;
 	}
-	
-	if (MOLD_HAS_LIMIT(mold) && MOLD_OVER_LIMIT(mold)) return;
+
+	if (MOLD_HAS_LIMIT(mold)) {
+		if (!MOLD_OVER_LIMIT(mold)) Mold_String_Limited(ser, idx, mold);
+		return;
+	}
+
+	bp = STR_SKIP(ser, idx);
+	ep = STR_TAIL(ser);
+	Sniff_UTF8(bp, ep, &sf);
+	if (sf.has_unicode)
+		UTF8_SERIES(mold->series); // Mark mold result as UTF8.
+
+	// A short one is emitted as "string", otherwise as {string}:
+	braced = !(sf.chars <= MAX_QUOTED_STR && sf.quote == 0 && sf.newline < 3);
+	if (braced) {
+		if (!sf.malign) sf.brace_in = sf.brace_out = 0;
+		dlen = sf.bytes + sf.brace_in + sf.brace_out + sf.escape + sf.paren + 2;
+	}
+	else {
+		dlen = sf.bytes + sf.newline + sf.escape + sf.paren + 2;
+	}
+	dp = Prep_Mold_Series(mold, dlen);
+	*dp++ = braced ? '{' : '"';
+	dp = Emit_Mold_Text(dp, bp, ep, braced, sf.malign != 0);
+	*dp++ = braced ? '}' : '"';
+	*dp = 0;
+}
+
+STOID Mold_String_Limited(REBSER *ser, REBCNT idx, REB_MOLD *mold)
+{
+	// Molding with a limit (mold/part) counts chars and cuts the output,
+	// so it decodes the string char by char.
+	REB_STRF sf = {0};
+	const REBYTE *bp;
+	const REBYTE *ep;
+	REBYTE *dp;
+	REBU32 c;
+	REBLEN dlen;
+	REBYTE *dend;
 
 	Sniff_String(ser, idx, &sf, mold);
 	if (sf.has_unicode)
@@ -1812,6 +1978,7 @@ append:
 	REBYTE *cp;
 	REBYTE c;
 	REBYTE *dc;
+	REBCNT n;
 
 	Set_Root_Series(TASK_MOLD_LOOP, Make_Block(size/10), cb_cast("mold loop"));
 	Set_Root_Series(TASK_BUF_MOLD, Make_Binary(size), cb_cast("mold buffer"));
@@ -1823,6 +1990,17 @@ append:
 	Char_Escapes[LF]  = '/';
 	Char_Escapes['"'] = '"';
 	Char_Escapes['^'] = '^';
+
+	for (n = 0; n < 0x80; n++) Mold_Class[n] = IS_CHR_ESC(n) ? MC_ESC : MC_PLAIN;
+	for (n = 0x80; n < 0xC0; n++) Mold_Class[n] = MC_CONT;
+	for (n = 0xC0; n < 0x100; n++) Mold_Class[n] = MC_LEAD;
+	Mold_Class['{']  = MC_BRACE_IN;
+	Mold_Class['}']  = MC_BRACE_OUT;
+	Mold_Class['"']  = MC_QUOTE;
+	Mold_Class[LF]   = MC_NEWLINE;
+	Mold_Class[0x1E] = MC_PAREN;  // would be ^^, which reads as an escaped caret
+	Mold_Class[0x7F] = MC_PAREN;
+	Mold_Class[0xC2] = MC_C2;
 	
 	URL_Escapes = cp = Make_CMem(MAX_URL_CHAR+1); // cleared
 	// escape all chars from #"^(00)" to #"^(20)"

@@ -228,6 +228,46 @@ Rebol [
 
 ===end-group=== 
 
+===start-group=== "mold string! escapes"
+	;; Mold_String_Series copies runs of bytes which need no escape and
+	;; escapes the others by a byte class table; these pin every class.
+	--test-- "mold string! control chars"
+		--assert {"a^^-b"} == mold "a^-b"
+		--assert {"a^^/b"} == mold "a^/b"
+		--assert {"^^@^^A^^_"} == mold "^@^A^_"
+		--assert {"a^^^^b"} == mold "a^^b"
+	--test-- "mold string! paren escapes"
+		--assert {"a^^(1E)b"} == mold "a^(1E)b"
+		--assert {"a^^(7F)b"} == mold "a^(7F)b"
+		--assert {"^^(80)^^(9F)"} == mold "^(80)^(9F)"
+	--test-- "mold string! non-ASCII is not escaped"
+		--assert {"^(A0)é€😀"} == mold "^(A0)é€😀"
+		--assert {"x^^(9F)^(A0)y"} == mold "x^(9F)^(A0)y"
+	--test-- "mold string! quoted or braced"
+		s: append/dup copy "" #"a" 50
+		--assert (ajoin [{"} s {"}]) == mold s
+		append s #"a"
+		--assert (ajoin ["{" s "}"]) == mold s
+		--assert {{a"b}} == mold {a"b}
+		--assert {"a^^/b^^/c"} == mold "a^/b^/c"
+		--assert "{a^/b^/c^/d}" == mold "a^/b^/c^/d"
+	--test-- "mold string! braced keeps quotes and newlines, escapes the rest"
+		--assert "{a^/b^/c^/^^-^"}" == mold "a^/b^/c^/^-^""
+		--assert "{a^/b^/c^/^^(7F)^^(80)é}" == mold "a^/b^/c^/^(7F)^(80)é"
+	--test-- "mold string! braces"
+		--assert "{a^/b^/c^/{x}}" == mold "a^/b^/c^/{x}"
+		--assert "{a^/b^/c^/^^}x^^{}" == mold "a^/b^/c^/}x{"
+		--assert "{a^/b^/c^/^^{x}" == mold "a^/b^/c^/{x"
+	--test-- "mold string! at an index"
+		--assert {"ab"} == mold next "😀ab"
+		--assert {"^^-"} == mold skip "abc^-" 3
+	--test-- "mold/part string! with escapes"
+		--assert {"a^^} == mold/part "a^-bcdef" 3
+		;; é counts as one char; the cut may fall inside an escape
+		--assert {"é^^(} == mold/part "é^(80)bcdef" 3
+
+===end-group===
+
 ===start-group=== "mold url!"
 	
 	--test-- "mold url"
