@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2025 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -718,7 +718,7 @@ void LZ4_free(void* address) {
 	if (result <= 0) return FALSE;
 	*output = Make_Binary(result);
 	result = LZ4_compress_HC(
-		input, BIN_HEAD(*output),
+		cs_cast(input), s_cast(BIN_HEAD(*output)),
 		len, SERIES_REST(*output),
 		MAX(1, MIN(LZ4HC_CLEVEL_MAX, (int)level)));
 	if (result <= 0) return FALSE;
@@ -735,7 +735,7 @@ void LZ4_free(void* address) {
 ***********************************************************************/
 {
 	*output = Make_Binary((limit != NO_LIMIT) ? limit : len * 3);
-	int result = LZ4_decompress_safe(input, BIN_HEAD(*output), len, SERIES_REST(*output));
+	int result = LZ4_decompress_safe(cs_cast(input), s_cast(BIN_HEAD(*output)), len, SERIES_REST(*output));
 	if (result <= 0) return FALSE;
 	SERIES_TAIL(*output) = result;
 	return TRUE;
