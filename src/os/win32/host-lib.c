@@ -1552,24 +1552,33 @@ static INT CALLBACK BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPAR
 	REBCNT  pos = 0;
 	REBYTE *str = malloc(size);
 	REBYTE *tmp;
-	REBYTE *dst;
 	REBUTF  c;
+	REBUTF  hi = 0; // pending high surrogate
 
 	req->data = NULL;
 
 	if (str == NULL) return;
-
-	dst = str;
 
 	while ((c = _getwch()) != '\r') {
 		if (c ==  27) { // ESC
 			free(str);
 			return; 
 		}
-		if (c == '\b') { // backspace
-			if (pos > 0) pos--;
+		if (c == '\b') { // backspace - remove the whole last UTF-8 char
+			while (pos > 0 && (str[--pos] & 0xC0) == 0x80);
+			hi = 0;
 			continue;
 		}
+		// _getwch returns UTF-16 units; join surrogate pairs
+		if (c >= 0xD800 && c <= 0xDBFF) {
+			hi = c;
+			continue;
+		}
+		if (c >= 0xDC00 && c <= 0xDFFF) {
+			if (!hi) continue; // lone low surrogate - ignore it
+			c = 0x10000 + ((hi - 0xD800) << 10) + (c - 0xDC00);
+		}
+		hi = 0;
 		if (pos >= size - 5) { // max 4 bytes char + terminal null
 			size += 64;
 			tmp = realloc(str, size);
@@ -1578,18 +1587,17 @@ static INT CALLBACK BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPAR
 				return;
 			}
 			str = tmp;
-			dst = str + pos;
 		}
 		if (c < 128) {
-			dst[pos++] = c;
+			str[pos++] = (REBYTE)c;
 		}
 		else {
-			pos += RL_Encode_UTF8_Char(dst, c);
+			pos += RL_Encode_UTF8_Char(str + pos, c);
 		}
 	}
 	req->data = str;
 	req->actual = pos;
-	str[pos++] = 0;
+	str[pos] = 0;
 }
 
 
