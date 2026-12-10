@@ -166,7 +166,7 @@
 
 /***********************************************************************
 **
-*/	REBSER *To_Local_Path(REBYTE *bp, REBCNT len, REBOOL wide, REBFLG full)
+*/	REBSER *To_Local_Path(const REBYTE *bp, REBCNT len, REBOOL wide, REBFLG full)
 /*
 **		Convert REBOL filename to a local filename.
 **
@@ -180,7 +180,7 @@
 {
 	REBYTE c;
 	REBSER *dst;
-	REBYTE *src;
+	const REBYTE *src;
 	REBCNT i = 0;
 	REBCNT n = 0;
 	REBYTE *out;

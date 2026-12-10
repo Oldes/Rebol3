@@ -90,7 +90,7 @@ static REBSER *Read_All_File(char *fname)
 	if (IS_FILE(val))
 		ser = Value_To_OS_Path(val, TRUE);
 	else if (IS_LOGIC(val) && IS_TRUE(val))
-		ser = To_Local_Path("output.txt", 10, OS_WIDE, TRUE);
+		ser = To_Local_Path(cb_cast("output.txt"), 10, OS_WIDE, TRUE);
 
 	if (ser) {
 		err = Echo_File((REBCHR *)(ser->data));
