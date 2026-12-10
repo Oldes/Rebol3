@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2025 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -77,6 +77,7 @@
 	REBUNI *cp;
 	REBYTE *bin;
 	REBINT len;
+	REBINT wlen;
 	REBCNT ok;
 
 	req->actual = 0;
@@ -114,12 +115,16 @@
 		return DR_ERROR;
 	}
 	// Convert to UTF-8
-	len = WideCharToMultiByte(CP_UTF8, 0, cp, AS_INT(LEN_STR(cp)), NULL, 0, 0, 0);
+	wlen = AS_INT(LEN_STR(cp));
+	len = WideCharToMultiByte(CP_UTF8, 0, cp, wlen, NULL, 0, 0, 0);
 	bin = OS_Make(len+1);
-	WideCharToMultiByte(CP_UTF8, 0, cp, len, bin, len, 0, 0);
-
-	GlobalUnlock(data);
-	CloseClipboard();
+	if (!bin) {
+		GlobalUnlock(data);
+		CloseClipboard();
+		req->error = 50;
+		return DR_ERROR;
+	}
+	WideCharToMultiByte(CP_UTF8, 0, cp, wlen, s_cast(bin), len, 0, 0);
 
 	bin[len] = 0;
 
