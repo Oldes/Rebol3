@@ -152,7 +152,7 @@
 
 	req->actual = 0;
 
-	len = MultiByteToWideChar(CP_UTF8, 0, req->data, req->length, NULL, 0);
+	len = MultiByteToWideChar(CP_UTF8, 0, cs_cast(req->data), req->length, NULL, 0);
 
 	data = GlobalAlloc(GMEM_MOVEABLE, (len + 1) * sizeof(wchar_t));
 	if (data == NULL) {
@@ -167,7 +167,7 @@
 		return DR_ERROR;
 	}
 	
-	len = MultiByteToWideChar(CP_UTF8, 0, req->data, req->length, text, len);
+	len = MultiByteToWideChar(CP_UTF8, 0, cs_cast(req->data), req->length, text, len);
 	text[len] = 0;
 	
 	for (int i = 1; i < 4; i++) {
