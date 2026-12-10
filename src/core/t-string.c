@@ -1099,14 +1099,16 @@ find:
 			if (index == NOT_FOUND || index >= VAL_TAIL(value)) return PE_NONE;
 		}
 		else {
-			if (len < 0) REB_I32_ADD_OF(index, 1, &index);
+			REBINT idx = (REBINT)index;
+			if (len < 0) REB_I32_ADD_OF(idx, 1, &idx);
 			if (len == 0
 				|| REB_I32_SUB_OF(len, 1, &len)
-				|| REB_I32_ADD_OF(index, len, &index)
-				|| index < 0 || index >= tail) {
+				|| REB_I32_ADD_OF(idx, len, &idx)
+				|| idx < 0 || (REBLEN)idx >= tail) {
 				if (action == A_PICK) return R_NONE;
 				Trap_Range(arg);
 			}
+			index = (REBLEN)idx;
 		}
 		if (action == A_PICK) {
 pick_it:
