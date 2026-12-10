@@ -710,7 +710,9 @@ extern const REBYTE Str_Banner[];
 	}
 
 	if (codi->action == CODI_DECODE) {
-		codi->other = (void*)Decode_UTF_String(codi->data, codi->len, -1, TRUE, &codi->error);
+		REBCNT err = 0;
+		codi->other = (void*)Decode_UTF_String(codi->data, codi->len, -1, TRUE, &err);
+		codi->error = (int)err;
 		return CODI_STRING;
 	}
 
