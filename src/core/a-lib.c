@@ -1580,7 +1580,7 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 **		encoder - external compress function
 */
 {
-	REBCNT sym = Make_Word(cb_cast(name), 0);
+	REBCNT sym = Make_Word(name, 0);
 	return Register_Compress_Method(sym, encoder, decoder);
 }
 
