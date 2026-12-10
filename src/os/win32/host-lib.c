@@ -1608,7 +1608,7 @@ static INT CALLBACK BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPAR
 	*utf8 = out;
 	if (out == NULL) return 0;
 	out[needed] = 0;
-	if (needed) WideCharToMultiByte(CP_UTF8, 0, wide, AS_INT(len), out, AS_INT(needed), NULL, NULL);
+	if (needed) WideCharToMultiByte(CP_UTF8, 0, wide, AS_INT(len), s_cast(out), AS_INT(needed), NULL, NULL);
 	return (REBLEN)needed;
 }
 
@@ -1621,11 +1621,11 @@ static INT CALLBACK BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lParam, LPAR
 ***********************************************************************/
 {
 	size_t len = LEN_BYTES(utf8);
-	size_t needed = MultiByteToWideChar(CP_UTF8, 0, utf8, AS_INT(len), NULL, 0);
+	size_t needed = MultiByteToWideChar(CP_UTF8, 0, cs_cast(utf8), AS_INT(len), NULL, 0);
 	if (needed == 0) return 0;
 	REBU16 *out = (REBU16 *)malloc((needed + 1) * sizeof(REBU16));
 	if (out == NULL) return 0;
-	MultiByteToWideChar(CP_UTF8, 0, utf8, AS_INT(len), out, AS_INT(needed));
+	MultiByteToWideChar(CP_UTF8, 0, cs_cast(utf8), AS_INT(len), out, AS_INT(needed));
 	out[needed] = 0;
 	*wide = (REBYTE*)out;
 	return (REBLEN)needed;
