@@ -604,7 +604,8 @@ static BrotliDecoderState* BrotliDecoder = NULL;
 	
 	error = 0;
 
-	if (BrotliDecoder) {
+	if (BrotliEncoder) {
+		// left after a Rebol error in a previous call
 		BrotliEncoderDestroyInstance(BrotliEncoder);
 		BrotliEncoder = NULL;
 	}
