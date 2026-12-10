@@ -153,7 +153,7 @@ commands: [
 	xmapput:     ["put a key into a map with RL_Map_Put; returns its result code" m [map!] key val /case "compare keys case-sensitively"]
 	xmapget:     ["get a key's value from a map with RL_Map_Get (none if not found)" m [map!] key /case "compare keys case-sensitively" /code "return RL_Map_Get's result code instead"]
 	xword:       ["word of a string's exact spelling (RL_Map_Word)" s [string!] /canon "its canonical id instead (RL_Word_Canon)"]
-	xwordsym:    ["word at a 0-based index of a block or map, spelled as there (RL_Get_Word_Sym); none if not a word" s [block! map!] n [integer!] /canon "its canonical id instead (RL_Word_Canon)"]
+	xwordsym:    ["word at a 0-based index of a block, map or object (field index), spelled as there (RL_Get_Word_Sym); none if not a word" s [block! map! object!] n [integer!] /canon "its canonical id instead (RL_Word_Canon)"]
 	xfieldsym:   ["name of an object's field (1-based), spelled as there (RL_Get_Field_Sym); none past the last" o [object!] n [integer!]]
 ]
 
@@ -995,8 +995,10 @@ mezzanine: [
 			[none? xwordsym [a] 5]
 			;; Object field names keep their spelling too.
 			[to word! "xtfield"  o: make object! reduce [to set-word! "XtField" 1]  "XtField" == form xfieldsym o 1]
-			[none? xfieldsym o 2]
-			[none? xfieldsym o 0]
+			;; A word stored as a field's value: RL_Get_Word_Sym takes the
+			;; object frame with the field index (as in RL_Words_Of_Object).
+			[to word! "xtval"  o: make object! reduce [to set-word! "a" to lit-word! "XtVal"]  ["XtVal" "xtval"] == reduce [form xwordsym o 1  form xwordsym/canon o 1]]
+			[none? xwordsym o 0]
 		]
 		summary
 	]
