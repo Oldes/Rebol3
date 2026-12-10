@@ -75,6 +75,10 @@
 #include <dlfcn.h>
 #endif
 
+#ifdef TO_MACOS
+#include <mach-o/dyld.h>  // _NSGetExecutablePath
+#endif
+
 // Semaphore lock to sync sub-task launch:
 static void *Task_Ready;
 
