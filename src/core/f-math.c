@@ -99,6 +99,30 @@
 }
 
 
+// Two digits at a time: dividing by 100 halves the divisions, and the
+// pair is copied from this table instead of computed.
+static const char Digit_Pairs[201] =
+	"0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
+	"5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+/***********************************************************************
+**
+*/	static REBINT Count_Digits(REBU64 val)
+/*
+***********************************************************************/
+{
+	REBINT n = 1;
+	for (;;) {
+		if (val < 10)    return n;
+		if (val < 100)   return n + 1;
+		if (val < 1000)  return n + 2;
+		if (val < 10000) return n + 3;
+		val /= 10000;
+		n += 4;
+	}
+}
+
+
 /***********************************************************************
 **
 */	REBINT Form_Int_Len(REBYTE *buf, REBI64 val, REBINT maxl)
@@ -112,24 +136,21 @@
 **			1. If result is longer than maxl, returns 0 length.
 **			2. Make sure you have room in your buffer!
 **
+**		The digits are counted first, so they are written from the
+**		end straight into the buffer, two at a time.
+**
 ***********************************************************************/
 {
-	REBYTE tmp[MAX_NUM_LEN];
-	REBYTE *tp = tmp;
-	REBINT len = 0;
 	REBU64 uval;
+	REBINT digits;
+	REBINT sign = 0;
+	REBYTE *cp;
 
 	// defaults for problem cases
 	buf[0] = '?';
 	buf[1] = 0;
 
 	if (maxl == 0) return 0;
-
-	if (val == 0) {
-		*buf++ = '0';
-		*buf = 0;
-		return 1;
-	}
 
 	// Handle negative numbers
 	if (val < 0) {
@@ -139,24 +160,34 @@
 		// This is well-defined in C99+
 		uval = (REBU64)(-(val + 1)) + 1;
 		maxl--;
-		len = 1;
+		sign = 1;
 	}
 	else {
 		uval = (REBU64)val;
 	}
 
-	// Generate string in reverse:
-	*tp++ = 0;
-	while (uval != 0) {
-		*tp++ = '0' + (uval % 10);
-		uval /= 10;
+	digits = Count_Digits(uval);
+	if (digits > maxl) return 0;
+
+	cp = buf + digits;
+	*cp = 0;
+	while (uval >= 100) {
+		REBU64 q = uval / 100;
+		REBCNT r = (REBCNT)(uval - q * 100);
+		cp -= 2;
+		cp[0] = Digit_Pairs[r * 2];
+		cp[1] = Digit_Pairs[r * 2 + 1];
+		uval = q;
 	}
-	tp--;
-
-	if (tp - tmp > maxl) return 0;
-
-	while (NZ(*buf++ = *tp--)) len++;
-	return len;
+	if (uval >= 10) {
+		cp -= 2;
+		cp[0] = Digit_Pairs[uval * 2];
+		cp[1] = Digit_Pairs[uval * 2 + 1];
+	}
+	else {
+		*--cp = (REBYTE)('0' + uval);
+	}
+	return sign + digits;
 }
 
 
@@ -220,8 +251,7 @@
 **
 ***********************************************************************/
 {
-	INT_TO_STR(val, buf);
-	return buf+LEN_BYTES(buf);
+	return buf + Form_Int_Len(buf, val, MAX_INT_LEN);
 }
 
 
@@ -231,8 +261,7 @@
 /*
 ***********************************************************************/
 {
-	INT_TO_STR(val, buf);
-	return (REBINT)LEN_BYTES(buf);
+	return Form_Int_Len(buf, val, MAX_INT_LEN);
 }
 
 

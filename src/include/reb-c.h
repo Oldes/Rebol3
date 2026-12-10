@@ -247,11 +247,9 @@ enum {
 #define MAX_INT_LEN     25
 #define MAX_HEX_LEN     16
 
-#ifdef ITOA64           // Integer to ascii conversion
-#define INT_TO_STR(n,s) _i64toa(n, s_cast(s), 10)
-#else
+// Integer to ascii conversion. Form_Int_Len is used on every platform -
+// it is faster than _i64toa, and the result does not depend on the C library.
 #define INT_TO_STR(n,s) Form_Int_Len(s, n, MAX_INT_LEN)
-#endif
 
 #ifdef ATOI64           // Ascii to integer conversion
 #define CHR_TO_INT(s)   _atoi64(cs_cast(s))
