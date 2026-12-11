@@ -29,6 +29,7 @@ on:
 
 jobs:
   windows:
+    if: true
     strategy:
       fail-fast: true
     runs-on: windows-latest
@@ -37,10 +38,14 @@ jobs:
       uses: actions/checkout@v5
     - name: Install Siskin Builder
       uses: oldes/install-siskin@v0.23.0
-    - name: Set env var using workspace path
+    - name: Set Siskin locations
+      shell: bash
       run: |
-        echo "SISKIN_INSTALL=$GITHUB_WORKSPACE/install" >> $GITHUB_ENV
-        echo "SISKIN_TEMP=$GITHUB_WORKSPACE/temp" >> $GITHUB_ENV
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
     
 
     - name: "[BUILD] Rebol/Bulk x86"
@@ -57,6 +62,7 @@ jobs:
         path: ./rebol3-*.exe
 
   linux:
+    if: true
     strategy:
       fail-fast: true
     runs-on: ubuntu-latest
@@ -65,10 +71,14 @@ jobs:
       uses: actions/checkout@v5
     - name: Install Siskin Builder
       uses: oldes/install-siskin@v0.23.0
-    - name: Set env var using workspace path
+    - name: Set Siskin locations
+      shell: bash
       run: |
-        echo "SISKIN_INSTALL=$GITHUB_WORKSPACE/install" >> $GITHUB_ENV
-        echo "SISKIN_TEMP=$GITHUB_WORKSPACE/temp" >> $GITHUB_ENV
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
     
     - name: "[INSTALL] For serial port test"
       run: sudo apt-get install -y socat
@@ -86,6 +96,7 @@ jobs:
         path: ./rebol3-*.gz
 
   macos:
+    if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
     strategy:
       fail-fast: true
     runs-on: macos-latest
@@ -94,10 +105,14 @@ jobs:
       uses: actions/checkout@v5
     - name: Install Siskin Builder
       uses: oldes/install-siskin@v0.23.0
-    - name: Set env var using workspace path
+    - name: Set Siskin locations
+      shell: bash
       run: |
-        echo "SISKIN_INSTALL=$GITHUB_WORKSPACE/install" >> $GITHUB_ENV
-        echo "SISKIN_TEMP=$GITHUB_WORKSPACE/temp" >> $GITHUB_ENV
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
     
 
     - name: "[BUILD] Rebol/Bulk x64"
