@@ -127,6 +127,7 @@ int Xtest_Init(void) {
 	spec.set_path = XTestContext_set_path;
 	spec.mold     = XTestContext_mold;
 	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
+	if (!IS_HANDLE_REGISTERED(Handle_XTest)) return FALSE;
 
 	{
 		REBCSP spec;
