@@ -84,6 +84,10 @@
 // Tests that argument `n` is a handle of the registered type `t`.
 #define FRM_IS_HANDLE(n, t)   (RXA_TYPE(frm,n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) == t)
 
+// TRUE when RL_REGISTER_HANDLE_SPEC (or RL_REGISTER_HANDLE) succeeded. They
+// report a refused spec with NOT_FOUND, not zero; zero is also caught, so
+// a handle type variable which was never registered fails the check too.
+#define IS_HANDLE_REGISTERED(sym)  ((sym) != NOT_FOUND && (sym) != 0)
 
 /***********************************************************************
 **  Returning
