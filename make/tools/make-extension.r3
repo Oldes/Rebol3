@@ -1,7 +1,7 @@
 REBOL [
 	Title:   "Universal Rebol extension code generator"
 	Name:    make-extension
-	Version: 0.7.0
+	Version: 0.8.0
 	Author:  @Oldes
 	Purpose: {
 		Generates the C header and command-table sources of a Rebol
@@ -407,11 +407,14 @@ build-extension: function [
 	]
 
 	;; <Prefix>_Init() returns plain TRUE/FALSE - NOT an RXR_* code, since
-	;; RXR_FALSE is 3 and would read as true in C.
+	;; RXR_FALSE is 3 and would read as true in C. A failed init raises an
+	;; error: the mezzanine does not look at the result of `_init`, so a
+	;; FALSE would load a module whose commands cannot work.
 	init-fn: ajoin [
 		"^/int " fn-prefix "_init(RXIFRM *frm, void *ctx) {^/"
 		body
-		"^-return " ext-cap1 "_Init() ? RXR_TRUE : RXR_FALSE;^/}^/"
+		{^-if (!} ext-cap1 {_Init()) RETURN_ERROR("} ext-name { extension failed to initialize!");^/}
+		"^-return RXR_TRUE;^/}^/"
 	]
 
 	;-- commands ---------------------------------------------------------------
@@ -613,12 +616,10 @@ int $call-name(int cmd, RXIFRM *frm, void *ctx) {
 			rme: build-commands md spec source
 		]
 		readme [
-			? rme
 			unless rme [
 				rme: clean-path rejoin [first split-path clean-path file %../README.md]
 			]
-			? rme
-			either probe exists? rme [
+			either exists? rme [
 				build-readme rme spec source
 			][
 				print ["README not found, skipping:" mold rme]
