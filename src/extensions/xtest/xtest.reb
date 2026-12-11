@@ -123,7 +123,7 @@ commands: [
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
 	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
-		xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set, 4 other size, 5 other callback"]
+	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set, 4 other size, 5 other callback"]
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
 	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
@@ -143,6 +143,7 @@ commands: [
 	xerrid:      ["raise a catalog error by type and id names (none if it cannot be made)" type [string!] id [string!] /with arg]
 	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
 	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
+	xdostr:      ["evaluate a string with RL_Do_String" str [string!] /code "return the type code"]
 	xbadargs:    ["return RXR_BAD_ARGS with a message"]
 	xwide:       ["length and first unit of a string as RL_Get_String gives it" s [string!] /wide "ask for a wide string"]
 	xgetc:       ["character at a byte index, with the next index (none if none starts there)" s [string!] n [integer!]]
@@ -829,6 +830,19 @@ mezzanine: [
 			[63 = xdo/code [:print]]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
+
+			;; --- RL_Do_String ---------------------------------------------
+			[3 = xdostr "1 + 2"]
+			[5 = xdostr/code "1 + 2"]               ;; RXT_INTEGER
+			;; A raised error comes back to the extension...
+			[e: xdostr "1 / 0"  all [error? e  e/id = 'zero-divide]]
+			[-51 = xdostr/code "1 / 0"]             ;; -RXT_ERROR
+			;; ...while an error which is only the result is not raised.
+			[51 = xdostr/code "try [1 / 0]"]
+			;; It must not take over the caller's TRY: an error raised after
+			;; it is still caught here (it used to end the whole script).
+			[e: try [xdostr "1 + 2"  1 / 0]  all [error? e  e/id = 'zero-divide]]
+			[e: try [xdostr "1 / 0"  1 / 0]  all [error? e  e/id = 'zero-divide]]
 
 			;; --- RXR_BAD_ARGS ---------------------------------------------
 			;; Bad arguments are told apart from other failures by the id...
