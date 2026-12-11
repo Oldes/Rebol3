@@ -396,6 +396,18 @@ COMMAND cmd_xtest_xmkvs(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+// The shape of a vector as an extension sees it - must equal `v/shape`.
+COMMAND cmd_xtest_xvshape(RXIFRM *frm, void *ctx) {
+	RXIARG *v   = &RXA_ARG(frm, 1);
+	REBCNT tail = (REBCNT)RL_SERIES(RXA_VECTOR_SERIES(frm, 1), RXI_SER_TAIL);
+	REBCNT rows = RXI_VECTOR_VIEW_ROWS(v, tail);
+	REBCNT cols = RXI_VECTOR_VIEW_COLS(v, tail);
+	RXA_PAIR(frm, 1).x = (float)cols;
+	RXA_PAIR(frm, 1).y = (float)rows;
+	RXA_TYPE(frm, 1) = RXT_PAIR;
+	return RXR_VALUE;
+}
+
 
 //== blocks ===================================================================
 

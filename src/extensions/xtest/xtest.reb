@@ -114,6 +114,7 @@ commands: [
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
 	xvsi:        ["element size of a vector of structs (none if no element n); sets byte 0 of it to 42" v [vector!] n [integer!]]
+	xvshape:     ["shape of a vector as the extension sees it (RXI_VECTOR_VIEW_ROWS/COLS)" v [vector!]]
 	xmkvs:       ["make a vector of structs of the given struct's spec (none on failure)" proto [struct!] cols [integer!] rows [integer!]]
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
@@ -553,6 +554,20 @@ mezzanine: [
 			[error? try [xvec v 13]]
 			;; A real vector of structs passes through untouched.
 			[same? uv xvec uv 12]
+
+			;; --- shape of a vector view ----------------------------------
+			;; The extension sees the shape `shape` reports...
+			[m: make vector! [u8! 3x2 [1 2 3 4 5 6]]  m/shape = xvshape m]
+			;; ...a view not at the head is one row...
+			[t: next m    t/shape = xvshape t]
+			[t: skip m 3  t/shape = xvshape t]
+			;; ...an empty one too...
+			[t: tail m    t/shape = xvshape t]
+			[0x1 = xvshape #(u8! [])]
+			[6x1 = xvshape #(u8! [1 2 3 4 5 6])]
+			;; ...and the rows still travel with the value, so the head of a
+			;; view passed through an extension is shaped again.
+			[t: head echo next m  3x2 = t/shape]
 
 			;; --- elements of a vector of structs --------------------------
 			[pt: make struct! [x [uint8!] y [uint8!]]  vs: make vector! [:pt 3]  2 = xvsi vs 1]
