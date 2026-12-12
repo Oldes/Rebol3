@@ -1,7 +1,7 @@
 REBOL [
 	Title:   "Universal Rebol extension code generator"
 	Name:    make-extension
-	Version: 0.8.0
+	Version: 0.9.0
 	Author:  @Oldes
 	Purpose: {
 		Generates the C header and command-table sources of a Rebol
@@ -12,6 +12,11 @@ REBOL [
 
 		The specification is data only (never evaluated) - see
 		`src/extensions/<name>/<name>.reb`.
+
+		For the library build it also generates the entry points (RX_Init,
+		RX_Quit, RX_Abi and RX_Call) and the `RL` table pointer, so these
+		are never hand-written. An optional `c-quit:` field names an
+		`int name(void)` function, which RX_Quit calls.
 
 		Mezzanine code may be written inline in the spec's `mezzanine:`
 		field, or kept in separate Rebol files listed in `reb-include:`
@@ -319,6 +324,18 @@ build-extension: function [
 	;; body is the same for every extension, and deriving the name here is
 	;; what lets the build collect it without a per-extension declaration.
 	os-init-name: ajoin ["OS_Init_Ext_" ext-cap1]
+
+	;; Optional cleanup, called from the generated RX_Quit of the library
+	;; build (an embedded extension is never quit). `c-quit:` names a
+	;; function `int name(void)`; RX_Quit returns its result.
+	quit-name: field spec 'c-quit
+	if all [quit-name  not any-word? quit-name][
+		cause-error 'user 'message reduce [
+			ajoin ["c-quit expects a function name, not: " mold quit-name]
+		]
+	]
+	quit-def:  either quit-name [ajoin ["int " to-c-name quit-name "(void);"]][""]
+	quit-body: either quit-name [ajoin ["return " to-c-name quit-name "();"]]["return 0;"]
 	init-block-name: ajoin [ext-id "_init_block"]
 	;; Double underscore, so the terminator cannot collide with a command
 	;; named `max` (CMD_<EXT>_MAX); only `_max` or `-max` could reach it,
@@ -526,6 +543,7 @@ $includes
 #endif
 
 $init-def
+$quit-def
 #ifndef REB_EXT
 RL_API void $os-init-name(void);
 #endif
@@ -572,6 +590,42 @@ int $call-name(int cmd, RXIFRM *frm, void *ctx) {
 {
 	RL = RL_Extend(b_cast($init-block-name), (RXICAL)&$call-name);
 }
+
+#else
+/***********************************************************************
+**
+**	Entry points of the library build, resolved by name.
+**
+***********************************************************************/
+
+// Storage of the host's function table. Embedded builds use the host's
+// own (host-lib.c), declared extern by reb-lib.h.
+RL_LIB *RL;
+
+RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
+	// The one reason to refuse: a host whose function table is shorter
+	// than the one this extension was built with. The required Rebol
+	// version is checked by `Needs:` of the module header, before any
+	// command runs, and the struct layout when the extension is compiled.
+	if (!RL_LIB_OK(opts)) return NULL;
+	RL = lib;
+	return $init-block-name;
+}
+
+RXIEXT int RX_Quit(int opts) {
+	(void)opts;
+	$quit-body
+}
+
+// Reports the RL_API ABI this was built against, so `load-extension`
+// can refuse an incompatible host. An absent symbol means ABI 0.
+RXIEXT int RX_Abi(void) {
+	return RL_ABI_VERSION;
+}
+
+RXIEXT int RX_Call(int cmd, RXIFRM *frm, void *ctx) {
+	return $call-name(cmd, frm, ctx);
+}
 #endif
 }
 
@@ -592,6 +646,8 @@ int $call-name(int cmd, RXIFRM *frm, void *ctx) {
 		word-globals:  (word-globals)
 		init-fn:       (init-fn)
 		init-def:      (init-def)
+		quit-def:      (quit-def)
+		quit-body:     (quit-body)
 		os-init-name:  (os-init-name)
 		init-block-name: (init-block-name)
 		ext-cap1:      (ext-cap1)
