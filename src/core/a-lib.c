@@ -285,24 +285,55 @@ extern deci   decimal_to_deci(REBDEC a);
 **	Load a string and evaluate the resulting block.
 **
 **	Returns:
-**		The datatype of the result (RXT_UNSUPPORTED for a type extensions cannot receive).
+**		The datatype of the result (RXT_UNSUPPORTED for a type extensions
+**		cannot receive); -RXT_ERROR when the load or the evaluation raised
+**		an error (result then holds the error!, which is also stored in
+**		system/state/last-error).
 **	Arguments:
 **		text - A null terminated UTF-8 (or ASCII) string to transcode
 **			into a block and evaluate.
 **		flags - set to zero for now
-**		result - value returned from evaluation.
+**		result - value returned from evaluation (may be NULL)
+**	Notes:
+**		Called from a command or a callback, an error never unwinds
+**		through the caller's C code, and the caller's TRY still works
+**		afterwards. HALT and QUIT still stop the evaluation as usual.
+**		At the top level (the host's console) it is the handler of
+**		HALT and QUIT itself.
 **
 ***********************************************************************/
 {
+	REBOL_STATE state;
+	REBINT dsp = DSP;
+	REBSER *code;
 	REBVAL *val;
-	
-	val = Do_String(text, 0);
 
-	if (result) {
-		*result = Value_To_RXI(val);
+	if (DSF == 0) {
+		// Top level: Do_String is the handler of everything here.
+		val = Do_String(text, 0);
+		if (result) *result = Value_To_RXI(val);
+		// On a raised error it returns system/state/last-error itself.
+		if (val == Get_System(SYS_STATE, STATE_LAST_ERROR)) return -RXT_ERROR;
 		return Reb_To_RXT[VAL_TYPE(val)];
 	}
-	return 0;
+
+	// Inside an evaluation: Do_String would take over Saved_State, and an
+	// error raised later would skip every TRY around the caller.
+	PUSH_STATE(state, Saved_State);
+	if (SET_JUMP(state)) {
+		POP_STATE(state, Saved_State);
+		Catch_Error(DS_NEXT);
+		val = DS_NEXT;
+		*Get_System(SYS_STATE, STATE_LAST_ERROR) = *val;  // also keeps it from the GC
+		if (result) *result = Value_To_RXI(val);
+		DSP = dsp;
+		return -RXT_ERROR;
+	}
+	SET_STATE(state, Saved_State);
+	code = Load_String(text, 0);       // a syntax error is raised here
+	POP_STATE(state, Saved_State);
+	// Nothing allocates in between; RL_Do_Block protects the block itself.
+	return RL_Do_Block(code, 0, result);
 }
 
 

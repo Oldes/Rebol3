@@ -84,6 +84,13 @@
 // Tests that argument `n` is a handle of the registered type `t`.
 #define FRM_IS_HANDLE(n, t)   (RXA_TYPE(frm,n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) == t)
 
+// "Not found" as the RL_ API returns it (in a 32-bit id or code point).
+// Unlike NOT_FOUND, it does not follow the width of REBLEN.
+#define RL_NOT_FOUND  ((REBCNT)-1)
+// TRUE when RL_REGISTER_HANDLE_SPEC (or RL_REGISTER_HANDLE) succeeded. They
+// report a refused spec with RL_NOT_FOUND, not zero; zero is also caught, so
+// a handle type variable which was never registered fails the check too.
+#define IS_HANDLE_REGISTERED(sym)  ((sym) != RL_NOT_FOUND && (sym) != 0)
 
 /***********************************************************************
 **  Returning

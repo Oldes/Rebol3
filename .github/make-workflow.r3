@@ -96,6 +96,7 @@ make-workflow: function/with [spec] [
 		libs:    []
 		dependencies: []
 		triggers: ""
+		if-rule: true
 	]
 
 	template-triggers: %%{
@@ -117,6 +118,7 @@ on: @TRIGGERS@
 
 	template-job: %%{
   @HOST@:
+    if: @IF-RULE@
     strategy:
       fail-fast: true
     runs-on: @RUNS-ON@
@@ -125,10 +127,14 @@ on: @TRIGGERS@
       uses: @ACTION-CHECKOUT@
     - name: Install Siskin Builder
       uses: @ACTION-SISKIN@
-    - name: Set env var using workspace path
+    - name: Set Siskin locations
+      shell: bash
       run: |
-        echo "SISKIN_INSTALL=$GITHUB_WORKSPACE/install" >> $GITHUB_ENV
-        echo "SISKIN_TEMP=$GITHUB_WORKSPACE/temp" >> $GITHUB_ENV
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
     @STEPS@
     - uses: @ACTION-UPLOAD@
       with:

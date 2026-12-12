@@ -28,6 +28,7 @@ build: [
 		] 
 	]
 	macos: [
+		if-rule: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 		runs-on: 'macos-latest
 		flags: "--gzip"
 		artifact-suffix: "gz"

@@ -114,6 +114,7 @@ commands: [
 	xnocmd:      ["return RXR_NO_COMMAND, as the dispatcher does for an unknown index"]
 	xvec:        ["return the vector with its element type code replaced" v [vector!] code [integer!]]
 	xvsi:        ["element size of a vector of structs (none if no element n); sets byte 0 of it to 42" v [vector!] n [integer!]]
+	xvshape:     ["shape of a vector as the extension sees it (RXI_VECTOR_VIEW_ROWS/COLS)" v [vector!]]
 	xmkvs:       ["make a vector of structs of the given struct's spec (none on failure)" proto [struct!] cols [integer!] rows [integer!]]
 	xstrux:      ["return the struct with its offset (and spec id) replaced" val [struct!] offset [integer!] /as "take the spec id of another struct" other [struct!] /id num [integer!]]
 	xtup:        ["return the tuple with its length byte replaced" t [tuple!] len [integer!]]
@@ -122,7 +123,7 @@ commands: [
 	xkeep:       ["remember a handle, or return the remembered one when none" hnd [handle! none!]]
 	xpost:       ["queue an event carrying the given handle; returns RL_Event's result" code [integer!] hnd [handle!]]
 	xform:       ["form or mold a value through RL_Form_Value" value /mold /limit n [integer!] /append "append to the given string" into [string!]]
-		xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set, 4 other size, 5 other callback"]
+	xreg:        ["register a handle type with an older, same or newer spec layout" name [string!] layout [integer!] "0 older, 1 same, 2 newer unset, 3 newer set, 4 other size, 5 other callback"]
 	xinfo:       ["true when RL_Struct_Info writes no more than it is given" val [struct!]]
 	callx:       ["call a function sync; returns 0 or the RXE_ error code" context [object!] word [word!]]
 	callav:      ["async callback with one argument of any type" context [object!] word [word!] arg]
@@ -142,6 +143,7 @@ commands: [
 	xerrid:      ["raise a catalog error by type and id names (none if it cannot be made)" type [string!] id [string!] /with arg]
 	xrange:      ["raise out-of-range for its argument with RETURN_ERROR_ID" n [integer!]]
 	xdo:         ["evaluate a block via RL_Do_Block (a raised error comes back as a value)" blk [block!] /code "return RL_Do_Block's type code instead"]
+	xdostr:      ["evaluate a string with RL_Do_String" str [string!] /code "return the type code"]
 	xbadargs:    ["return RXR_BAD_ARGS with a message"]
 	xwide:       ["length and first unit of a string as RL_Get_String gives it" s [string!] /wide "ask for a wide string"]
 	xgetc:       ["character at a byte index, with the next index (none if none starts there)" s [string!] n [integer!]]
@@ -554,6 +556,20 @@ mezzanine: [
 			;; A real vector of structs passes through untouched.
 			[same? uv xvec uv 12]
 
+			;; --- shape of a vector view ----------------------------------
+			;; The extension sees the shape `shape` reports...
+			[m: make vector! [u8! 3x2 [1 2 3 4 5 6]]  m/shape = xvshape m]
+			;; ...a view not at the head is one row...
+			[t: next m    t/shape = xvshape t]
+			[t: skip m 3  t/shape = xvshape t]
+			;; ...an empty one too...
+			[t: tail m    t/shape = xvshape t]
+			[0x1 = xvshape #(u8! [])]
+			[6x1 = xvshape #(u8! [1 2 3 4 5 6])]
+			;; ...and the rows still travel with the value, so the head of a
+			;; view passed through an extension is shaped again.
+			[t: head echo next m  3x2 = t/shape]
+
 			;; --- elements of a vector of structs --------------------------
 			[pt: make struct! [x [uint8!] y [uint8!]]  vs: make vector! [:pt 3]  2 = xvsi vs 1]
 			;; The data pointer is the element's - counted from the index.
@@ -814,6 +830,19 @@ mezzanine: [
 			[63 = xdo/code [:print]]
 			;; The interpreter is in a sane state afterwards.
 			[3 = (1 + 2)]
+
+			;; --- RL_Do_String ---------------------------------------------
+			[3 = xdostr "1 + 2"]
+			[5 = xdostr/code "1 + 2"]               ;; RXT_INTEGER
+			;; A raised error comes back to the extension...
+			[e: xdostr "1 / 0"  all [error? e  e/id = 'zero-divide]]
+			[-51 = xdostr/code "1 / 0"]             ;; -RXT_ERROR
+			;; ...while an error which is only the result is not raised.
+			[51 = xdostr/code "try [1 / 0]"]
+			;; It must not take over the caller's TRY: an error raised after
+			;; it is still caught here (it used to end the whole script).
+			[e: try [xdostr "1 + 2"  1 / 0]  all [error? e  e/id = 'zero-divide]]
+			[e: try [xdostr "1 / 0"  1 / 0]  all [error? e  e/id = 'zero-divide]]
 
 			;; --- RXR_BAD_ARGS ---------------------------------------------
 			;; Bad arguments are told apart from other failures by the id...
