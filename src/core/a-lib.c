@@ -1457,7 +1457,7 @@ RL_API REBCNT RL_Decode_UTF8_Char(const REBYTE *str, REBCNT *len)
 **
 ***********************************************************************/
 {
-	REBHSP known;
+	REBHSP known = {0};
 	REBCNT sym;
 	REBCNT len;
 	REBCNT idx;
