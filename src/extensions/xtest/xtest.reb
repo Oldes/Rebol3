@@ -287,6 +287,19 @@ mezzanine: [
 			[[type] = query hndl1 none]
 			[o: query hndl1 object!  o/type = 'xtest_plain]
 
+			;; --- QUERY fields the handle cannot give --------------------
+			;; A released context lists its fields as none in every form...
+			[x: hob1 #{01}  release x  none? query x 'id]
+			[b: query x [id length]  all [b = [id: #(none) length: #(none)]  none? b/2  none? b/4]]
+			[[#(none) #(none)] = query x [:id :length]]
+			;; ...while a word it does not list stays an error.
+			[error? try [query x 'nope]]
+			;; A data handle answers only for `type`.
+			['xtest_plain = query hndl1 'type]
+			[[type: xtest_plain] = query hndl1 [type]]
+			[error? try [query hndl1 'foo]]
+			[error? try [query hndl1 [type foo]]]
+
 			[handle? h: hndl1]
 			[integer? hndl2 h]
 			[0 = xarg0]

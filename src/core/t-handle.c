@@ -211,17 +211,29 @@ extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.
 **
 */	static REBOOL Query_Handle_Field(REBVAL *data, REBVAL *select, REBVAL *ret, void *ctx)
 /*
-**		Set a value with handle data according specified mode
+**		`ctx` is the info object. A field it lists which the handle cannot
+**		give (a released context, a data handle) reads as none; a word it
+**		does not list is unknown.
 **
 ***********************************************************************/
 {
 	REBPVS pvs;
-	pvs.value = data;
+	pvs.value  = data;
 	pvs.select = select;
 	pvs.setval = 0;
-	pvs.store = ret;
+	pvs.store  = ret;
 
-	return (PE_BAD_SELECT > PD_Handle(&pvs));
+	switch (PD_Handle(&pvs)) {
+	case PE_USE:
+		return TRUE;
+	case PE_NONE:
+		if (!Find_Word_Index(VAL_OBJ_FRAME((REBVAL*)ctx), VAL_WORD_SYM(select), FALSE))
+			return FALSE;
+		SET_NONE(ret);
+		return TRUE;
+	default:
+		return FALSE;
+	}
 }
 
 /***********************************************************************
@@ -279,7 +291,7 @@ extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.
 			REBSER *frame = Make_Handle_Info(val);
 			if (frame) SET_OBJECT(&info, frame);
 			else info = *Get_System(SYS_STANDARD, STD_HANDLE_INFO);
-			Query_Fields(val, D_ARG(ARG_QUERY_FIELD), &info, Query_Handle_Field, NULL, D_RET);
+			Query_Fields(val, D_ARG(ARG_QUERY_FIELD), &info, Query_Handle_Field, &info, D_RET);
 			if (frame) {
 				UNSAVE_SERIES(frame);   // a multi-statement macro - keep the braces
 			}
