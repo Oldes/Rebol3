@@ -224,6 +224,41 @@ extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.
 	return (PE_BAD_SELECT > PD_Handle(&pvs));
 }
 
+/***********************************************************************
+**
+*/	static REBSER *Make_Handle_Info(REBVAL *value)
+/*
+**		Info object for QUERY of a context handle: handle-info extended
+**		by the field names its type registered (REBHSP.fields).
+**		Returns NULL when there are none (handle-info is used as is),
+**		otherwise the frame SAVEd - the caller must UNSAVE it.
+**
+**		Looked up by type, not through the context, so a released
+**		handle still lists its fields; they just read as none.
+**
+***********************************************************************/
+{
+	REBCNT  idx, sym;
+	REBSER *frame;
+	const REBYTE *bp, *ep;
+
+	if (!IS_CONTEXT_HANDLE(value)) return NULL;
+	idx = Find_Handle_Index(VAL_HANDLE_SYM(value));
+	if (idx == NOT_FOUND || !PG_Handles[idx].fields) return NULL;
+
+	// Shares handle-info's word list; Append_Frame unshares it first.
+	frame = Make_Object(VAL_OBJ_FRAME(Get_System(SYS_STANDARD, STD_HANDLE_INFO)), NULL);
+	SAVE_SERIES(frame);
+	for (bp = cb_cast(PG_Handles[idx].fields); *bp; bp = ep) {
+		while (*bp == ' ') bp++;
+		for (ep = bp; *ep && *ep != ' '; ep++);
+		if (ep == bp) break;
+		sym = Make_Word(bp, (REBCNT)(ep - bp));
+		if (Find_Word_Index(frame, sym, TRUE)) continue; // e.g. `type`
+		SET_NONE(Append_Frame(frame, NULL, sym));
+	}
+	return frame;
+}
 
 /***********************************************************************
 **
@@ -239,7 +274,16 @@ extern void RXI_To_Value(REBVAL *val, RXIARG arg, REBCNT type); // f-extension.
 		*D_ARG(3) = *D_ARG(2);
 		// continue..
 	case A_QUERY:
-		Query_Fields(val, D_ARG(ARG_QUERY_FIELD), Get_System(SYS_STANDARD, STD_HANDLE_INFO), Query_Handle_Field, NULL, D_RET);
+		{
+			REBVAL  info;
+			REBSER *frame = Make_Handle_Info(val);
+			if (frame) SET_OBJECT(&info, frame);
+			else info = *Get_System(SYS_STANDARD, STD_HANDLE_INFO);
+			Query_Fields(val, D_ARG(ARG_QUERY_FIELD), &info, Query_Handle_Field, NULL, D_RET);
+			if (frame) {
+				UNSAVE_SERIES(frame);   // a multi-statement macro - keep the braces
+			}
+		}
 		return R_RET;
 
 	case A_PICK:

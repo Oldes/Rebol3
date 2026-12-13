@@ -271,6 +271,22 @@ mezzanine: [
 			;; Manually releasing a handle...
 			[release y  none? y/data]
 
+			;; --- QUERY of a context handle ---------------------------------
+			;; The registered fields are listed after handle-info's own...
+			[x: hob1 #{0102}  [type id data length] = query x none]
+			[[type id data length] = words-of x]
+			;; ...and read through the handle's get_path.
+			[x/id: 5  5 = query x 'id]
+			[[id: 5 length: 2] = query x [id length]]
+			[[5 2] = query x [:id :length]]
+			[o: query x object!  all [o/type = 'xtest  o/id = 5  o/data = #{0102}  o/length = 2]]
+			[error? try [query x 'nope]]
+			;; A released handle keeps its fields, which read as none.
+			[release x  o: query x object!  all [o/type = 'xtest  none? o/id  none? o/length]]
+			;; A handle type with no fields keeps the standard info.
+			[[type] = query hndl1 none]
+			[o: query hndl1 object!  o/type = 'xtest_plain]
+
 			[handle? h: hndl1]
 			[integer? hndl2 h]
 			[0 = xarg0]

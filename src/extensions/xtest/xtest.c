@@ -114,7 +114,7 @@ DEFINE_DEV(Dev_XTest, "XTest device", 1, Xtest_Dev_Cmds, RDC_MAX, 0);
 // Returns plain TRUE/FALSE, NOT an RXR_* code: RXR_FALSE is 3, which is
 // truthy in C. The generated handler maps the result onto RXR_TRUE/RXR_FALSE.
 int Xtest_Init(void) {
-	REBHSP spec;
+	REBHSP spec = {0};
 	spec.size     = sizeof(XTEST);
 	// XTestContext_free takes the HOB, not the raw data pointer.
 	spec.flags    = HANDLE_REQUIRES_HOB_ON_FREE;
@@ -122,6 +122,7 @@ int Xtest_Init(void) {
 	spec.get_path = XTestContext_get_path;
 	spec.set_path = XTestContext_set_path;
 	spec.mold     = XTestContext_mold;
+	spec.fields   = "id data length";
 	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
 	if (!IS_HANDLE_REGISTERED(Handle_XTest)) return FALSE;
 

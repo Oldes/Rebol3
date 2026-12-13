@@ -128,6 +128,7 @@ x*/	static REBFLG Reserve_Handle_Type(REBCNT idx)
 		if (old->size     != spec->size     || old->flags    != spec->flags
 		 || old->free     != spec->free     || old->mold     != spec->mold
 		 || old->get_path != spec->get_path || old->set_path != spec->set_path
+		 || old->fields   != spec->fields
 		) return NOT_FOUND;
 		return idx;
 	}
@@ -143,6 +144,7 @@ x*/	static REBFLG Reserve_Handle_Type(REBCNT idx)
 	PG_Handles[idx].mold     = spec->mold;
 	PG_Handles[idx].get_path = spec->get_path;
 	PG_Handles[idx].set_path = spec->set_path;
+	PG_Handles[idx].fields   = spec->fields;
 
 	return idx;
 }
