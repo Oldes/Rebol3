@@ -1,7 +1,7 @@
 REBOL [
 	Title:   "Universal Rebol extension code generator"
 	Name:    make-extension
-	Version: 0.9.0
+	Version: 0.9.1
 	Author:  @Oldes
 	Purpose: {
 		Generates the C header and command-table sources of a Rebol
@@ -127,6 +127,28 @@ handle-words: function [
 			cause-error 'user 'message reduce [
 				ajoin ["Invalid handle specification: " name]
 			]
+		]
+	]
+	out
+]
+
+handle-field-defs: function [
+	"Emits a #define with the field names of every handle, for REBHSP.fields"
+	handles [block!]
+	prefix  [string!] "The extension's C prefix in capitals"
+][
+	out: copy ""
+	foreach [name spec] handles [
+		unless block? spec [continue]
+		names: copy []
+		parse spec [
+			opt string!
+			any [set w word! skip skip opt string! (append names w)]
+		]
+		;; NULL when there are none, so QUERY keeps the standard handle info
+		append out ajoin [
+			"^/#define " prefix "_" uppercase to-c-name name "_FIELDS "
+			either empty? names ["NULL"][ajoin [{"} form names {"}]]
 		]
 	]
 	out
@@ -380,6 +402,8 @@ build-extension: function [
 		]
 		words/arg: unique append words/arg handle-words handles
 	]
+	;; Field names of each handle, for its REBHSP.fields: QUERY lists them.
+	handle-fields: either handles [handle-field-defs handles ext-caps][""]
 	word-enums:    copy ""
 	word-globals:  copy ""
 	word-externs:  copy ""
@@ -552,6 +576,7 @@ enum ext_commands {$enu-commands
 };
 $cmd-declares
 $word-enums
+$handle-fields
 typedef int (*$typedef-name)(RXIFRM *frm, void *ctx);
 extern $typedef-name $table-name[];
 int $call-name(int cmd, RXIFRM *frm, void *ctx);
@@ -657,6 +682,7 @@ RXIEXT int RX_Call(int cmd, RXIFRM *frm, void *ctx) {
 		header-file:   (header-file)
 		init-macro:    (init-macro)
 		init-code:     (init-code)
+		handle-fields: (handle-fields)
 	]
 	write rejoin [dir header-file] reword header-template vars
 	write rejoin [dir table-file]  reword table-template  vars

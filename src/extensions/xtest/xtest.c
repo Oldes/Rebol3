@@ -122,7 +122,7 @@ int Xtest_Init(void) {
 	spec.get_path = XTestContext_get_path;
 	spec.set_path = XTestContext_set_path;
 	spec.mold     = XTestContext_mold;
-	spec.fields   = "id data length";
+	spec.fields   = XTEST_XTEST_FIELDS;
 	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
 	if (!IS_HANDLE_REGISTERED(Handle_XTest)) return FALSE;
 
