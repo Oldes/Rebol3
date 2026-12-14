@@ -62,6 +62,7 @@ make-workflow: function/with [
 			ext:     "exe"
 			install: "choco install @PKGS@ --no-progress"
 			lib-dir: "${{ env.SISKIN_INSTALL }}\@ARCH@\bin"
+			native:  x64         ;-- runner's architecture
 		]
 		linux: #[
 			runs-on: "ubuntu-latest"
@@ -70,6 +71,7 @@ make-workflow: function/with [
 			install: "sudo apt-get update && sudo apt-get install -y @PKGS@"
 			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
 			lib-var: "LD_LIBRARY_PATH"
+			native:  x64
 		]
 		macos: #[
 			runs-on: "macos-latest"
@@ -78,10 +80,12 @@ make-workflow: function/with [
 			install: "brew install @PKGS@"
 			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
 			lib-var: "DYLD_LIBRARY_PATH"
-			native:  arm64       ;-- runner's architecture
+			native:  arm64
 			siskin-arch: "aarch64"
 		]
 	]
+	;-- Values of the install-siskin action's `arch` input
+	siskin-archs: #[x86: "x86" x64: "x86_64" arm64: "aarch64"]
 	if-rules: #[
 		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 	]
@@ -199,7 +203,7 @@ make-workflow: function/with [
 		id   [string!]
 		arch [block!]
 		steps [block!]
-		/local os vars cache-id body cross? siskin step cmd refs args mods archs a
+		/local os vars cache-id body cross siskin step cmd refs args mods archs a
 		       args' fields pkgs title key nest target extra exe scripts script
 		       result run shell lib-dir suffix path command one
 	][
@@ -212,23 +216,33 @@ make-workflow: function/with [
 		cache-id: none
 		body: make string! 2000
 
-		;; running Siskin scripts in an x64 job on an arm64 runner needs x64 Siskin
-		cross?: all [
-			job/native
-			1 = length? arch
-			job/native <> first arch
-			foreach step steps [
-				if all [step/1 = 'test  not find step/2 'exe][break/return true]
+		;; Siskin tests must run on a Siskin of the tested arch, so collect
+		;; archs other than the runner's native one used by Siskin tests
+		cross: copy []
+		foreach step steps [
+			if all [step/1 = 'test  not find step/2 'exe][
+				foreach a arch [
+					if all [
+						job/native <> a
+						allowed? step/4 reduce [os  to word! id  to word! ajoin [os #"-" a]]
+					][	append cross a ]
+				]
 			]
 		]
-		siskin: either cross? [%./siskin-x64][%./siskin]
+		cross: unique cross
 
 		foreach step steps [
 			set [cmd refs args mods] step
-			;; steps using @ARCH@ are repeated for each job's architecture
-			archs: either find mold args "@ARCH@" [arch][reduce [first arch]]
+			;; steps using @ARCH@ and Siskin tests are repeated for each job's architecture
+			archs: either any [
+				find mold args "@ARCH@"
+				all [cmd = 'test  not find refs 'exe]
+			][arch][reduce [first arch]]
 			foreach a archs [
 				vars/arch: a
+				siskin: either any [none? job/native  job/native = a][%./siskin][
+					join %./siskin- a
+				]
 				unless allowed? mods reduce [os  to word! id  to word! ajoin [os #"-" a]][continue]
 				args': map-each value args [
 					either any-string? value [reword/escape form value vars [#"@" #"@"]][value]
@@ -302,7 +316,10 @@ make-workflow: function/with [
 								]
 							]
 							append/only result compose [
-								name:  (ajoin ["[TEST] " any [exe ""] if exe [SP] script extra])
+								name:  (ajoin [
+									"[TEST] " any [exe ""] if exe [SP] script extra
+									if all [not exe  1 < length? arch][ajoin [" (" a ")"]]
+								])
 								shell: (shell)
 								run:   (run)
 							]
@@ -351,11 +368,14 @@ make-workflow: function/with [
 			uses: (ctx/action-siskin)
 			with: (if job/siskin-arch [compose [arch: (job/siskin-arch)]])
 		] none
-		if cross? [
+		foreach a cross [
 			emit-step out compose/deep [
-				name: "Install Siskin Builder (x64)"
+				name: (ajoin ["Install Siskin Builder (" a ")"])
 				uses: (ctx/action-siskin)
-				with: [arch: "x86_64" name: "siskin-x64"]
+				with: [
+					arch: (any [siskin-archs/:a  form a])
+					name: (ajoin ["siskin-" a])
+				]
 			] none
 		]
 		emit-step out [

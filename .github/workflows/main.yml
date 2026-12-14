@@ -49,6 +49,9 @@ jobs:
     - name: "[BUILD] Rebol/Bulk x64"
       run: ./siskin make/rebol3.nest -o ./ --msvc --arch x64 rebol3-bulk-windows-x64
 
+    - name: "[TEST] rebol3-bulk-windows-x86 ./src/tests/run-tests.r3"
+      run: ./rebol3-bulk-windows-x86 -s ./src/tests/run-tests.r3
+
     - name: "[TEST] rebol3-bulk-windows-x64 ./src/tests/run-tests.r3"
       run: ./rebol3-bulk-windows-x64 -s ./src/tests/run-tests.r3
 
@@ -118,6 +121,9 @@ jobs:
 
     - name: "[TEST] rebol3-bulk-macos-x64 ./src/tests/run-tests.r3"
       run: ./rebol3-bulk-macos-x64 -s ./src/tests/run-tests.r3
+
+    - name: "[TEST] rebol3-bulk-macos-arm64 ./src/tests/run-tests.r3"
+      run: ./rebol3-bulk-macos-arm64 -s ./src/tests/run-tests.r3
 
     - uses: actions/upload-artifact@v6
       with:

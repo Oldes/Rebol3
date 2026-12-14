@@ -23,6 +23,6 @@ steps: [
 	test/exe %rebol3-bulk-@OS@-@ARCH@ [
 		%./src/tests/run-tests.r3
 	;	%./src/tests/test-extension-sqlite.r3
-	] skip [windows-x86 macos-arm64]
+	] ;skip [windows-x86 macos-arm64]
 	upload %rebol3-*.@EXT@
 ]
