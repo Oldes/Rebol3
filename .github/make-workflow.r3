@@ -432,11 +432,21 @@ EOF}
 ]
 
 if all [
-	block? system/script/args  ;-- none when the script is only included by DO
-	name: first system/script/args
-	spec: attempt [load ajoin [%./ name %.reb]]
+	block? args: system/script/args  ;-- none when the script is only included by DO
+	not empty? args
 ][
 	try/with [
-		write ajoin [%workflows/ name %.yml] make-workflow spec
+		;; accepts a spec name (`main`) or a path to a spec file (also in the OS format);
+		;; the result is written into the `workflows/` directory next to the spec file
+		file: to-rebol-file first args
+		;; relative paths are resolved from the directory where Rebol was started
+		;; (the current directory is the script's directory while it runs)
+		unless #"/" = first file [file: join system/options/path file]
+		unless suffix? file [append file %.reb]
+		set [dir name] split-path file
+		clear find/last name #"."
+		out: rejoin [make-dir dir/workflows #"/" name %.yml]
+		write out make-workflow load file
+		print ["Generated:" to-local-file clean-path out]
 	] :print
 ]

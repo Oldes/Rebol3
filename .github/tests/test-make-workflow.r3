@@ -1,0 +1,138 @@
+Rebol [
+	purpose: "Tests for make-workflow.r3 (run from the tests directory)"
+]
+
+;-- minimal standalone harness
+failed: passed: 0
+===start-group===: func [title][print ["^/===" title]]
+===end-group===: does []
+--test--: func [title][print ["  --test--" title]]
+--assert: func [test][
+	either true == test [passed: passed + 1][failed: failed + 1  print "    FAILED!"]
+]
+
+do %../make-workflow.r3
+gen: func [spec [block!]][make-workflow spec]
+
+===start-group=== "Generated workflows match expected output"
+	foreach name [rebol opencv aomedia][
+		--test-- name
+		--assert equal? gen load rejoin [%./ name %.reb]  read/string rejoin [%expected/ name %.yml]
+	]
+===end-group===
+
+===start-group=== "YAML quoting"
+	yml: gen [
+		on: [push [paths: [%src/** "!src/tests/**" "**.js" "a: b" {"q" \}]]]
+		jobs: [linux []]
+		steps: [run "[BUILD] x" "echo"]
+	]
+	--test-- "plain"   --assert did find yml "      - src/**^/"
+	--test-- "!"       --assert did find yml {      - "!src/tests/**"^/}
+	--test-- "*"       --assert did find yml {      - "**.js"^/}
+	--test-- "colon"   --assert did find yml {      - "a: b"^/}
+	--test-- "escape"  --assert did find yml {      - "\"q\" \\"^/}
+	--test-- "[...]"   --assert did find yml {- name: "[BUILD] x"^/}
+===end-group===
+
+===start-group=== "Step options"
+	base: [
+		name: "T" nest: %t.nest
+		on: [push [branches: [master]]]
+		jobs: [
+			windows [arch: [x86 x64]]
+			linux   []
+			macos   [arch: [x64 arm64] split: true]
+		]
+	]
+	--test-- "only/skip"
+		yml: gen append copy base [steps: [
+			run "A" "echo a" only linux
+			run "B" "echo b" skip [linux macos-x64]
+		]]
+		--assert 1 = length? collect [parse yml [any [thru "echo a" (keep 1)]]]
+		--assert 2 = length? collect [parse yml [any [thru "echo b" (keep 1)]]]
+		--assert did find yml "macos-arm64:^/"
+	--test-- "@ARCH@ repeats step for each job's arch"
+		yml: gen append copy base [steps: [lib "L @ARCH@" %cmake-l-@ARCH@  only windows]]
+		--assert did find yml "run: ./siskin t.nest cmake-l-x86^/"
+		--assert did find yml "run: ./siskin t.nest cmake-l-x64^/"
+	--test-- "custom nest for lib"
+		yml: gen append copy base [steps: [lib "L" %other.nest %cmake-l  only linux]]
+		--assert did find yml "run: ./siskin other.nest cmake-l^/"
+	--test-- "lib after cache is conditional"
+		yml: gen append copy base [steps: [cache foo  lib "L" %cmake-l]]
+		--assert did find yml "if: steps.foo.outputs.cache-hit != 'true'^/"
+	--test-- "build flags"
+		yml: gen append copy base [steps: [
+			build "B" %b-@OS@-@ARCH@.rebx "--x"  only linux
+			build/plain "P" %p.rebx              only linux
+		]]
+		--assert did find yml "-o ${{ env.REBOL_MODULES_DIR }}/ --gzip --x b-linux-x64.rebx^/"
+		--assert did find yml "-o ${{ env.REBOL_MODULES_DIR }}/ p.rebx^/"
+	--test-- "x64 Siskin only in x64 macOS job with Siskin tests"
+		yml: gen append copy base [steps: [test %t.r3]]
+		--assert 1 = length? collect [parse yml [any [thru "name: siskin-x64" (keep 1)]]]
+		--assert did find yml "run: ./siskin-x64 --script t.r3^/"
+		yml: gen append copy base [steps: [test/exe %t [%a.r3]]]
+		--assert not find yml "siskin-x64"
+	--test-- "x86 Siskin for x86 tests"
+		yml: gen append copy base [steps: [test %t.r3 only windows]]
+		--assert did find yml "name: siskin-x86^/"
+		--assert did find yml "        arch: x86^/"
+		--assert did find yml "- name: ^"[TEST] t.r3 (x86)^"^/      run: ./siskin-x86 --script t.r3^/"
+		--assert did find yml "- name: ^"[TEST] t.r3 (x64)^"^/      run: ./siskin --script t.r3^/"
+	--test-- "no x86 Siskin when x86 tests are skipped"
+		yml: gen append copy base [steps: [test %t.r3 only windows skip windows-x86]]
+		--assert not find yml "siskin-x86"
+		--assert not find yml "(x86)"
+	--test-- "test with more scripts"
+		yml: gen append copy base [steps: [test [%a.r3 %b.r3] "-v" only linux]]
+		--assert did find yml "run: ./siskin --script a.r3 -v^/"
+		--assert did find yml "run: ./siskin --script b.r3 -v^/"
+	--test-- "shared test on Windows uses pwsh"
+		yml: gen append copy base [steps: [test/shared %t.r3 only windows]]
+		--assert did find yml "shell: pwsh^/"
+		--assert did find yml {$env:PATH = "${{ env.SISKIN_INSTALL }}\x86\bin;$env:PATH"}
+	--test-- "upload paths"
+		yml: gen append copy base [output: %./ steps: [upload %a-*.@EXT@  upload/as "v" %./v.obu  only linux]]
+		--assert did find yml "path: ./a-*.exe^/"
+		--assert did find yml "name: T-v-${{github.run_id}}-linux^/"
+		--assert did find yml "path: ./v.obu^/"
+	--test-- "no trailing whitespace"
+		--assert not find gen load %opencv.reb " ^/"
+	--test-- "unknown step"
+		--assert error? try [gen append copy base [steps: [foo]]]
+===end-group===
+
+===start-group=== "Command line"
+	r3:     to-local-file system/options/boot
+	script: to-local-file clean-path %../make-workflow.r3
+	here:   what-dir
+	run: func [dir arg /local out][
+		out: copy ""
+		call/shell/wait/output ajoin [
+			"cd " to-local-file dir " && " r3 " -s " script SP arg
+		] out
+		out
+	]
+	expected: read/string %expected/opencv.yml
+	--test-- "spec name"
+		delete-dir %workflows/
+		--assert did find run here "opencv" "Generated:"
+		--assert expected = read/string %workflows/opencv.yml
+	--test-- "relative path with suffix (from the start directory)"
+		delete-dir %workflows/
+		--assert did find run here/.. "tests/opencv.reb" "Generated:"
+		--assert expected = read/string %workflows/opencv.yml
+	--test-- "absolute path in OS format"
+		delete-dir %workflows/
+		--assert did find run %/ to-local-file clean-path %opencv.reb "Generated:"
+		--assert expected = read/string %workflows/opencv.yml
+	--test-- "missing spec"
+		--assert did find run here "missing" "cannot open"
+	delete-dir %workflows/
+===end-group===
+
+print ["^/Passed:" passed "Failed:" failed]
+if failed > 0 [quit/return 1]
