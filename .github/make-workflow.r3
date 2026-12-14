@@ -1,160 +1,420 @@
 Rebol [
-	purpose: "Generate GitHub action workflows for Rebol project"
+	title:   "Make GitHub workflow"
+	purpose: "Generate GitHub action workflows for Siskin based projects"
+	usage: {r3 make-workflow.r3 <name>  ;; reads <name>.reb, writes workflows/<name>.yml}
 ]
 
-make-workflow: function/with [spec] [
-	ctx: make values spec
-	out: make string! 5000
-	
-	;; Prepare `triggers` section if any branches are specified.
-	if block? ctx/branches [
-		;; `out` buffer is reused for each part.
-		emit LF
-		foreach branch ctx/branches [
-			emit ajoin ["      - " branch LF]
-		]
-		if block? ctx/paths [
-			emit ajoin ["    paths:" LF]
-			foreach path ctx/paths [
-				emit ajoin ["      - " path LF]
-			]
-		]
-		ctx/branches: take/all out
-		emit-form template-triggers
-		ctx/triggers: take/all out
-	]
-
-	emit-form template-header
-	emit "^/jobs:"
-	base: ctx
-	foreach [host host-spec] ctx/build [
-		ctx: make base host-spec
-		ctx/host: host
-		append clear ctx/steps LF
-		apps: clear []
-		unless empty? ctx/dependencies [
-			foreach [title deps] ctx/dependencies [
-				emit-step [
-					"    - name: ^"[INSTALL] " title {"^/}
-					"      run: sudo apt-get install -y " deps LF
-				]
-			]
-			append ctx/steps LF
-		]
-		if block? ctx/libs [
-			foreach lib ctx/libs [
-				foreach arch ctx/arch [
-					lib-name: lowercase form lib
-					emit-step [
-						"    - name: ^"[BUILD] " lib { static library } arch {"^/}
-						"      run: ./siskin make/" lib-name ".nest cmake-" lib-name "-" arch LF
-					]
-				]
-			]
-			append ctx/steps LF
-		]
-		foreach arch ctx/arch [
-			target: ajoin [%rebol3-bulk- host #"-" arch]
-			title:  ajoin ["Rebol/Bulk " arch]
-			unless find ctx/no-test target [ append apps target ]
-			emit-step [
-				"    - name: ^"[BUILD] " title {"^/}
-				"      run: ./siskin make/rebol3.nest -o ./ " ctx/FLAGS " --arch " arch SP target LF
-			]
-		]
-
-		foreach test-app apps [
-			append ctx/steps LF
-			foreach test ctx/tests [
-				emit-step [
-					"    - name: ^"[TEST] " test-app SP test {"^/}
-					"      run: ./" test-app " -s " test LF 
-				]
-			]
-		]
-		emit-form template-job
-	]
-	probe 
-	deline out
+make-workflow: function/with [
+	"Generate GitHub workflow YAML from a spec block"
+	spec [block!]
 ][
-	out: ctx: _
+	ctx: make values spec
+	out: make string! 8000
+	steps: parse-steps ctx/steps
+
+	;-- Header and triggers
+	emit-lines [
+		"#########################################################"
+		"# This file is generated using make-workflow.r3 script! #"
+		"#########################################################"
+		""
+	]
+	emit-line ["name: " yaml-str ctx/name]
+	emit-line "on:"
+	emit-triggers ctx/on
+	emit-line ""
+	emit-line "  # Allows you to run this workflow manually from the Actions tab"
+	emit-line "  workflow_dispatch:"
+	emit-line ""
+	emit-line "jobs:"
+
+	;-- Jobs
+	foreach [host job-spec] ctx/jobs [
+		job: make-job host job-spec
+		either job/split [
+			foreach arch job/arch [
+				emit-job job ajoin [host #"-" arch] reduce [arch] steps
+			]
+		][	emit-job job form host job/arch steps ]
+	]
+	out
+][
+	ctx: out: none
+
 	values: object [
-		name: "ci"
-		host: "linux"
-		runs-on: "ubuntu-latest"
-		branches: _
-		paths:    _
+		name:   "CI"
+		nest:   none                                ;-- default nest file for lib/build steps
+		output: "${{ env.REBOL_MODULES_DIR }}/"     ;-- build output directory
+		on:     [push pull_request [branches: [master]]]
+		jobs:   []
+		steps:  []
 		action-checkout: "actions/checkout@v5"
 		action-upload:   "actions/upload-artifact@v6"
-		action-siskin:   "oldes/install-siskin@v0.23.0"
-		steps: ""
-		flags: "--gzip"
-		artifact-suffix: "gz"
-		build:   []
-		tests:   []
-		no-test: []
-		libs:    []
-		dependencies: []
-		triggers: ""
-		if-rule: true
+		action-cache:    "actions/cache@v5"
+		action-siskin:   "oldes/install-siskin@latest"
 	]
 
-	template-triggers: %%{
-  # Triggers the workflow on push or pull request events for specified branches
-  push:
-    branches: @BRANCHES@
-  pull_request:
-    branches: @BRANCHES@
-}%%
-	template-header: %%{#########################################################
-# This file is generated using make-workflow.r3 script! #
-#########################################################
-
-name: '@NAME@'
-on: @TRIGGERS@
-  # Allows you to run this workflow manually from the Actions tab
-  workflow_dispatch:
-}%%
-
-	template-job: %%{
-  @HOST@:
-    if: @IF-RULE@
-    strategy:
-      fail-fast: true
-    runs-on: @RUNS-ON@
-    steps:
-    - name: Checkout repository
-      uses: @ACTION-CHECKOUT@
-    - name: Install Siskin Builder
-      uses: @ACTION-SISKIN@
-    - name: Set Siskin locations
-      shell: bash
-      run: |
-        tee -a "$GITHUB_ENV" <<EOF
-        SISKIN_TEMP=$RUNNER_TEMP/siskin
-        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
-        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
-        EOF
-    @STEPS@
-    - uses: @ACTION-UPLOAD@
-      with:
-        name: @NAME@-${{github.run_id}}-@HOST@
-        path: ./rebol3-*.@ARTIFACT-SUFFIX@
-}%%
-	emit: func[value][
-		append out value
+	;-- Per-OS defaults (job id is used as the OS name unless `os:` is specified)
+	os-defaults: #[
+		windows: #[
+			runs-on: "windows-latest"
+			flags:   "--msvc"
+			ext:     "exe"
+			install: "choco install @PKGS@ --no-progress"
+			lib-dir: "${{ env.SISKIN_INSTALL }}\@ARCH@\bin"
+		]
+		linux: #[
+			runs-on: "ubuntu-latest"
+			flags:   "--gzip"
+			ext:     "gz"
+			install: "sudo apt-get update && sudo apt-get install -y @PKGS@"
+			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
+			lib-var: "LD_LIBRARY_PATH"
+		]
+		macos: #[
+			runs-on: "macos-latest"
+			flags:   "--gzip"
+			ext:     "gz"
+			install: "brew install @PKGS@"
+			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
+			lib-var: "DYLD_LIBRARY_PATH"
+			native:  arm64       ;-- runner's architecture
+			siskin-arch: "aarch64"
+		]
 	]
-	emit-step: func[value][
-		append ctx/steps ajoin value
+	if-rules: #[
+		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 	]
-	emit-form: func [template][
-		emit reword/escape template ctx [#"@" #"@"]
+	commands:  [install cache lib build test upload run]
+	modifiers: [only skip shell if]
+	command?:  func [value][
+		any [
+			all [word? :value find commands value]
+			all [path? :value find commands first value]
+		]
+	]
+
+	;-- Output helpers -----------------------------------------------------
+	emit-to: func [buffer [string!] value][
+		append append buffer either block? value [ajoin value][value] LF
+	]
+	emit-line: func [value][emit-to out value]
+	emit-lines: func [lines [block!]][foreach line lines [emit-line line]]
+
+	yaml-str: function [
+		"Quote a scalar value for YAML only when needed"
+		value
+	][
+		value: form value
+		either any [
+			empty? value
+			find "!&*{}[]|>'^"%@`#,?:-" first value
+			find value ": "
+			find value " #"
+			find " ^-" last value
+		][
+			value: replace/all copy value #"\" "\\"
+			ajoin [#"^"" replace/all value #"^"" {\"} #"^""]
+		][	value ]
+	]
+
+	emit-triggers: function [triggers [block!]][
+		events: clear []
+		parse triggers [any [
+			set event word! (append events event)
+			| set body block! (
+				foreach event events [
+					emit-line ["  " event #":"]
+					foreach [key list] body [
+						emit-line ["    " to word! key #":"]
+						foreach item to block! list [
+							emit-line ["      - " yaml-str item]
+						]
+					]
+				]
+				clear events
+			)
+		]]
+		foreach event events [emit-line ["  " event #":"]] ;-- events without body
+	]
+
+	;-- Spec processing ----------------------------------------------------
+	make-job: function [
+		"Resolve job settings from per-OS defaults and the job spec (not evaluated)"
+		host [word!] job-spec [block!]
+	][
+		os: any [select job-spec quote os: host]
+		job: copy any [os-defaults/:os #[]]
+		job/os: os
+		foreach [key value] job-spec [job/(to word! key): value]
+		job/arch: to block! any [job/arch 'x64]
+		if word? job/if-rule [job/if-rule: if-rules/(job/if-rule)]
+		job/split: did find [true yes on #(true)] job/split
+		job
+	]
+
+	parse-steps: function [
+		"Collect steps into blocks: [command refinements args modifiers]"
+		spec [block!]
+	][
+		result: copy []
+		while [not tail? spec][
+			cmd: first spec
+			refs: either path? cmd [
+				also next to block! cmd  cmd: first cmd
+			][	copy [] ]
+			unless command? cmd [fail ["Unknown workflow step:" mold first spec]]
+			spec: next spec
+			args: copy []
+			mods: copy #[]
+			while [not any [tail? spec  command? spec/1]][
+				either all [word? spec/1  find modifiers spec/1][
+					mods/(spec/1): spec/2
+					spec: skip spec 2
+				][
+					append/only args spec/1
+					spec: next spec
+				]
+			]
+			append/only result reduce [cmd refs args mods]
+		]
+		result
+	]
+
+	allowed?: function [
+		"Check `only` and `skip` step modifiers"
+		mods [map!] names [block!]
+	][
+		all [
+			any [none? mods/only  not empty? intersect to block! mods/only names]
+			any [none? mods/skip  empty? intersect to block! mods/skip names]
+		]
+	]
+
+	;-- Job emitting -------------------------------------------------------
+	emit-job: func [
+		;; `func` is used, because `function` would collect also set-words
+		;; from the step field blocks (`if:`, `run:`...) as locals
+		job  [map!]
+		id   [string!]
+		arch [block!]
+		steps [block!]
+		/local os vars cache-id body cross? siskin step cmd refs args mods archs a
+		       args' fields pkgs title key nest target extra exe scripts script
+		       result run shell lib-dir suffix path command one
+	][
+		os: job/os
+		vars: make map! 8
+		vars/os:   os
+		vars/job:  id
+		vars/name: ctx/name
+		vars/ext:  job/ext
+		cache-id: none
+		body: make string! 2000
+
+		;; running Siskin scripts in an x64 job on an arm64 runner needs x64 Siskin
+		cross?: all [
+			job/native
+			1 = length? arch
+			job/native <> first arch
+			foreach step steps [
+				if all [step/1 = 'test  not find step/2 'exe][break/return true]
+			]
+		]
+		siskin: either cross? [%./siskin-x64][%./siskin]
+
+		foreach step steps [
+			set [cmd refs args mods] step
+			;; steps using @ARCH@ are repeated for each job's architecture
+			archs: either find mold args "@ARCH@" [arch][reduce [first arch]]
+			foreach a archs [
+				vars/arch: a
+				unless allowed? mods reduce [os  to word! id  to word! ajoin [os #"-" a]][continue]
+				args': map-each value args [
+					either any-string? value [reword/escape form value vars [#"@" #"@"]][value]
+				]
+				fields: switch cmd [
+					install [
+						pkgs: form first find args' block!
+						title: either title: find args' string! [first title][pkgs]
+						vars/pkgs: pkgs
+						compose [
+							name: (ajoin ["[INSTALL] " title])
+							run:  (reword/escape job/install vars [#"@" #"@"])
+						]
+					]
+					cache [
+						cache-id: form first args'
+						compose/deep [
+							name: (ajoin ["Cache " cache-id " install"])
+							id:   (cache-id)
+							uses: (ctx/action-cache)
+							with: [
+								path: "${{ env.SISKIN_INSTALL }}"
+								key:  (ajoin [
+									either key: find args' string! [first key][cache-id]
+									"-${{ runner.os }}-${{ github.job }}-${{ hashFiles('" ctx/nest "') }}"
+								])
+							]
+						]
+					]
+					lib [
+						;; lib "title" [%nest-file] target
+						set [title nest target] args'
+						unless target [target: nest nest: ctx/nest]
+						compose [
+							name: (ajoin ["[BUILD] " title])
+							if:   (if cache-id [ajoin ["steps." cache-id ".outputs.cache-hit != 'true'"]])
+							run:  (ajoin ["./siskin " nest SP target])
+						]
+					]
+					build [
+						;; build "title" target ["extra flags"]
+						set [title target extra] args'
+						compose [
+							name: (ajoin ["[BUILD] " title])
+							run:  (ajoin [
+								"./siskin " ctx/nest " -o " ctx/output
+								unless find refs 'plain [ajoin [SP job/flags]]
+								if extra [ajoin [SP extra]]
+								SP target
+							])
+						]
+					]
+					test [
+						;; test [target] script(s) ["args"]
+						exe: if find refs 'exe [take args']
+						scripts: to block! take args'
+						extra: if string? first args' [ajoin [SP first args']]
+						result: copy []
+						foreach script scripts [
+							run: either exe [
+								ajoin ["./" exe " -s " script extra]
+							][	ajoin [siskin " --script " script extra] ]
+							shell: none
+							if find refs 'shared [
+								lib-dir: reword/escape job/lib-dir vars [#"@" #"@"]
+								either job/lib-var [
+									insert run ajoin [job/lib-var #"=" lib-dir SP]
+								][
+									shell: 'pwsh
+									run: ajoin [{$env:PATH = "} lib-dir {;$env:PATH"} LF run]
+								]
+							]
+							append/only result compose [
+								name:  (ajoin ["[TEST] " any [exe ""] if exe [SP] script extra])
+								shell: (shell)
+								run:   (run)
+							]
+						]
+						result
+					]
+					upload [
+						;; upload["suffix"] path
+						suffix: if find refs 'as [take args']
+						path: form first args'
+						unless any [find/match path "./" find/match path "/" find/match path "$"][
+							insert path ctx/output
+						]
+						compose/deep [
+							uses: (ctx/action-upload)
+							with: [
+								name: (ajoin [ctx/name #"-" if suffix [ajoin [suffix #"-"]] "${{github.run_id}}-" id])
+								path: (path)
+							]
+						]
+					]
+					run [
+						set [title command] args'
+						compose [name: (title) run: (command)]
+					]
+				]
+				;; `test` produces a block of steps (one per script)
+				either block? first fields [
+					foreach one fields [emit-step body one mods]
+				][	emit-step body fields mods ]
+			]
+		]
+
+		if job/comment [
+			emit-line ["  #" append/dup copy "" #"-" 70]
+			foreach line split job/comment LF [emit-line ["  # " line]]
+			emit-line ["  #" append/dup copy "" #"-" 70]
+		]
+		emit-line ["  " id #":"]
+		if job/if-rule [emit-line ["    if: " yaml-str job/if-rule]]
+		emit-line ["    runs-on: " job/runs-on]
+		emit-line "    steps:"
+		emit-step out [name: "Checkout repository" uses: (ctx/action-checkout)] none
+		emit-step out compose/deep/only [
+			name: "Install Siskin Builder"
+			uses: (ctx/action-siskin)
+			with: (if job/siskin-arch [compose [arch: (job/siskin-arch)]])
+		] none
+		if cross? [
+			emit-step out compose/deep [
+				name: "Install Siskin Builder (x64)"
+				uses: (ctx/action-siskin)
+				with: [arch: "x86_64" name: "siskin-x64"]
+			] none
+		]
+		emit-step out [
+			name:  "Set Siskin locations"
+			shell: bash
+			run: {tee -a "$GITHUB_ENV" <<EOF
+SISKIN_TEMP=$RUNNER_TEMP/siskin
+SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+EOF}
+		] none
+		append out body
+		emit-line ""
+	]
+
+	emit-step: func [
+		"Emit one step (block of set-word/value pairs; none values are skipped)"
+		buffer [string!] fields [block!] mods [map! none!]
+		/local pos prefix key value k v line
+	][
+		if all [mods mods/if  not find fields quote if:][insert fields reduce [quote if: mods/if]]
+		if all [mods mods/shell][
+			either pos: find fields quote shell: [pos/2: mods/shell][
+				insert fields reduce [quote shell: mods/shell]
+			]
+		]
+		;; steps are separated by an empty line
+		unless find/match/last buffer "steps:^/" [emit-to buffer ""]
+		prefix: "    - "
+		foreach [key value] fields [
+			if paren? value [value: do value]
+			unless value [continue]
+			key: mold key
+			case [
+				block? value [
+					emit-to buffer [prefix key]
+					foreach [k v] value [emit-to buffer ["        " mold k SP yaml-str v]]
+				]
+				all [string? value find value LF][
+					emit-to buffer [prefix key " |"]
+					foreach line split value LF [emit-to buffer ["        " line]]
+				]
+				all [key = "run:" string? value  find value ": "][
+					emit-to buffer [prefix key " |"]
+					emit-to buffer ["        " value]
+				]
+				'else [
+					emit-to buffer [prefix key SP either key = "run:" [value][yaml-str value]]
+				]
+			]
+			prefix: "      "
+		]
 	]
 ]
 
 if all [
-	name: first probe system/script/args
-	spec: try [load ajoin [%./ name %.reb]]
+	block? system/script/args  ;-- none when the script is only included by DO
+	name: first system/script/args
+	spec: attempt [load ajoin [%./ name %.reb]]
 ][
 	try/with [
 		write ajoin [%workflows/ name %.yml] make-workflow spec

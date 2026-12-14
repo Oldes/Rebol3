@@ -2,42 +2,38 @@
 # This file is generated using make-workflow.r3 script! #
 #########################################################
 
-name: 'Rebol CI'
-on: 
-  # Triggers the workflow on push or pull request events for specified branches
+name: Rebol CI
+on:
   push:
-    branches: 
+    branches:
       - master
     paths:
       - make/**
       - src/**
-      - '!src/tests/**'
+      - "!src/tests/**"
       - .github/workflows/main.yml
-
   pull_request:
-    branches: 
+    branches:
       - master
     paths:
       - make/**
       - src/**
-      - '!src/tests/**'
+      - "!src/tests/**"
       - .github/workflows/main.yml
-
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
 jobs:
   windows:
-    if: true
-    strategy:
-      fail-fast: true
     runs-on: windows-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.0
+      uses: oldes/install-siskin@latest
+
     - name: Set Siskin locations
       shell: bash
       run: |
@@ -46,10 +42,10 @@ jobs:
         SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
         REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
         EOF
-    
 
     - name: "[BUILD] Rebol/Bulk x86"
       run: ./siskin make/rebol3.nest -o ./ --msvc --arch x86 rebol3-bulk-windows-x86
+
     - name: "[BUILD] Rebol/Bulk x64"
       run: ./siskin make/rebol3.nest -o ./ --msvc --arch x64 rebol3-bulk-windows-x64
 
@@ -62,15 +58,14 @@ jobs:
         path: ./rebol3-*.exe
 
   linux:
-    if: true
-    strategy:
-      fail-fast: true
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.0
+      uses: oldes/install-siskin@latest
+
     - name: Set Siskin locations
       shell: bash
       run: |
@@ -79,10 +74,9 @@ jobs:
         SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
         REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
         EOF
-    
-    - name: "[INSTALL] For serial port test"
-      run: sudo apt-get install -y socat
 
+    - name: "[INSTALL] For serial port test"
+      run: sudo apt-get update && sudo apt-get install -y socat
 
     - name: "[BUILD] Rebol/Bulk x64"
       run: ./siskin make/rebol3.nest -o ./ --gzip --arch x64 rebol3-bulk-linux-x64
@@ -97,14 +91,16 @@ jobs:
 
   macos:
     if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
-    strategy:
-      fail-fast: true
     runs-on: macos-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.0
+      uses: oldes/install-siskin@latest
+      with:
+        arch: aarch64
+
     - name: Set Siskin locations
       shell: bash
       run: |
@@ -113,10 +109,10 @@ jobs:
         SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
         REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
         EOF
-    
 
     - name: "[BUILD] Rebol/Bulk x64"
       run: ./siskin make/rebol3.nest -o ./ --gzip --arch x64 rebol3-bulk-macos-x64
+
     - name: "[BUILD] Rebol/Bulk arm64"
       run: ./siskin make/rebol3.nest -o ./ --gzip --arch arm64 rebol3-bulk-macos-arm64
 
@@ -127,3 +123,4 @@ jobs:
       with:
         name: Rebol CI-${{github.run_id}}-macos
         path: ./rebol3-*.gz
+
