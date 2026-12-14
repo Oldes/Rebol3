@@ -26,7 +26,7 @@ jobs:
       uses: actions/checkout@v5
 
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.6
+      uses: oldes/install-siskin@latest
 
     - name: Set Siskin locations
       shell: bash
@@ -79,7 +79,7 @@ jobs:
       uses: actions/checkout@v5
 
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.6
+      uses: oldes/install-siskin@latest
 
     - name: Set Siskin locations
       shell: bash
@@ -134,12 +134,12 @@ jobs:
       uses: actions/checkout@v5
 
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.6
+      uses: oldes/install-siskin@latest
       with:
         arch: aarch64
 
     - name: Install Siskin Builder (x64)
-      uses: oldes/install-siskin@v0.23.6
+      uses: oldes/install-siskin@latest
       with:
         arch: x86_64
         name: siskin-x64
@@ -197,7 +197,7 @@ jobs:
       uses: actions/checkout@v5
 
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.6
+      uses: oldes/install-siskin@latest
       with:
         arch: aarch64
 

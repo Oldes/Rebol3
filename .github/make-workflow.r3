@@ -51,7 +51,13 @@ make-workflow: function/with [
 		action-checkout: "actions/checkout@v5"
 		action-upload:   "actions/upload-artifact@v6"
 		action-cache:    "actions/cache@v5"
+		;; Action refs: `@latest` follows the newest release; an exact version
+		;; may be set instead, e.g. "oldes/install-rebol@v3.18.0"
 		action-siskin:   "oldes/install-siskin@latest"
+		action-rebol:    "oldes/install-rebol@latest"
+		;; Test host: 'siskin (Siskin builder, which also contains Rebol/Core)
+		;; or 'rebol (only Rebol is installed; for projects without a build)
+		host:   'siskin
 	]
 
 	;-- Per-OS defaults (job id is used as the OS name unless `os:` is specified)
@@ -154,6 +160,8 @@ make-workflow: function/with [
 		job/arch: to block! any [job/arch 'x64]
 		if word? job/if-rule [job/if-rule: if-rules/(job/if-rule)]
 		job/split: did find [true yes on #(true)] job/split
+		job/host: to word! any [job/host ctx/host]
+		unless find [siskin rebol] job/host [fail ["Unknown host:" job/host]]
 		job
 	]
 
@@ -203,7 +211,7 @@ make-workflow: function/with [
 		id   [string!]
 		arch [block!]
 		steps [block!]
-		/local os vars cache-id body cross siskin step cmd refs args mods archs a
+		/local os vars cache-id body cross siskin step cmd refs args mods archs a rebol?
 		       args' fields pkgs title key nest target extra exe scripts script
 		       result run shell lib-dir suffix path command one
 	][
@@ -216,11 +224,19 @@ make-workflow: function/with [
 		cache-id: none
 		body: make string! 2000
 
+		rebol?: job/host = 'rebol
 		;; Siskin tests must run on a Siskin of the tested arch, so collect
 		;; archs other than the runner's native one used by Siskin tests
 		cross: copy []
 		foreach step steps [
-			if all [step/1 = 'test  not find step/2 'exe][
+			if all [
+				rebol?
+				any [find [lib build cache] step/1  find step/2 'shared]
+				allowed? step/4 reduce [os  to word! id]
+			][
+				fail ["Step" mold step/1 "requires the Siskin host (job:" id ")"]
+			]
+			if all [not rebol?  step/1 = 'test  not find step/2 'exe][
 				foreach a arch [
 					if all [
 						job/native <> a
@@ -236,7 +252,7 @@ make-workflow: function/with [
 			;; steps using @ARCH@ and Siskin tests are repeated for each job's architecture
 			archs: either any [
 				find mold args "@ARCH@"
-				all [cmd = 'test  not find refs 'exe]
+				all [cmd = 'test  not find refs 'exe  not rebol?]
 			][arch][reduce [first arch]]
 			foreach a archs [
 				vars/arch: a
@@ -304,7 +320,11 @@ make-workflow: function/with [
 						foreach script scripts [
 							run: either exe [
 								ajoin ["./" exe " -s " script extra]
-							][	ajoin [siskin " --script " script extra] ]
+							][
+								either rebol? [
+									ajoin ["./rebol3 " script extra]
+								][	ajoin [siskin " --script " script extra] ]
+							]
 							shell: none
 							if find refs 'shared [
 								lib-dir: reword/escape job/lib-dir vars [#"@" #"@"]
@@ -318,7 +338,7 @@ make-workflow: function/with [
 							append/only result compose [
 								name:  (ajoin [
 									"[TEST] " any [exe ""] if exe [SP] script extra
-									if all [not exe  1 < length? arch][ajoin [" (" a ")"]]
+									if all [not exe  1 < length? archs][ajoin [" (" a ")"]]
 								])
 								shell: (shell)
 								run:   (run)
@@ -363,6 +383,12 @@ make-workflow: function/with [
 		emit-line ["    runs-on: " job/runs-on]
 		emit-line "    steps:"
 		emit-step out [name: "Checkout repository" uses: (ctx/action-checkout)] none
+		if rebol? [
+			emit-step out [name: "Install Rebol" uses: (ctx/action-rebol)] none
+			append out body
+			emit-line ""
+			exit
+		]
 		emit-step out compose/deep/only [
 			name: "Install Siskin Builder"
 			uses: (ctx/action-siskin)

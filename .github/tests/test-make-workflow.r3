@@ -15,7 +15,7 @@ do %../make-workflow.r3
 gen: func [spec [block!]][make-workflow spec]
 
 ===start-group=== "Generated workflows match expected output"
-	foreach name [rebol opencv aomedia][
+	foreach name [rebol opencv aomedia ebml][
 		--test-- name
 		--assert equal? gen load rejoin [%./ name %.reb]  read/string rejoin [%expected/ name %.yml]
 	]
@@ -103,6 +103,37 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert not find gen load %opencv.reb " ^/"
 	--test-- "unknown step"
 		--assert error? try [gen append copy base [steps: [foo]]]
+===end-group===
+
+===start-group=== "Test host"
+	spec: [
+		name: "T"
+		jobs: [linux [] macos [host: rebol arch: [x64 arm64]]]
+		steps: [test %t.r3]
+	]
+	--test-- "Siskin host by default"
+		yml: gen spec
+		--assert did find yml "run: ./siskin --script t.r3^/"
+		--assert did find yml "name: Set Siskin locations"
+	--test-- "Rebol host per job"
+		yml: find gen spec "  macos:"
+		--assert did find yml "uses: oldes/install-rebol@latest^/"
+		--assert did find yml "- name: ^"[TEST] t.r3^"^/      run: ./rebol3 t.r3^/"
+		--assert not find yml "siskin"
+		--assert not find yml "(x64)"
+	--test-- "Rebol host for all jobs"
+		yml: gen append copy spec [host: 'rebol]
+		--assert 2 = length? collect [parse yml [any [thru "./rebol3 t.r3" (keep 1)]]]
+		--assert not find yml "siskin"
+	--test-- "exact Rebol version"
+		yml: gen append copy spec [host: 'rebol action-rebol: "oldes/install-rebol@v3.18.0"]
+		--assert did find yml "uses: oldes/install-rebol@v3.18.0^/"
+	--test-- "Siskin steps need Siskin host"
+		--assert error? try [gen [host: 'rebol jobs: [linux []] steps: [build "B" %b]]]
+		--assert error? try [gen [host: 'rebol jobs: [linux []] steps: [test/shared %t.r3]]]
+		--assert string? gen [jobs: [linux [] macos [host: rebol]] steps: [build "B" %b only linux]]
+	--test-- "unknown host"
+		--assert error? try [gen [host: 'foo jobs: [linux []]]]
 ===end-group===
 
 ===start-group=== "Command line"
