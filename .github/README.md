@@ -52,7 +52,7 @@ and `steps` blocks are dialects and are **not** evaluated.
 |-------------------|------------------------------------|----------------------------------------------|
 | `name`            | `"CI"`                             | Workflow name; also used in artifact names   |
 | `nest`            | `none`                             | Nest file used by `lib`, `build` and `cache` |
-| `output`          | `none`                             | Output directory for `build` and `upload` (none: Siskin's default `build/` = `REBOL_MODULES_DIR`) |
+| `output`          | `none`                             | Output directory for `build` and `upload` (none: Siskin's default `build/`) |
 | `on`              | `[push pull_request [branches: [master]]]` | Triggers                             |
 | `jobs`            | `[]`                               | Jobs (see below)                             |
 | `steps`           | `[]`                               | Steps shared by all jobs (see below)         |
@@ -176,7 +176,7 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | `install ["title"] [pkgs]` | The OS-specific install command |
 | `cache id ["key-prefix"]` | `actions/cache` of `SISKIN_INSTALL`, keyed by the prefix (default `id`), OS, job and hash of the nest file |
 | `lib "title" [%nest] target` | `./siskin <nest> <target>`. After a `cache` step it runs only on a cache miss |
-| `build "title" target ["flags"]` | `./siskin <nest> [-o <output>] <job flags> [flags] <target>` (`-o` only when `output` is set) |
+| `build "title" target ["flags"]` | `./siskin <nest> [-o <output>] <job flags> [flags] <target>` (`-o` when `output` is set; MSVC builds get `-o build/`, as they don't end there by default) |
 | `build/plain "title" target ["flags"]` | Same as `build`, without the job's default flags |
 | `test script ["args"]` | `./siskin --script <script> [args]` (`./rebol3 <script> [args]` with the Rebol host) |
 | `test/exe target script ["args"]` | `./<target> -s <script> [args]` (runs a built executable) |
@@ -187,7 +187,7 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 
 A `test` script may also be a block of scripts; one step is emitted for each of them.
 
-An `upload` path is relative to `output` (or `${{ env.REBOL_MODULES_DIR }}/` when not set)
+An `upload` path is relative to `output` (or `build/` when not set)
 unless it starts with `./`, `/` or `$`.
 
 With the Siskin host, a test (`test`, `test/shared`) is repeated for each arch of the job and must run

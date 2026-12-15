@@ -44,8 +44,8 @@ make-workflow: function/with [
 	values: object [
 		name:   "CI"
 		nest:   none                                ;-- default nest file for lib/build steps
-		output: none   ;-- build output directory (none: Siskin's default `build/`,
-		               ;-- which is the REBOL_MODULES_DIR used for uploads and tests)
+		output: none   ;-- build output directory (none: Siskin's default `build/`;
+		               ;-- MSVC builds, which don't end there, get `-o build/`)
 		on:     [push pull_request [branches: [master]]]
 		jobs:   []
 		steps:  []
@@ -215,7 +215,7 @@ make-workflow: function/with [
 		steps [block!]
 		/local os vars cache-id body cross siskin step cmd refs args mods archs a rebol?
 		       args' fields pkgs title key nest target extra exe scripts script
-		       result run shell lib-dir suffix path command one
+		       result run shell lib-dir suffix path command one flags dir
 	][
 		os: job/os
 		vars: make map! 8
@@ -303,14 +303,21 @@ make-workflow: function/with [
 					build [
 						;; build "title" target ["extra flags"]
 						set [title target extra] args'
+						flags: ajoin [
+							unless find refs 'plain [ajoin [SP job/flags]]
+							if extra [ajoin [SP extra]]
+						]
 						compose [
 							name: (ajoin ["[BUILD] " title])
 							run:  (ajoin [
 								"./siskin " ctx/nest
-								if ctx/output [ajoin [" -o " ctx/output]]
-								unless find refs 'plain [ajoin [SP job/flags]]
-								if extra [ajoin [SP extra]]
-								SP target
+								;; MSVC builds don't end in Siskin's default `build/`
+								;; directory, so these need the output explicitly
+								if dir: any [
+									ctx/output
+									if find flags "--msvc" [%build/]
+								][	ajoin [" -o " dir] ]
+								flags SP target
 							])
 						]
 					]
@@ -354,7 +361,7 @@ make-workflow: function/with [
 						suffix: if find refs 'as [take args']
 						path: form first args'
 						unless any [find/match path "./" find/match path "/" find/match path "$"][
-							insert path any [ctx/output "${{ env.REBOL_MODULES_DIR }}/"]
+							insert path any [ctx/output %build/]
 						]
 						compose/deep [
 							uses: (ctx/action-upload)
