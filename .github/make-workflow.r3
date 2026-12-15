@@ -87,10 +87,10 @@ make-workflow: function/with [
 			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
 			lib-var: "DYLD_LIBRARY_PATH"
 			native:  arm64
-			siskin-arch: "aarch64"
+			host-arch: "aarch64" ;-- arch of the installed Siskin/Rebol host
 		]
 	]
-	;-- Values of the install-siskin action's `arch` input
+	;-- Values of the install-siskin/install-rebol action's `arch` input
 	siskin-archs: #[x86: "x86" x64: "x86_64" arm64: "aarch64"]
 	if-rules: #[
 		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
@@ -157,7 +157,8 @@ make-workflow: function/with [
 		job: copy any [os-defaults/:os #[]]
 		job/os: os
 		foreach [key value] job-spec [job/(to word! key): value]
-		job/arch: to block! any [job/arch 'x64]
+		;; without `arch`, the job is for the runner's native arch only
+		job/arch: to block! any [job/arch job/native 'x64]
 		if word? job/if-rule [job/if-rule: if-rules/(job/if-rule)]
 		job/split: did find [true yes on #(true)] job/split
 		job/host: to word! any [job/host ctx/host]
@@ -384,7 +385,11 @@ make-workflow: function/with [
 		emit-line "    steps:"
 		emit-step out [name: "Checkout repository" uses: (ctx/action-checkout)] none
 		if rebol? [
-			emit-step out [name: "Install Rebol" uses: (ctx/action-rebol)] none
+			emit-step out compose/deep/only [
+				name: "Install Rebol"
+				uses: (ctx/action-rebol)
+				with: (if job/host-arch [compose [arch: (job/host-arch)]])
+			] none
 			append out body
 			emit-line ""
 			exit
@@ -392,7 +397,7 @@ make-workflow: function/with [
 		emit-step out compose/deep/only [
 			name: "Install Siskin Builder"
 			uses: (ctx/action-siskin)
-			with: (if job/siskin-arch [compose [arch: (job/siskin-arch)]])
+			with: (if job/host-arch [compose [arch: (job/host-arch)]])
 		] none
 		foreach a cross [
 			emit-step out compose/deep [

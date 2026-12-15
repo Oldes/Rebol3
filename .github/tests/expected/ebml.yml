@@ -51,6 +51,8 @@ jobs:
 
     - name: Install Rebol
       uses: oldes/install-rebol@latest
+      with:
+        arch: aarch64
 
     - name: "[TEST] ci-test.r3"
       run: ./rebol3 ci-test.r3

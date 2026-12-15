@@ -115,12 +115,24 @@ gen: func [spec [block!]][make-workflow spec]
 		yml: gen spec
 		--assert did find yml "run: ./siskin --script t.r3^/"
 		--assert did find yml "name: Set Siskin locations"
+	--test-- "native arch by default"
+		yml: gen [name: "T" jobs: [macos [] windows []] steps: [test %t.r3  build "B" %b-@OS@-@ARCH@]]
+		--assert not find yml "siskin-x64"
+		--assert did find yml "run: ./siskin --script t.r3^/"
+		--assert did find yml " b-macos-arm64^/"
+		--assert did find yml " b-windows-x64^/"
+		yml: gen [name: "T" jobs: [macos [arch: x64]] steps: [test %t.r3]]
+		--assert did find yml "run: ./siskin-x64 --script t.r3^/"
 	--test-- "Rebol host per job"
 		yml: find gen spec "  macos:"
 		--assert did find yml "uses: oldes/install-rebol@latest^/"
 		--assert did find yml "- name: ^"[TEST] t.r3^"^/      run: ./rebol3 t.r3^/"
 		--assert not find yml "siskin"
 		--assert not find yml "(x64)"
+	--test-- "arm64 Rebol host on macOS"
+		--assert did find yml "uses: oldes/install-rebol@latest^/      with:^/        arch: aarch64^/"
+		yml: gen spec
+		--assert not find copy/part find yml "  linux:" find yml "  macos:" "arch: aarch64"
 	--test-- "Rebol host for all jobs"
 		yml: gen append copy spec [host: 'rebol]
 		--assert 2 = length? collect [parse yml [any [thru "./rebol3 t.r3" (keep 1)]]]

@@ -96,7 +96,7 @@ Settings are not evaluated, so words stay words (`runs-on: windows-2022`).
 |---------------|-------------|
 | `os`          | OS when the job id is not an OS name |
 | `runs-on`     | Runner image |
-| `arch`        | Word or block of architectures (default `x64`) |
+| `arch`        | Word or block of architectures (default: `native`, so `arm64` on macOS) |
 | `split`       | `true` creates one job per arch, named `<job-id>-<arch>` |
 | `host`        | Test host of the job (overrides the top-level `host`) |
 | `if-rule`     | Job condition string, or `manual` (only on manual dispatch or re-run) |
@@ -107,7 +107,7 @@ Settings are not evaluated, so words stay words (`runs-on: windows-2022`).
 | `lib-dir`     | Library directory used by `test/shared` |
 | `lib-var`     | Library path variable used by `test/shared` (`PATH` with pwsh when none) |
 | `native`      | Runner's architecture (Siskin tests of other archs use `siskin-<arch>`) |
-| `siskin-arch` | `arch` input for the install-siskin action |
+| `host-arch`   | `arch` input for the install-siskin or install-rebol action |
 
 Per-OS defaults:
 
@@ -120,7 +120,7 @@ Per-OS defaults:
 | `lib-dir` | `${{ env.SISKIN_INSTALL }}\@ARCH@\bin` | `${{ env.SISKIN_INSTALL }}/@ARCH@/lib` | `${{ env.SISKIN_INSTALL }}/@ARCH@/lib` |
 | `lib-var` | | `LD_LIBRARY_PATH` | `DYLD_LIBRARY_PATH` |
 | `native`  | `x64` | `x64` | `arm64` |
-| `siskin-arch` | | | `aarch64` |
+| `host-arch`   | | | `aarch64` |
 
 ## Test host
 
