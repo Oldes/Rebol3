@@ -49,7 +49,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-static-x64
 
     - name: "[BUILD] Rebol OpenCV static extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --msvc opencv-static-windows-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest --msvc opencv-static-windows-x64.rebx
 
     - name: "[TEST] test.r3"
       run: ./siskin --script test.r3
@@ -59,7 +59,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-shared-x64
 
     - name: "[BUILD] Rebol OpenCV shared extension (using clang)"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ opencv-shared-windows-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest opencv-shared-windows-x64.rebx
 
     - name: "[TEST] test.r3 --shared"
       shell: pwsh
@@ -102,7 +102,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-static-x64
 
     - name: "[BUILD] Rebol OpenCV static extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-static-linux-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-static-linux-x64.rebx
 
     - name: "[TEST] test.r3"
       run: ./siskin --script test.r3
@@ -112,7 +112,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-shared-x64
 
     - name: "[BUILD] Rebol OpenCV shared extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-shared-linux-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-linux-x64.rebx
 
     - name: "[TEST] test.r3 --shared"
       run: LD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/x64/lib ./siskin --script test.r3 --shared
@@ -165,7 +165,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-static-x64
 
     - name: "[BUILD] Rebol OpenCV static extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-static-macos-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-static-macos-x64.rebx
 
     - name: "[TEST] test.r3"
       run: ./siskin-x64 --script test.r3
@@ -175,7 +175,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-shared-x64
 
     - name: "[BUILD] Rebol OpenCV shared extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-shared-macos-x64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-macos-x64.rebx
 
     - name: "[TEST] test.r3 --shared"
       run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/x64/lib ./siskin-x64 --script test.r3 --shared
@@ -222,7 +222,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-static-arm64
 
     - name: "[BUILD] Rebol OpenCV static extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-static-macos-arm64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-static-macos-arm64.rebx
 
     - name: "[TEST] test.r3"
       run: ./siskin --script test.r3
@@ -232,7 +232,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest cmake-opencv-shared-arm64
 
     - name: "[BUILD] Rebol OpenCV shared extension"
-      run: ./siskin Rebol-OpenCV.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip opencv-shared-macos-arm64.rebx
+      run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-macos-arm64.rebx
 
     - name: "[TEST] test.r3 --shared"
       run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/arm64/lib ./siskin --script test.r3 --shared

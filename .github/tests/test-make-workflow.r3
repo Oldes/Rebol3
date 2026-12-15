@@ -68,8 +68,14 @@ gen: func [spec [block!]][make-workflow spec]
 			build "B" %b-@OS@-@ARCH@.rebx "--x"  only linux
 			build/plain "P" %p.rebx              only linux
 		]]
-		--assert did find yml "-o ${{ env.REBOL_MODULES_DIR }}/ --gzip --x b-linux-x64.rebx^/"
-		--assert did find yml "-o ${{ env.REBOL_MODULES_DIR }}/ p.rebx^/"
+		--assert did find yml "run: ./siskin t.nest --gzip --x b-linux-x64.rebx^/"
+		--assert did find yml "run: ./siskin t.nest p.rebx^/"
+	--test-- "build output"
+		yml: gen append copy base [output: %out/ steps: [build "B" %b.rebx only linux]]
+		--assert did find yml "run: ./siskin t.nest -o out/ --gzip b.rebx^/"
+	--test-- "upload without output"
+		yml: gen append copy base [steps: [upload %*.rebx*]]
+		--assert did find yml "path: ${{ env.REBOL_MODULES_DIR }}/*.rebx*^/"
 	--test-- "x64 Siskin only in x64 macOS job with Siskin tests"
 		yml: gen append copy base [steps: [test %t.r3]]
 		--assert 1 = length? collect [parse yml [any [thru "name: siskin-x64" (keep 1)]]]

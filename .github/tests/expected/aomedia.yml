@@ -56,7 +56,7 @@ jobs:
       run: ./siskin Rebol-AOMedia.nest cmake-libaom-static-x64
 
     - name: "[BUILD] Rebol AOMedia extension"
-      run: ./siskin Rebol-AOMedia.nest -o ${{ env.REBOL_MODULES_DIR }}/ --msvc aomedia-windows-x64.rebx
+      run: ./siskin Rebol-AOMedia.nest --msvc aomedia-windows-x64.rebx
 
     - name: "[TEST] ci-test.r3"
       run: ./siskin --script ci-test.r3
@@ -104,7 +104,7 @@ jobs:
       run: ./siskin Rebol-AOMedia.nest cmake-libaom-static-x64
 
     - name: "[BUILD] Rebol AOMedia extension"
-      run: ./siskin Rebol-AOMedia.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip aomedia-linux-x64.rebx
+      run: ./siskin Rebol-AOMedia.nest --gzip aomedia-linux-x64.rebx
 
     - name: "[TEST] ci-test.r3"
       run: ./siskin --script ci-test.r3
@@ -165,7 +165,7 @@ jobs:
       run: ./siskin Rebol-AOMedia.nest cmake-libaom-static-x64
 
     - name: "[BUILD] Rebol AOMedia extension"
-      run: ./siskin Rebol-AOMedia.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip aomedia-macos-x64.rebx
+      run: ./siskin Rebol-AOMedia.nest --gzip aomedia-macos-x64.rebx
 
     - name: "[TEST] ci-test.r3"
       run: ./siskin-x64 --script ci-test.r3
@@ -220,7 +220,7 @@ jobs:
       run: ./siskin Rebol-AOMedia.nest cmake-libaom-static-arm64
 
     - name: "[BUILD] Rebol AOMedia extension"
-      run: ./siskin Rebol-AOMedia.nest -o ${{ env.REBOL_MODULES_DIR }}/ --gzip aomedia-macos-arm64.rebx
+      run: ./siskin Rebol-AOMedia.nest --gzip aomedia-macos-arm64.rebx
 
     - name: "[TEST] ci-test.r3"
       run: ./siskin --script ci-test.r3

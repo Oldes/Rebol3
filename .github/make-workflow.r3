@@ -44,7 +44,8 @@ make-workflow: function/with [
 	values: object [
 		name:   "CI"
 		nest:   none                                ;-- default nest file for lib/build steps
-		output: "${{ env.REBOL_MODULES_DIR }}/"     ;-- build output directory
+		output: none   ;-- build output directory (none: Siskin's default `build/`,
+		               ;-- which is the REBOL_MODULES_DIR used for uploads and tests)
 		on:     [push pull_request [branches: [master]]]
 		jobs:   []
 		steps:  []
@@ -305,7 +306,8 @@ make-workflow: function/with [
 						compose [
 							name: (ajoin ["[BUILD] " title])
 							run:  (ajoin [
-								"./siskin " ctx/nest " -o " ctx/output
+								"./siskin " ctx/nest
+								if ctx/output [ajoin [" -o " ctx/output]]
 								unless find refs 'plain [ajoin [SP job/flags]]
 								if extra [ajoin [SP extra]]
 								SP target
@@ -352,7 +354,7 @@ make-workflow: function/with [
 						suffix: if find refs 'as [take args']
 						path: form first args'
 						unless any [find/match path "./" find/match path "/" find/match path "$"][
-							insert path ctx/output
+							insert path any [ctx/output "${{ env.REBOL_MODULES_DIR }}/"]
 						]
 						compose/deep [
 							uses: (ctx/action-upload)
