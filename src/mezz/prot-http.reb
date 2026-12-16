@@ -1154,7 +1154,8 @@ with cookies-rules: context [
 			]
 			;print [Domain Path Expires mold head attr]
 			;; The Expires attribute indicates the maximum lifetime of the cookie
-			try [Expires: to integer! to-date expires]
+			;; (an unparsable date is ignored, so the cookie becomes a session cookie)
+			if Expires [Expires: attempt [to integer! to-date Expires]]
 			;; the Max-Age attribute has precedence and controls the expiration date of the cookie!
 			if Max-Age [Expires: timestamp + to integer! Max-Age]
 			unless Expires [Expires: timestamp + 3600 append attr 'not-persistent]
