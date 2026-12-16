@@ -163,8 +163,15 @@ make-workflow: function/with [
 		if word? job/if-rule [job/if-rule: if-rules/(job/if-rule)]
 		job/split: did find [true yes on #(true)] job/split
 		job/host: to word! any [job/host ctx/host]
-		unless find [siskin rebol] job/host [fail ["Unknown host:" job/host]]
+		unless find [siskin rebol] job/host [fail ajoin ["Unknown host: " job/host]]
 		job
+	]
+
+	check-id: func [id][
+		unless any [lit-word? :id  ref? :id][
+			fail ajoin ["Step id must be a lit-word or ref (e.g. @name), not: " mold :id]
+		]
+		:id
 	]
 
 	parse-steps: function [
@@ -177,7 +184,7 @@ make-workflow: function/with [
 			refs: either path? cmd [
 				also next to block! cmd  cmd: first cmd
 			][	copy [] ]
-			unless command? cmd [fail ["Unknown workflow step:" mold first spec]]
+			unless command? cmd [fail ajoin ["Unknown workflow step: " mold first spec]]
 			spec: next spec
 			args: copy []
 			mods: copy #[]
@@ -190,6 +197,9 @@ make-workflow: function/with [
 					spec: next spec
 				]
 			]
+			;; ids are written as 'name or @name, so they can't be mixed with keywords
+			if cmd = 'cache [check-id first args]
+			if mods/id [mods/id: form check-id mods/id]
 			append/only result reduce [cmd refs args mods]
 		]
 		result
@@ -236,7 +246,7 @@ make-workflow: function/with [
 				any [find [lib build cache] step/1  find step/2 'shared]
 				allowed? step/4 reduce [os  to word! id]
 			][
-				fail ["Step" mold step/1 "requires the Siskin host (job:" id ")"]
+				fail ajoin ["Step " mold step/1 " requires the Siskin host (job: " id ")"]
 			]
 			if all [not rebol?  step/1 = 'test  not find step/2 'exe][
 				foreach a arch [

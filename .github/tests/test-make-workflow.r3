@@ -61,7 +61,7 @@ gen: func [spec [block!]][make-workflow spec]
 		yml: gen append copy base [steps: [lib "L" %other.nest %cmake-l  only linux]]
 		--assert did find yml "run: ./siskin other.nest cmake-l^/"
 	--test-- "lib after cache is conditional"
-		yml: gen append copy base [steps: [cache foo  lib "L" %cmake-l]]
+		yml: gen append copy base [steps: [cache @foo  lib "L" %cmake-l]]
 		--assert did find yml "if: steps.foo.outputs.cache-hit != 'true'^/"
 	--test-- "build flags"
 		yml: gen append copy base [steps: [
@@ -134,13 +134,22 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml {- name: Plain^/      uses: some/other@v1^/^/}
 	--test-- "id and if modifiers"
 		yml: gen append copy base [steps: [
-			upload %a.rebx id up only linux
-			run "R" "echo" if "always()" id r only linux
-			cache foo id bar only linux
+			upload %a.rebx id @up only linux
+			run "R" "echo" if "always()" id 'r only linux
+			cache @foo id @bar only linux
 		]]
 		--assert did find yml {- id: up^/      uses: actions/upload-artifact@v6^/}
 		--assert did find yml {- name: R^/      id: r^/      if: always()^/      run: echo^/}
 		--assert did find yml {- name: Cache foo install^/      id: bar^/}
+	--test-- "ids must be lit-words or refs"
+		--assert string? gen append copy base [steps: [cache 'foo run "R" "echo" id 'r]]
+		--assert error? try [gen append copy base [steps: [cache foo]]]
+		--assert error? try [gen append copy base [steps: [run "R" "echo" id r]]]
+		--assert error? try [gen append copy base [steps: [cache "foo"]]]
+	--test-- "id named like a keyword"
+		yml: gen append copy base [steps: [cache @test  run "R" "echo" id @skip only linux]]
+		--assert did find yml "id: test^/"
+		--assert did find yml "id: skip^/"
 	--test-- "no trailing whitespace"
 		--assert not find gen load %opencv.reb " ^/"
 	--test-- "unknown step"

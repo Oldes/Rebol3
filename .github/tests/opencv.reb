@@ -20,7 +20,7 @@ jobs: [
 	]
 ]
 steps: [
-	cache  opencv "opencv-5.0.0"
+	cache  @opencv "opencv-5.0.0"
 	lib    "OpenCV static libraries" %cmake-opencv-static-@ARCH@
 	build  "Rebol OpenCV static extension" %opencv-static-@OS@-@ARCH@.rebx
 	test   %test.r3

@@ -37,7 +37,7 @@ jobs: [
 	macos   [arch: [x64 arm64] split: true if-rule: manual]
 ]
 steps: [
-	cache  opencv "opencv-5.0.0"
+	cache  @opencv "opencv-5.0.0"
 	lib    "OpenCV static libraries" %cmake-opencv-static-@ARCH@
 	build  "Rebol OpenCV static extension" %opencv-static-@OS@-@ARCH@.rebx
 	test   %test.r3
@@ -174,7 +174,7 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | Step | Emits |
 |------|-------|
 | `install ["title"] [pkgs]` | The OS-specific install command |
-| `cache id ["key-prefix"]` | `actions/cache` of `SISKIN_INSTALL`, keyed by the prefix (default `id`), OS, job and hash of the nest file |
+| `cache @id ["key-prefix"]` | `actions/cache` of `SISKIN_INSTALL`, keyed by the prefix (default `id`), OS, job and hash of the nest file |
 | `lib "title" [%nest] target` | `./siskin <nest> <target>`. After a `cache` step it runs only on a cache miss |
 | `build "title" target [%file] ["flags"]` | `./siskin <nest> [-o <output>[file]] <job flags> [flags] <target>` (`-o` when `output` or `file` is set; MSVC builds get `-o build/`, as they don't end there by default) |
 | `build/plain "title" target [%file] ["flags"]` | Same as `build`, without the job's default flags |
@@ -212,7 +212,11 @@ Any step may be followed by these modifiers:
 | `skip names` | Do not emit for the given names |
 | `shell word` | Step's shell (for example `bash` or `pwsh`) |
 | `if "condition"` | Step's condition |
-| `id word` | Step's id, so later steps can use its outputs (`${{ steps.<id>.outputs... }}`) |
+| `id @name` | Step's id, so later steps can use its outputs (`${{ steps.<name>.outputs... }}`) |
+
+Step ids (of `cache` and the `id` modifier) are written as a `ref!` (`@brotli`) or a
+`lit-word!` (`'brotli`), so they can't be confused with the dialect's keywords; a plain word
+is an error.
 
 `names` is a word or a block of words matched against the OS (`linux`), the job id
 (`macos-x64`) and OS with arch (`windows-x86`).
@@ -222,7 +226,7 @@ install "For serial port test" [socat] only linux
 test/exe %rebol3-bulk-@OS@-@ARCH@ %./src/tests/run-tests.r3 skip [windows-x86 macos-arm64]
 run "Add NASM to PATH" {echo "C:\Program Files\NASM" >> $env:GITHUB_PATH} only windows
 build/plain "Shared extension (clang)" %opencv-shared-@OS@-@ARCH@.rebx only windows
-upload/as "unsigned" %*.rebx only windows id upload-unsigned
+upload/as "unsigned" %*.rebx only windows id @upload-unsigned
 uses "Sign with SignPath" "signpath/github-action-submit-signing-request@v2" [
 	github-artifact-id: "${{ steps.upload-unsigned.outputs.artifact-id }}"
 	output-artifact-directory: "./signed"

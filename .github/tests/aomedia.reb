@@ -22,7 +22,7 @@ jobs: [
 steps: [
 	install "NASM" [nasm]
 	run "Add NASM to PATH" {echo "C:\Program Files\NASM" >> $env:GITHUB_PATH} only windows
-	cache  libaom
+	cache  @libaom
 	lib    "libaom static library" %cmake-libaom-static-@ARCH@
 	build  "Rebol AOMedia extension" %aomedia-@OS@-@ARCH@.rebx
 	test   %ci-test.r3
