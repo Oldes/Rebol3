@@ -1090,7 +1090,7 @@ sys/make-scheme/with [
 
 
 ;-- Cookies support --
-
+system/options/log/cookies: 0
 with cookies-rules: context [
 	; US-ASCII characters excluding CTLs, whitespace DQUOTE, comma, semicolon, and backslash:
 	cookie-octet: make bitset! #{000000005FF7FFEFFFFFFFF7FFFFFFFE}
