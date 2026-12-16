@@ -82,6 +82,17 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml "run: ./siskin t.nest c.rebx^/"
 		yml: gen append copy base [output: %out/ steps: [build "B" %b.rebx only windows]]
 		--assert did find yml "run: ./siskin t.nest -o out/ --msvc b.rebx^/"
+	--test-- "build output file"
+		yml: gen append copy base [steps: [
+			build "B" %b-@ARCH@ %b-@OS@-@ARCH@.rebx only linux
+			build "C" %c-@ARCH@ %c-@OS@-@ARCH@.rebx "--x" only windows
+			build "D" %d.rebx "--y" only linux
+		]]
+		--assert did find yml "run: ./siskin t.nest -o build/b-linux-x64.rebx --gzip b-x64^/"
+		--assert did find yml "run: ./siskin t.nest -o build/c-windows-x86.rebx --msvc --x c-x86^/"
+		--assert did find yml "run: ./siskin t.nest --gzip --y d.rebx^/"
+		yml: gen append copy base [output: %out/ steps: [build "B" %b %b.rebx only linux]]
+		--assert did find yml "run: ./siskin t.nest -o out/b.rebx --gzip b^/"
 	--test-- "upload without output"
 		yml: gen append copy base [steps: [upload %*.rebx*]]
 		--assert did find yml "path: build/*.rebx*^/"

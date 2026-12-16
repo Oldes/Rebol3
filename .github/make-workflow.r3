@@ -215,7 +215,7 @@ make-workflow: function/with [
 		steps [block!]
 		/local os vars cache-id body cross siskin step cmd refs args mods archs a rebol?
 		       args' fields pkgs title key nest target extra exe scripts script
-		       result run shell lib-dir suffix path command one flags dir
+		       result run shell lib-dir suffix path command one flags dir file
 	][
 		os: job/os
 		vars: make map! 8
@@ -263,7 +263,9 @@ make-workflow: function/with [
 				]
 				unless allowed? mods reduce [os  to word! id  to word! ajoin [os #"-" a]][continue]
 				args': map-each value args [
-					either any-string? value [reword/escape form value vars [#"@" #"@"]][value]
+					either any-string? value [
+						as type? value reword/escape form value vars [#"@" #"@"]
+					][	value ]
 				]
 				fields: switch cmd [
 					install [
@@ -301,8 +303,11 @@ make-workflow: function/with [
 						]
 					]
 					build [
-						;; build "title" target ["extra flags"]
-						set [title target extra] args'
+						;; build "title" target [%output-file] ["extra flags"]
+						set [title target] args'
+						file:  if file?   third  args' [third args']
+						extra: if string? last   args' [last args']
+						if same? extra title [extra: none]
 						flags: ajoin [
 							unless find refs 'plain [ajoin [SP job/flags]]
 							if extra [ajoin [SP extra]]
@@ -315,8 +320,8 @@ make-workflow: function/with [
 								;; directory, so these need the output explicitly
 								if dir: any [
 									ctx/output
-									if find flags "--msvc" [%build/]
-								][	ajoin [" -o " dir] ]
+									if any [file  find flags "--msvc"][%build/]
+								][	ajoin [" -o " dir file] ]
 								flags SP target
 							])
 						]

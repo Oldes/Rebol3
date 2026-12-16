@@ -176,8 +176,8 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | `install ["title"] [pkgs]` | The OS-specific install command |
 | `cache id ["key-prefix"]` | `actions/cache` of `SISKIN_INSTALL`, keyed by the prefix (default `id`), OS, job and hash of the nest file |
 | `lib "title" [%nest] target` | `./siskin <nest> <target>`. After a `cache` step it runs only on a cache miss |
-| `build "title" target ["flags"]` | `./siskin <nest> [-o <output>] <job flags> [flags] <target>` (`-o` when `output` is set; MSVC builds get `-o build/`, as they don't end there by default) |
-| `build/plain "title" target ["flags"]` | Same as `build`, without the job's default flags |
+| `build "title" target [%file] ["flags"]` | `./siskin <nest> [-o <output>[file]] <job flags> [flags] <target>` (`-o` when `output` or `file` is set; MSVC builds get `-o build/`, as they don't end there by default) |
+| `build/plain "title" target [%file] ["flags"]` | Same as `build`, without the job's default flags |
 | `test script ["args"]` | `./siskin --script <script> [args]` (`./rebol3 <script> [args]` with the Rebol host) |
 | `test/exe target script ["args"]` | `./<target> -s <script> [args]` (runs a built executable) |
 | `test/shared script ["args"]` | Same as `test`, with `lib-dir` added to the library path |
@@ -185,6 +185,10 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | `upload/as "suffix" path` | Same, named `<name>-<suffix>-${{github.run_id}}-<job>` |
 | `run "title" "command"` | A custom command (a multi-line string becomes a YAML block) |
 | `uses "title" "owner/action@ref" [inputs]` | Any other action; the optional block gives its `with:` inputs |
+
+The optional `%file` names the build result, so one OS-agnostic nest target can produce
+OS specific files: `build "Extension @ARCH@" %brotli-@ARCH@ %brotli-@OS@-@ARCH@.rebx` gives
+`-o build/brotli-windows-x64.rebx ... brotli-x64`.
 
 A `test` script may also be a block of scripts; one step is emitted for each of them.
 
