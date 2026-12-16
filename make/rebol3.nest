@@ -945,7 +945,7 @@ include-mezz-colors:         [mezz-lib-files:  %mezz/mezz-colors.reb        ]
 include-prot-whois:          [mezz-prot-files: %mezz/prot-whois.reb         ]
 include-prot-mysql:          [mezz-prot-files: %mezz/prot-mysql.reb         ]
 include-prot-daytime:        [mezz-prot-files: %mezz/prot-daytime.reb       ]
-include-prot-https:          [mezz-prot-files: %mezz/prot-http.reb :include-prot-tls]
+include-prot-https:          [mezz-prot-files: %mezz/prot-http.reb :include-mezz-date :include-prot-tls]
 include-prot-tls: [
 	:include-cryptography
 	mezz-lib-files:  %mezz/codec-utc-time.reb
@@ -997,7 +997,6 @@ include-rebol-core: [
 	:include-codec-tar
 	:include-codec-json
 
-	:include-mezz-date
 	:include-new-console
 
 	:include-codec-rebin
