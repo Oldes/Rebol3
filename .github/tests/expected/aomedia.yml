@@ -15,6 +15,12 @@ on:
   pull_request:
     branches:
       - master
+    paths-ignore:
+      - "**.md"
+      - LICENSE*
+      - .gitignore
+      - .gitattributes
+      - .editorconfig
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:

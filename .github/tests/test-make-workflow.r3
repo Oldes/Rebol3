@@ -21,6 +21,25 @@ gen: func [spec [block!]][make-workflow spec]
 	]
 ===end-group===
 
+===start-group=== "Triggers"
+	--test-- "paths-ignore by default"
+		yml: gen [on: [push pull_request [branches: [main]]] jobs: [linux []]]
+		--assert 2 = length? collect [parse yml [any [thru "    paths-ignore:^/      - ^"**.md^"^/      - LICENSE*^/" (keep 1)]]]
+		--assert did find yml "      - .gitattributes^/      - .editorconfig^/"
+	--test-- "not with own paths or paths-ignore"
+		yml: gen [on: [push [paths: [%src/**]] pull_request [paths-ignore: [%docs/**]]] jobs: [linux []]]
+		--assert not find yml "**.md"
+		--assert did find yml "    paths-ignore:^/      - docs/**^/"
+	--test-- "event without body"
+		yml: gen [on: [push] jobs: [linux []]]
+		--assert did find yml "  push:^/    paths-ignore:^/"
+	--test-- "custom and disabled ignore"
+		yml: gen [ignore: [%README.md] jobs: [linux []]]
+		--assert did find yml "    paths-ignore:^/      - README.md^/  pull_request:"
+		yml: gen [ignore: [] jobs: [linux []]]
+		--assert not find yml "paths-ignore"
+===end-group===
+
 ===start-group=== "YAML quoting"
 	yml: gen [
 		on: [push [paths: [%src/** "!src/tests/**" "**.js" "a: b" {"q" \}]]]

@@ -54,6 +54,7 @@ and `steps` blocks are dialects and are **not** evaluated.
 | `nest`            | `none`                             | Nest file used by `lib`, `build` and `cache` |
 | `output`          | `none`                             | Output directory for `build` and `upload` (none: Siskin's default `build/`) |
 | `on`              | `[push pull_request [branches: [master]]]` | Triggers                             |
+| `ignore`          | `[%**.md %LICENSE* %.gitignore %.gitattributes %.editorconfig]` | Files whose changes don't trigger push/pull_request runs |
 | `jobs`            | `[]`                               | Jobs (see below)                             |
 | `steps`           | `[]`                               | Steps shared by all jobs (see below)         |
 | `action-checkout` | `"actions/checkout@v5"`            |                                              |
@@ -80,6 +81,12 @@ on: [
 Each setting is emitted as a YAML list. Values are quoted automatically when YAML
 requires it (for example `"!src/tests/**"` or `"**.js"`).
 `workflow_dispatch` (manual run) is always added.
+
+A `push` or `pull_request` event without its own `paths` or `paths-ignore` gets
+`paths-ignore` with the `ignore` files, so editing only README (or other Markdown files,
+the license, Git or editor settings) does not start a run. GitHub does not allow both `paths` and
+`paths-ignore` for one event; an event with `paths` runs only for the listed paths anyway.
+Set `ignore: []` to disable it.
 
 ## Jobs
 

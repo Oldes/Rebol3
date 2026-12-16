@@ -47,6 +47,9 @@ make-workflow: function/with [
 		output: none   ;-- build output directory (none: Siskin's default `build/`;
 		               ;-- MSVC builds, which don't end there, get `-o build/`)
 		on:     [push pull_request [branches: [master]]]
+		;; files whose changes don't start push/pull_request runs (used for events
+		;; without own `paths` or `paths-ignore`; set to [] to disable)
+		ignore: [%**.md %LICENSE* %.gitignore %.gitattributes %.editorconfig]
 		jobs:   []
 		steps:  []
 		action-checkout: "actions/checkout@v5"
@@ -134,20 +137,33 @@ make-workflow: function/with [
 		parse triggers [any [
 			set event word! (append events event)
 			| set body block! (
-				foreach event events [
-					emit-line ["  " event #":"]
-					foreach [key list] body [
-						emit-line ["    " to word! key #":"]
-						foreach item to block! list [
-							emit-line ["      - " yaml-str item]
-						]
-					]
-				]
+				foreach event events [emit-event event body]
 				clear events
 			)
 		]]
-		foreach event events [emit-line ["  " event #":"]] ;-- events without body
+		foreach event events [emit-event event []] ;-- events without body
 	]
+
+	emit-event: function [event [word!] body [block!]][
+		;; changes only in files like README don't start push/pull_request runs
+		;; (GitHub doesn't allow `paths` and `paths-ignore` for the same event)
+		if all [
+			find [push pull_request] event
+			not empty? ctx/ignore
+			not find body quote paths:
+			not find body quote paths-ignore:
+		][
+			body: append copy body reduce [quote paths-ignore: ctx/ignore]
+		]
+		emit-line ["  " event #":"]
+		foreach [key list] body [
+			emit-line ["    " to word! key #":"]
+			foreach item to block! list [
+				emit-line ["      - " yaml-str item]
+			]
+		]
+	]
+
 
 	;-- Spec processing ----------------------------------------------------
 	make-job: function [
