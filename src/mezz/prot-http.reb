@@ -30,6 +30,10 @@ REBOL [
 	exports: [set-cookies get-cookies]
 ]
 
+;; No traces by default...
+system/options/log/http:
+system/options/log/cookies: 0
+
 sync-op: func [port body /local header state][
 	;; a port closed by a previous sync operation (or left with an error) must be reopened
 	if any [error? port/state  all [object? port/state  port/state/state = 'closing]][port/state: none]
@@ -1090,7 +1094,6 @@ sys/make-scheme/with [
 
 
 ;-- Cookies support --
-system/options/log/cookies: 0
 with cookies-rules: context [
 	; US-ASCII characters excluding CTLs, whitespace DQUOTE, comma, semicolon, and backslash:
 	cookie-octet: make bitset! #{000000005FF7FFEFFFFFFFF7FFFFFFFE}
