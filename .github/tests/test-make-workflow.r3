@@ -114,6 +114,22 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml "path: ./a-*.exe^/"
 		--assert did find yml "name: T-v-${{github.run_id}}-linux^/"
 		--assert did find yml "path: ./v.obu^/"
+	--test-- "uses"
+		yml: gen append copy base [steps: [
+			uses "Sign" "some/action@v2" [token: "${{ secrets.T }}" wait: true dir: "./signed"] only linux
+			uses "Plain" "some/other@v1" only linux
+		]]
+		--assert did find yml {- name: Sign^/      uses: some/action@v2^/      with:^/        token: ${{ secrets.T }}^/        wait: true^/        dir: ./signed^/}
+		--assert did find yml {- name: Plain^/      uses: some/other@v1^/^/}
+	--test-- "id and if modifiers"
+		yml: gen append copy base [steps: [
+			upload %a.rebx id up only linux
+			run "R" "echo" if "always()" id r only linux
+			cache foo id bar only linux
+		]]
+		--assert did find yml {- id: up^/      uses: actions/upload-artifact@v6^/}
+		--assert did find yml {- name: R^/      id: r^/      if: always()^/      run: echo^/}
+		--assert did find yml {- name: Cache foo install^/      id: bar^/}
 	--test-- "no trailing whitespace"
 		--assert not find gen load %opencv.reb " ^/"
 	--test-- "unknown step"

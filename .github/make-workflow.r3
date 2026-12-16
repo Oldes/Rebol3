@@ -96,8 +96,8 @@ make-workflow: function/with [
 	if-rules: #[
 		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 	]
-	commands:  [install cache lib build test upload run]
-	modifiers: [only skip shell if]
+	commands:  [install cache lib build test upload run uses]
+	modifiers: [only skip shell if id]
 	command?:  func [value][
 		any [
 			all [word? :value find commands value]
@@ -371,6 +371,15 @@ make-workflow: function/with [
 							]
 						]
 					]
+					uses [
+						;; uses "title" "owner/action@ref" [inputs]
+						set [title command] args'
+						compose/only [
+							name: (title)
+							uses: (command)
+							with: (if block? last args' [last args'])
+						]
+					]
 					run [
 						set [title command] args'
 						compose [name: (title) run: (command)]
@@ -436,10 +445,16 @@ EOF}
 		buffer [string!] fields [block!] mods [map! none!]
 		/local pos prefix key value k v line
 	][
-		if all [mods mods/if  not find fields quote if:][insert fields reduce [quote if: mods/if]]
-		if all [mods mods/shell][
-			either pos: find fields quote shell: [pos/2: mods/shell][
-				insert fields reduce [quote shell: mods/shell]
+		;; modifiers replace existing fields or are added after the step's name
+		;; (in reverse order, so the result is: name, id, if, shell)
+		if mods [
+			foreach [key value] [shell: (mods/shell) if: (mods/if) id: (mods/id)][
+				unless value: do value [continue]
+				either pos: find fields key [pos/2: value][
+					pos: any [find/tail fields quote name:  fields]
+					unless head? pos [pos: next pos]
+					insert pos reduce [key value]
+				]
 			]
 		]
 		;; steps are separated by an empty line

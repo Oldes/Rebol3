@@ -184,6 +184,7 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | `upload path` | `actions/upload-artifact` named `<name>-${{github.run_id}}-<job>` |
 | `upload/as "suffix" path` | Same, named `<name>-<suffix>-${{github.run_id}}-<job>` |
 | `run "title" "command"` | A custom command (a multi-line string becomes a YAML block) |
+| `uses "title" "owner/action@ref" [inputs]` | Any other action; the optional block gives its `with:` inputs |
 
 A `test` script may also be a block of scripts; one step is emitted for each of them.
 
@@ -207,6 +208,7 @@ Any step may be followed by these modifiers:
 | `skip names` | Do not emit for the given names |
 | `shell word` | Step's shell (for example `bash` or `pwsh`) |
 | `if "condition"` | Step's condition |
+| `id word` | Step's id, so later steps can use its outputs (`${{ steps.<id>.outputs... }}`) |
 
 `names` is a word or a block of words matched against the OS (`linux`), the job id
 (`macos-x64`) and OS with arch (`windows-x86`).
@@ -216,6 +218,11 @@ install "For serial port test" [socat] only linux
 test/exe %rebol3-bulk-@OS@-@ARCH@ %./src/tests/run-tests.r3 skip [windows-x86 macos-arm64]
 run "Add NASM to PATH" {echo "C:\Program Files\NASM" >> $env:GITHUB_PATH} only windows
 build/plain "Shared extension (clang)" %opencv-shared-@OS@-@ARCH@.rebx only windows
+upload/as "unsigned" %*.rebx only windows id upload-unsigned
+uses "Sign with SignPath" "signpath/github-action-submit-signing-request@v2" [
+	github-artifact-id: "${{ steps.upload-unsigned.outputs.artifact-id }}"
+	output-artifact-directory: "./signed"
+] only windows if "github.event_name != 'pull_request'"
 ```
 
 ## Examples and tests
