@@ -275,6 +275,10 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml "    if: github.event_name != 'pull_request'^/    runs-on: windows-latest^/"
 		--assert did find yml "uses: signpath/github-action-submit-signing-request@v2^/"
 		--assert did find yml "name: T-signed-${{github.run_id}}-windows^/"
+	--test-- "uploads overwrite (re-runs keep the run_id)"
+		yml: sgen [jobs: [windows []] steps: [upload/as "x" %*.txt  upload %*.rebx  sign []]]
+		--assert 4 = length? split yml "overwrite: true"
+		--assert did find yml "        path: ./signed/*.rebx^/        overwrite: true^/"
 	--test-- "sign without upload fails"
 		--assert error? try [sgen [jobs: [windows []] steps: [sign []]]]
 	--test-- "Rebol host"

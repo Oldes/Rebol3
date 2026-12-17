@@ -203,6 +203,9 @@ OS specific files: `build "Extension @ARCH@" %brotli-@ARCH@ %brotli-@OS@-@ARCH@.
 
 A `test` script may also be a block of scripts; one step is emitted for each of them.
 
+Every upload has `overwrite: true`: re-running a job keeps the run's `run_id`, so the
+artifact name already exists and the upload would otherwise fail.
+
 An `upload` path is relative to `output` (or `build/` when not set)
 unless it starts with `./`, `/` or `$`.
 

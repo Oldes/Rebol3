@@ -56,6 +56,7 @@ jobs:
       with:
         name: Rebol CI-${{github.run_id}}-windows
         path: ./rebol3-*.exe
+        overwrite: true
 
   linux:
     runs-on: ubuntu-latest
@@ -88,6 +89,7 @@ jobs:
       with:
         name: Rebol CI-${{github.run_id}}-linux
         path: ./rebol3-*.gz
+        overwrite: true
 
   macos:
     if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
@@ -123,4 +125,5 @@ jobs:
       with:
         name: Rebol CI-${{github.run_id}}-macos
         path: ./rebol3-*.gz
+        overwrite: true
 

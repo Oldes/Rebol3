@@ -71,11 +71,13 @@ jobs:
       with:
         name: Rebol-AOMedia CI-${{github.run_id}}-windows
         path: build/*.rebx*
+        overwrite: true
 
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-AOMedia CI-video-${{github.run_id}}-windows
         path: ./video.obu
+        overwrite: true
 
   linux:
     runs-on: ubuntu-latest
@@ -119,11 +121,13 @@ jobs:
       with:
         name: Rebol-AOMedia CI-${{github.run_id}}-linux
         path: build/*.rebx*
+        overwrite: true
 
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-AOMedia CI-video-${{github.run_id}}-linux
         path: ./video.obu
+        overwrite: true
 
   #----------------------------------------------------------------------
   # Build macOS only on manual request
@@ -180,11 +184,13 @@ jobs:
       with:
         name: Rebol-AOMedia CI-${{github.run_id}}-macos-x64
         path: build/*.rebx*
+        overwrite: true
 
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-AOMedia CI-video-${{github.run_id}}-macos-x64
         path: ./video.obu
+        overwrite: true
 
   #----------------------------------------------------------------------
   # Build macOS only on manual request
@@ -235,9 +241,11 @@ jobs:
       with:
         name: Rebol-AOMedia CI-${{github.run_id}}-macos-arm64
         path: build/*.rebx*
+        overwrite: true
 
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-AOMedia CI-video-${{github.run_id}}-macos-arm64
         path: ./video.obu
+        overwrite: true
 

@@ -439,6 +439,8 @@ make-workflow: function/with [
 							with: [
 								name: (ajoin [ctx/name #"-" if suffix [ajoin [suffix #"-"]] "${{github.run_id}}-" id])
 								path: (path)
+								;; re-runs keep the run_id, so the name already exists
+								overwrite: true
 							]
 						]
 					]
@@ -554,6 +556,7 @@ EOF}
 			with: [
 				name: (ajoin [ctx/name "-signed-${{github.run_id}}-" job-id])
 				path: (path)
+				overwrite: true
 			]
 		] none
 		emit-line ""
