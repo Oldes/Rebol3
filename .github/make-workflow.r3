@@ -71,7 +71,7 @@ make-workflow: function/with [
 			flags:   "--msvc"
 			ext:     "exe"
 			install: "choco install @PKGS@ --no-progress"
-			lib-dir: "${{ env.SISKIN_INSTALL }}\@ARCH@\bin"
+			lib-dir: "${{ env.SISKIN_INSTALL }}\shared\@ARCH@\bin"
 			native:  x64         ;-- runner's architecture
 		]
 		linux: #[
@@ -79,7 +79,7 @@ make-workflow: function/with [
 			flags:   "--gzip"
 			ext:     "gz"
 			install: "sudo apt-get update && sudo apt-get install -y @PKGS@"
-			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
+			lib-dir: "${{ env.SISKIN_INSTALL }}/shared/@ARCH@/lib"
 			lib-var: "LD_LIBRARY_PATH"
 			native:  x64
 		]
@@ -88,7 +88,7 @@ make-workflow: function/with [
 			flags:   "--gzip"
 			ext:     "gz"
 			install: "brew install @PKGS@"
-			lib-dir: "${{ env.SISKIN_INSTALL }}/@ARCH@/lib"
+			lib-dir: "${{ env.SISKIN_INSTALL }}/shared/@ARCH@/lib"
 			lib-var: "DYLD_LIBRARY_PATH"
 			native:  arm64
 			host-arch: "aarch64" ;-- arch of the installed Siskin/Rebol host

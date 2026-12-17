@@ -70,7 +70,7 @@ jobs:
     - name: "[TEST] test.r3 --shared"
       shell: pwsh
       run: |
-        $env:PATH = "${{ env.SISKIN_INSTALL }}\x64\x64\vc17\bin;$env:PATH"
+        $env:PATH = "${{ env.SISKIN_INSTALL }}\shared\x64\x64\vc17\bin;$env:PATH"
         ./siskin --script test.r3 --shared
 
     - uses: actions/upload-artifact@v6
@@ -121,7 +121,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-linux-x64.rebx
 
     - name: "[TEST] test.r3 --shared"
-      run: LD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/x64/lib ./siskin --script test.r3 --shared
+      run: LD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/shared/x64/lib ./siskin --script test.r3 --shared
 
     - uses: actions/upload-artifact@v6
       with:
@@ -184,7 +184,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-macos-x64.rebx
 
     - name: "[TEST] test.r3 --shared"
-      run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/x64/lib ./siskin-x64 --script test.r3 --shared
+      run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/shared/x64/lib ./siskin-x64 --script test.r3 --shared
 
     - uses: actions/upload-artifact@v6
       with:
@@ -241,7 +241,7 @@ jobs:
       run: ./siskin Rebol-OpenCV.nest --gzip opencv-shared-macos-arm64.rebx
 
     - name: "[TEST] test.r3 --shared"
-      run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/arm64/lib ./siskin --script test.r3 --shared
+      run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/shared/arm64/lib ./siskin --script test.r3 --shared
 
     - uses: actions/upload-artifact@v6
       with:

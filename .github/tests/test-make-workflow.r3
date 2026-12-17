@@ -135,10 +135,14 @@ gen: func [spec [block!]][make-workflow spec]
 		yml: gen append copy base [steps: [test [%a.r3 %b.r3] "-v" only linux]]
 		--assert did find yml "run: ./siskin --script a.r3 -v^/"
 		--assert did find yml "run: ./siskin --script b.r3 -v^/"
+	--test-- "shared test on Linux and macOS"
+		yml: gen append copy base [steps: [test/shared %t.r3 "--shared" skip windows]]
+		--assert did find yml "run: LD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/shared/x64/lib ./siskin --script t.r3 --shared^/"
+		--assert did find yml "run: DYLD_LIBRARY_PATH=${{ env.SISKIN_INSTALL }}/shared/arm64/lib ./siskin --script t.r3 --shared^/"
 	--test-- "shared test on Windows uses pwsh"
 		yml: gen append copy base [steps: [test/shared %t.r3 only windows]]
 		--assert did find yml "shell: pwsh^/"
-		--assert did find yml {$env:PATH = "${{ env.SISKIN_INSTALL }}\x86\bin;$env:PATH"}
+		--assert did find yml {$env:PATH = "${{ env.SISKIN_INSTALL }}\shared\x86\bin;$env:PATH"}
 	--test-- "upload paths"
 		yml: gen append copy base [output: %./ steps: [upload %a-*.@EXT@  upload/as "v" %./v.obu  only linux]]
 		--assert did find yml "path: ./a-*.exe^/"

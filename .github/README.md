@@ -124,7 +124,7 @@ Per-OS defaults:
 | `flags`   | `--msvc` | `--gzip` | `--gzip` |
 | `ext`     | `exe` | `gz` | `gz` |
 | `install` | `choco install @PKGS@ --no-progress` | `sudo apt-get update && sudo apt-get install -y @PKGS@` | `brew install @PKGS@` |
-| `lib-dir` | `${{ env.SISKIN_INSTALL }}\@ARCH@\bin` | `${{ env.SISKIN_INSTALL }}/@ARCH@/lib` | `${{ env.SISKIN_INSTALL }}/@ARCH@/lib` |
+| `lib-dir` | `${{ env.SISKIN_INSTALL }}\shared\@ARCH@\bin` | `${{ env.SISKIN_INSTALL }}/shared/@ARCH@/lib` | `${{ env.SISKIN_INSTALL }}/shared/@ARCH@/lib` |
 | `lib-var` | | `LD_LIBRARY_PATH` | `DYLD_LIBRARY_PATH` |
 | `native`  | `x64` | `x64` | `arm64` |
 | `host-arch`   | | | `aarch64` |

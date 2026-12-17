@@ -11,7 +11,8 @@ on: [
 jobs: [
 	windows [
 		runs-on: windows-2022
-		lib-dir: "${{ env.SISKIN_INSTALL }}\@ARCH@\@ARCH@\vc17\bin"
+		;; OpenCV installs Windows DLLs into its own <arch>/vc17/ subfolders
+		lib-dir: "${{ env.SISKIN_INSTALL }}\shared\@ARCH@\@ARCH@\vc17\bin"
 	]
 	linux [runs-on: ubuntu-latest]
 	macos [
