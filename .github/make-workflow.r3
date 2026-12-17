@@ -59,6 +59,18 @@ make-workflow: function/with [
 		;; may be set instead, e.g. "oldes/install-rebol@v3.18.0"
 		action-siskin:   "oldes/install-siskin@latest"
 		action-rebol:    "oldes/install-rebol@latest"
+		;; Code signing (`sign` step), done in a separate job, so the
+		;; uploaded artifact is already listed by GitHub when SignPath
+		;; looks for it (from the same job it sometimes wasn't found)
+		action-sign:     "signpath/github-action-submit-signing-request@v2"
+		sign-runs-on:    "ubuntu-latest"
+		;; inputs used by every `sign` step; the step's own block adds or overrides
+		sign-inputs: [
+			api-token:           "${{ secrets.SIGNPATH_API_TOKEN }}"
+			organization-id:     "${{ vars.SIGNPATH_ORGANIZATION_ID }}"
+			project-slug:        "${{ vars.SIGNPATH_PROJECT_SLUG }}"
+			wait-for-completion: true
+		]
 		;; Test host: 'siskin (Siskin builder, which also contains Rebol/Core)
 		;; or 'rebol (only Rebol is installed; for projects without a build)
 		host:   'siskin
@@ -99,7 +111,7 @@ make-workflow: function/with [
 	if-rules: #[
 		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 	]
-	commands:  [install cache lib build test upload run uses]
+	commands:  [install cache lib build test upload sign run uses]
 	modifiers: [only skip shell if id]
 	command?:  func [value][
 		any [
@@ -242,6 +254,7 @@ make-workflow: function/with [
 		/local os vars cache-id body cross siskin step cmd refs args mods archs a rebol?
 		       args' fields pkgs title key nest target extra exe scripts script
 		       result run shell lib-dir suffix path command one flags dir file
+		       names i sign-at upload-at upload-id signed-path sign-inputs
 	][
 		os: job/os
 		vars: make map! 8
@@ -275,7 +288,27 @@ make-workflow: function/with [
 		]
 		cross: unique cross
 
+		;; `sign` signs the artifact of the last `upload` before it, so find
+		;; both; that upload needs an id to pass its artifact-id to the sign job
+		sign-at: upload-at: upload-id: none
+		names: reduce [os  to word! id  to word! ajoin [os #"-" first arch]]
+		repeat i length? steps [
+			step: steps/:i
+			if all [
+				none? sign-at
+				find [upload sign] step/1
+				allowed? step/4 names
+			][
+				either step/1 = 'sign [sign-at: i][upload-at: i]
+			]
+		]
+		if all [sign-at  none? upload-at][
+			fail ajoin ["Step sign requires a preceding upload (job: " id ")"]
+		]
+
+		i: 0
 		foreach step steps [
+			i: i + 1
 			set [cmd refs args mods] step
 			;; steps using @ARCH@ and Siskin tests are repeated for each job's architecture
 			archs: either any [
@@ -394,6 +427,13 @@ make-workflow: function/with [
 						unless any [find/match path "./" find/match path "/" find/match path "$"][
 							insert path any [ctx/output %build/]
 						]
+						if all [sign-at  i = upload-at][
+							mods: copy mods
+							unless mods/id [mods/id: "upload-unsigned"]
+							upload-id: mods/id
+							;; signed files keep their names, only the directory changes
+							signed-path: join %./signed/ second split-path to file! path
+						]
 						compose/deep [
 							uses: (ctx/action-upload)
 							with: [
@@ -401,6 +441,11 @@ make-workflow: function/with [
 								path: (path)
 							]
 						]
+					]
+					sign [
+						;; sign [inputs]  - emitted later as a separate job
+						sign-inputs: either sign-inputs: find args' block! [first sign-inputs][[]]
+						none
 					]
 					uses [
 						;; uses "title" "owner/action@ref" [inputs]
@@ -416,6 +461,7 @@ make-workflow: function/with [
 						compose [name: (title) run: (command)]
 					]
 				]
+				unless fields [continue]  ;-- `sign` emits nothing into this job
 				;; `test` produces a block of steps (one per script)
 				either block? first fields [
 					foreach one fields [emit-step body one mods]
@@ -431,6 +477,10 @@ make-workflow: function/with [
 		emit-line ["  " id #":"]
 		if job/if-rule [emit-line ["    if: " yaml-str job/if-rule]]
 		emit-line ["    runs-on: " job/runs-on]
+		if upload-id [
+			emit-line "    outputs:"
+			emit-line ["      artifact-id: ${{ steps." upload-id ".outputs.artifact-id }}"]
+		]
 		emit-line "    steps:"
 		emit-step out [name: "Checkout repository" uses: (ctx/action-checkout)] none
 		if rebol? [
@@ -441,6 +491,7 @@ make-workflow: function/with [
 			] none
 			append out body
 			emit-line ""
+			if upload-id [emit-sign-job id sign-inputs signed-path]
 			exit
 		]
 		emit-step out compose/deep/only [
@@ -468,6 +519,43 @@ REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
 EOF}
 		] none
 		append out body
+		emit-line ""
+		if upload-id [emit-sign-job id sign-inputs signed-path]
+	]
+
+	emit-sign-job: func [
+		"Emit a job signing the artifact uploaded by the job `job-id`"
+		job-id [string!] inputs [block!] path [file!]
+		/local fields key value pos
+	][
+		fields: copy ctx/sign-inputs
+		foreach [key value] inputs [
+			either pos: find/skip fields key 2 [pos/2: value][
+				append fields reduce [key value]
+			]
+		]
+		append fields compose [
+			github-artifact-id: (ajoin ["${{ needs." job-id ".outputs.artifact-id }}"])
+			output-artifact-directory: "./signed"
+		]
+		emit-line ["  " job-id "-sign:"]
+		emit-line ["    needs: " job-id]
+		;; signing secrets are not available for pull requests from forks
+		emit-line ["    if: " yaml-str "github.event_name != 'pull_request'"]
+		emit-line ["    runs-on: " ctx/sign-runs-on]
+		emit-line "    steps:"
+		emit-step out compose/only [
+			name: "Sign with SignPath"
+			uses: (ctx/action-sign)
+			with: (fields)
+		] none
+		emit-step out compose/deep [
+			uses: (ctx/action-upload)
+			with: [
+				name: (ajoin [ctx/name "-signed-${{github.run_id}}-" job-id])
+				path: (path)
+			]
+		] none
 		emit-line ""
 	]
 

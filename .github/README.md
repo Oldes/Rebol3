@@ -63,6 +63,9 @@ and `steps` blocks are dialects and are **not** evaluated.
 | `host`            | `'siskin`                          | Test host: `'siskin` or `'rebol` (see below) |
 | `action-siskin`   | `"oldes/install-siskin@latest"`    | `@latest` or an exact version, e.g. `@v0.23.6` |
 | `action-rebol`    | `"oldes/install-rebol@latest"`     | `@latest` or an exact version, e.g. `@v3.18.0` |
+| `action-sign`     | `"signpath/github-action-submit-signing-request@v2"` | Action used by `sign` |
+| `sign-runs-on`    | `"ubuntu-latest"`                  | Runner of the sign jobs |
+| `sign-inputs`     | SignPath `api-token`, `organization-id`, `project-slug` (from secrets/vars), `wait-for-completion: true` | Inputs of every `sign` step |
 
 ## Triggers (`on`)
 
@@ -192,6 +195,7 @@ Values containing `@` must be written as `file!` or `string!`. A word like
 | `upload/as "suffix" path` | Same, named `<name>-<suffix>-${{github.run_id}}-<job>` |
 | `run "title" "command"` | A custom command (a multi-line string becomes a YAML block) |
 | `uses "title" "owner/action@ref" [inputs]` | Any other action; the optional block gives its `with:` inputs |
+| `sign [inputs]` | Signs the artifact of the last `upload` before it with SignPath, in a separate job (see below) |
 
 The optional `%file` names the build result, so one OS-agnostic nest target can produce
 OS specific files: `build "Extension @ARCH@" %brotli-@ARCH@ %brotli-@OS@-@ARCH@.rebx` gives
@@ -208,6 +212,29 @@ on a Siskin of the tested arch. For an arch other than the runner's `native` one
 that arch as `siskin-<arch>` (install-siskin `arch`: `x86`, `x86_64`, `aarch64`)
 and the test runs with it. Archs excluded by `only`/`skip` install nothing.
 In a job with more archs, the arch is added to the test name: `[TEST] test.r3 (x86)`.
+
+### Signing
+
+`sign` adds a job `<job>-sign` that runs after the job (`needs:`), signs the artifact of
+the last `upload` before the `sign` step and uploads the result as
+`<name>-signed-${{github.run_id}}-<job>`. Signing runs in its own job, because SignPath
+sometimes didn't find an artifact uploaded in the same job.
+
+- The signed upload gets the id `upload-unsigned` unless it has its own `id`, and the job
+  passes its `artifact-id` to the sign job as an output.
+- The step's block adds inputs to `sign-inputs` or overrides them, e.g.
+  `sign [signing-policy-slug: "test-signing" artifact-configuration-slug: "windows-rebx"]`.
+- The sign job runs only for events other than `pull_request` (signing secrets are not
+  available to pull requests from forks).
+- `sign` without a preceding `upload` in the job is an error.
+
+```rebol
+upload/as "unsigned" %*.rebx only windows
+sign [
+	signing-policy-slug:         "test-signing"
+	artifact-configuration-slug: "windows-rebx"
+] only windows
+```
 
 ### Modifiers
 

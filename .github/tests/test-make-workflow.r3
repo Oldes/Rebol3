@@ -222,6 +222,66 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert error? try [gen [host: 'foo jobs: [linux []]]]
 ===end-group===
 
+===start-group=== "Sign"
+	sbase: [name: "T" nest: %t.nest on: [push]]
+	sgen: func [spec][gen append copy/deep sbase spec]
+	--test-- "no sign: no sign job, no outputs, no default id"
+		yml: sgen [jobs: [windows []] steps: [upload/as "unsigned" %*.rebx id 'up  upload %*.rebx*]]
+		--assert not find yml "-sign:"
+		--assert not find yml "outputs:"
+		--assert not find yml "upload-unsigned"
+		--assert did find yml "- id: up^/"
+	--test-- "default upload id and job output"
+		yml: sgen [jobs: [windows []] steps: [
+			upload %*.rebx
+			sign [project-slug: other signing-policy-slug: release]
+		]]
+		--assert did find yml "- id: upload-unsigned"
+		--assert did find yml "    outputs:^/      artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}^/"
+		--assert did find yml "  windows-sign:^/    needs: windows^/"
+		--assert did find yml "github-artifact-id: ${{ needs.windows.outputs.artifact-id }}"
+		--assert did find yml "path: ./signed/*.rebx^/"
+	--test-- "sign inputs override defaults"
+		--assert did find yml "project-slug: other^/"
+		--assert did find yml "signing-policy-slug: release^/"
+		--assert not find yml "vars.SIGNPATH_PROJECT_SLUG"
+		--assert did find yml "api-token: ${{ secrets.SIGNPATH_API_TOKEN }}^/"
+	--test-- "upload with own id"
+		yml: sgen [jobs: [windows []] steps: [upload %*.rebx id @up  sign []]]
+		--assert did find yml "artifact-id: ${{ steps.up.outputs.artifact-id }}"
+		--assert not find yml "upload-unsigned"
+	--test-- "split jobs get own sign jobs; defaults stay unchanged"
+		yml: sgen [jobs: [windows [arch: [x64 x86] split: yes]] steps: [upload %*.rebx  sign [project-slug: other]]]
+		--assert did find yml "  windows-x64-sign:^/    needs: windows-x64^/"
+		--assert did find yml "  windows-x86-sign:^/    needs: windows-x86^/"
+		--assert 3 = length? split yml "github-artifact-id:"
+		yml: sgen [jobs: [windows []] steps: [upload %*.rebx  sign []]]
+		--assert did find yml "project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}^/"
+	--test-- "only the last upload before sign is signed"
+		yml: sgen [jobs: [windows []] steps: [
+			upload/as "a" %*.txt
+			upload/as "b" %*.rebx
+			sign []
+			upload/as "c" %*.zip
+		]]
+		--assert did find yml "- id: upload-unsigned^/      uses: actions/upload-artifact@v6^/      with:^/        name: T-b-"
+		--assert 2 = length? split yml "id: upload-unsigned"
+	--test-- "sign limited by only"
+		yml: sgen [jobs: [windows [] linux []] steps: [upload %*.rebx  sign [] only windows]]
+		--assert not find yml "linux-sign:"
+		--assert 2 = length? split yml "outputs:"
+	--test-- "sign job settings"
+		yml: sgen [sign-runs-on: "windows-latest" jobs: [windows []] steps: [upload %*.rebx  sign []]]
+		--assert did find yml "    if: github.event_name != 'pull_request'^/    runs-on: windows-latest^/"
+		--assert did find yml "uses: signpath/github-action-submit-signing-request@v2^/"
+		--assert did find yml "name: T-signed-${{github.run_id}}-windows^/"
+	--test-- "sign without upload fails"
+		--assert error? try [sgen [jobs: [windows []] steps: [sign []]]]
+	--test-- "Rebol host"
+		yml: sgen [host: 'rebol jobs: [linux []] steps: [upload %*.r3  sign []]]
+		--assert did find yml "  linux-sign:^/"
+===end-group===
+
 ===start-group=== "Command line"
 	r3:     to-local-file system/options/boot
 	script: to-local-file clean-path %../make-workflow.r3
