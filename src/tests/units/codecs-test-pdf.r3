@@ -679,6 +679,27 @@ two)
 		p: decode 'pdf bin
 		--assert p/objects/2x0 = src/objects/2x0
 		--assert 1 = select p/objects/3x0 to ref! "A B"
+	--test-- "encode non-ASCII text as UTF-16BE"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 reduce [
+					"Ahoj"
+					to string! #{C48D}       ;; č
+					to string! #{C4A8}       ;; Ĩ  (UTF-16BE 0128 contains `(` byte)
+					to string! #{F09F9880}   ;; 😀 (surrogate pair)
+					to string! #{C48D0A5C}   ;; č, LF and backslash
+				]
+			]
+		]
+		bin: encode 'pdf src
+		--assert did find bin #{28 FEFF 01 5C72 29}          ;; (č), 0D byte escaped as \r
+		--assert did find bin #{28 FEFF 01 5C28 29}          ;; (Ĩ) with escaped `(` byte
+		--assert did find bin #{28 FEFF D83D DE00 29}        ;; (😀)
+		--assert did find bin #{28 FEFF 01 5C72 00 5C6E 00 5C5C 29} ;; (č\n\\)
+		p: decode 'pdf bin
+		--assert p/objects/2x0 = src/objects/2x0
 	===end-group===
 ]
 

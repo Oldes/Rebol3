@@ -361,12 +361,16 @@ emit-block: func[val [block!]][
 	out: insert out #"]"
 ]
 emit-string: func[val [any-string!]][
+	unless ascii? val [
+		;; text with non-ASCII chars is stored as UTF-16BE with BOM
+		val: join #{FEFF} iconv/to to binary! val 'UTF-8 'UTF-16BE
+	]
 	out: insert out #"("
 	parse val [
 		any [
 			  s: some ch_str-valid e: (out: insert/part out s e)
 			| 1 skip s: ( 
-				out: insert out select #[
+				out: insert out select [
 					#"^/" "\n"
 					#"^M" "\r"
 					#"^-" "\t"
@@ -375,7 +379,7 @@ emit-string: func[val [any-string!]][
 					#"("  "\("
 					#")"  "\)"
 					#"\"  "\\"
-				] s/-1
+				] to char! s/-1
 			)
 		]
 	]
