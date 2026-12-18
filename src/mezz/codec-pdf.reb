@@ -39,8 +39,7 @@ ch_str-valid:     #(bitset! not #{00EC000000C0000000000008})          ;complemen
 ch_sp:            #(bitset! #{0040000080})                            ;charset " ^-"
 ch_newline:       #(bitset! #{0024})                                  ;charset CRLF
 ch_spnl:          #(bitset! #{806C000080})                            ;charset "^@ ^-^/^L^M"
-ch_hex:           #(bitset! #{000000000000FFC07FFFFFE07FFFFFE0})      ;charset [#"0" - #"9" #"a" - #"z" #"A" - #"Z"]
-ch_hex-str:       #(bitset! #{006400008000FFC07FFFFFE07FFFFFE0})      ;union union ch_hex sp ch_newline
+ch_hex:           #(bitset! #{000000000000FFC07E0000007E})            ;charset [#"0" - #"9" #"a" - #"f" #"A" - #"F"]
 ch_str:           #(bitset! not #{0000000000C0000000000008})          ;complement charset "\()"
 ch_str-esc:       #(bitset! #{0000000000C0000000000008220228})        ;charset "nrtbf()\"
 ch_not-hash:      #(bitset! not #{0000000010})                        ;complement charset "#"
@@ -63,7 +62,16 @@ rl_name:    [#"/" copy value any ch_name         (
 	value: to ref! dehex/escape value #"#"
 	try [value: to word! value]
 )]
-rl_hex-str: [#"<" copy value any ch_hex-str #">" (value: debase value 16)]
+rl_hex-str: [
+	#"<" (value: make binary! 32)
+	any [copy c some ch_hex (append value c) | some ch_spnl] ; white-space is ignored
+	#">"
+	(
+		; missing last digit is assumed to be 0
+		if odd? length? value [append value #"0"]
+		value: debase value 16
+	)
+]
 
 rl_str: [
 	some ch_str

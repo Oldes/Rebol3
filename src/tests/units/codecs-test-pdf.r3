@@ -831,6 +831,14 @@ endobj
 		--assert 'Name = o/B
 		--assert [1 2 3] = o/C
 		--assert [4] = p/objects/2x0
+	--test-- "decode hex strings"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A <ABC> /B <a b^@c^Ld> /C <1>>>^/endobj}
+		o: p/objects/1x0
+		--assert #{ABC0} = o/A  ;; missing last digit is 0
+		--assert #{ABCD} = o/B
+		--assert #{10}   = o/C
+	--test-- "decode invalid hex string"
+		--assert none? decode 'pdf pdf-bin {1 0 obj^/<</A <ABCG>>>^/endobj}
 	===end-group===
 ]
 
