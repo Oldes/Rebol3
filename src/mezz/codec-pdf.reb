@@ -434,7 +434,7 @@ get-xref-count: function[xrefs n][
 
 emit-stream: func[obj [object!] /local data][
 	unless find obj 'spec [
-		put obj 'spec #[Length: 0]
+		put obj 'spec copy #[Length: 0]
 	]
 	data: any [obj/data #{}]
 	unless any [           ; don't use compression 
@@ -652,7 +652,7 @@ register-codec [
 		]
 		trailer: select pdf 'trailer
 		unless trailer [
-			put pdf 'trailer trailer: #[Info: #(none) Root: #(none)]
+			put pdf 'trailer trailer: copy #[Info: #(none) Root: #(none)]
 		]
 		unless root: trailer/Root [
 			log-trace 'PDF "Trying to locate `Catalog` in PDF objects."

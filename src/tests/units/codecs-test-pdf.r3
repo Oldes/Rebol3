@@ -491,6 +491,40 @@ two)
 		--assert o/B = "D:20210932"
 		--assert o/C = "D:2021091625"
 		--assert o/D = 16-Sep-2021/0:00+2:00
+	--test-- "encode does not share trailer between calls"
+		src: object [
+			objects: #[1x0 #[Type: Catalog]]
+		]
+		--assert binary? encode 'pdf src
+		;; second document without a Catalog must not reuse the previous Root
+		src: object [
+			objects: #[1x0 #[Type: Pages Count: 0]]
+		]
+		--assert none? encode 'pdf src
+	--test-- "encode does not share stream spec between objects"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 make object! [data: append/dup copy "" "Hello " 100]
+			]
+		]
+		--assert binary? encode 'pdf src
+		--assert 'FlateDecode = src/objects/2x0/spec/Filter
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 make object! [data: "Hello"]
+				3x0 make object! [data: "Hi"]
+			]
+		]
+		--assert binary? bin: encode 'pdf src
+		--assert not same? src/objects/2x0/spec src/objects/3x0/spec
+		--assert none? src/objects/2x0/spec/Filter
+		p: decode 'pdf bin
+		--assert #{48656C6C6F} = p/objects/2x0/data
+		--assert #{4869} = p/objects/3x0/data
 	===end-group===
 ]
 
