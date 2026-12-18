@@ -465,6 +465,32 @@ two)
 			error? e: try [encode 'pdf src]
 			e/id = 'invalid-type
 		]
+	--test-- "decode partial dates"
+		p: decode 'pdf pdf-bin {1 0 obj^/<<
+/A (D:2021)
+/B (D:202109)
+/C (D:20210916)
+/D (D:2021091612)
+/E (D:2021-0916)
+>>^/endobj}
+		o: p/objects/1x0
+		--assert o/A = 1-Jan-2021/0:00
+		--assert o/B = 1-Sep-2021/0:00
+		--assert o/C = 16-Sep-2021/0:00
+		--assert o/D = 16-Sep-2021/12:00
+		--assert o/E = "D:2021-0916" ;; not a valid date, so a string
+	--test-- "decode invalid dates as strings"
+		p: decode 'pdf pdf-bin {1 0 obj^/<<
+/A (D:20211301)
+/B (D:20210932)
+/C (D:2021091625)
+/D (D:20210916+02'00')
+>>^/endobj}
+		o: p/objects/1x0
+		--assert o/A = "D:20211301"
+		--assert o/B = "D:20210932"
+		--assert o/C = "D:2021091625"
+		--assert o/D = 16-Sep-2021/0:00+2:00
 	===end-group===
 ]
 

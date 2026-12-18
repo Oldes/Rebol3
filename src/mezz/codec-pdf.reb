@@ -95,16 +95,20 @@ rl_str: [
 rl_date: [
 	"(D:"
 		copy year 4 ch_number
-		(month: day: #"1" hour: minute: second: #"0")
+		;; defaults must be binary like the copied values, so `rejoin` result is binary
+		(month: day: to binary! "01" hour: minute: second: to binary! "00")
 		opt [copy month  2 ch_number]
 		opt [copy day    2 ch_number]
 		opt [copy hour   2 ch_number]
 		opt [copy minute 2 ch_number]
 		opt [copy second 2 ch_number]
-		(
-			value: to date! to string! rejoin [
-				day #"-" month #"-" year #"/"
-				hour #":" minute #":" second
+		;; invalid date fails, so the value is decoded as a string
+		if (
+			date? value: try [
+				to date! to string! rejoin [
+					day #"-" month #"-" year #"/"
+					hour #":" minute #":" second
+				]
 			]
 		)
 		opt [
