@@ -839,6 +839,19 @@ endobj
 		--assert #{10}   = o/C
 	--test-- "decode invalid hex string"
 		--assert none? decode 'pdf pdf-bin {1 0 obj^/<</A <ABCG>>>^/endobj}
+	--test-- "decode object at exact xref offset"
+		;; the xref entry of object 1 points into stream data (not reached by the sequential scan)
+		;; and the byte before it is not a white-space, so it is loaded only with the exact offset
+		obj1: "1 0 obj (A) endobj^/"
+		obj2: "2 0 obj<</Length 19>>stream^/"
+		ofs: 9 + (length? obj1) + (length? obj2) + 1
+		body: ajoin [
+			obj1 obj2 "X1 0 obj (B) endobj^/endstream^/endobj^/"
+			"xref^/0 2^/0000000000 65535 f ^/" pad/with ofs -10 #"0" " 00000 n ^/"
+			"trailer^/<</Size 2>>^/startxref^/0"
+		]
+		p: decode 'pdf pdf-bin body
+		--assert "B" = p/objects/1x0
 	===end-group===
 ]
 

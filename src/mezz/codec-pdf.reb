@@ -652,7 +652,7 @@ register-codec [
 		if not empty? pdf/referencies [
 			foreach [ofs id type] pdf/referencies [
 				if type = #"n" [
-					parse (skip data ofs - 1) rl_import-object
+					parse (skip data ofs) rl_import-object ; offsets are 0-based
 				]
 			]
 		]
