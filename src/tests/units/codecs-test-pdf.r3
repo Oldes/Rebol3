@@ -886,6 +886,29 @@ endobj
 		--assert #{48656C6C6F} = p/objects/2x0/data
 		--assert [1] = p/objects/3x0
 		--assert #{4869} = p/objects/4x0/data
+	--test-- "decode linearized with first page and main XRef streams"
+		;; the first page XRef stream has Root and Info, the main one (at offset /T) only Size
+		xref1: #{01 0009 00}
+		xref2: #{01 0009 00}
+		obj1: "1 0 obj<</Linearized 1/T 0000>>endobj^/"
+		obj2: join #{} reduce [
+			ajoin ["2 0 obj<</Type/XRef/Size 10/Index[1 1]/W[1 2 1]/Root 3 0 R/Info 4 0 R/Prev 999/Length " length? xref1 ">>stream^/"]
+			xref1 "^/endstream^/endobj^/"
+			"3 0 obj<</Type/Catalog>>endobj^/"
+			"4 0 obj<</Title (T)>>endobj^/"
+		]
+		obj9: join #{} reduce [
+			ajoin ["9 0 obj<</Type/XRef/Size 11/Index[1 1]/W[1 2 1]/Length " length? xref2 ">>stream^/"]
+			xref2 "^/endstream^/endobj"
+		]
+		;; offset of the main XRef stream
+		ofs: 9 + (length? obj1) + (length? obj2)
+		replace obj1 "/T 0000" join "/T " pad/with ofs -4 #"0"
+		p: decode 'pdf pdf-bin join #{} reduce [obj1 obj2 obj9]
+		--assert p/trailer/Size = 11  ;; from the main XRef stream
+		--assert p/trailer/Root = 3x0 ;; kept from the first page XRef stream
+		--assert p/trailer/Info = 4x0
+		--assert p/trailer/Prev = 999
 	===end-group===
 ]
 

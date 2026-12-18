@@ -575,6 +575,12 @@ decode-xref: func[value /local a b c inp index f1 f2 f3 type trailer][
 		foreach key [Type W Index Length Filter DecodeParms][
 			remove/key trailer key
 		]
+		; keep keys from a previously read trailer (linearized files have the first page one)
+		if map? pdf/trailer [
+			foreach [key val] pdf/trailer [
+				unless select/case trailer key [put trailer key val]
+			]
+		]
 		pdf/trailer: trailer
 	]
 ]
