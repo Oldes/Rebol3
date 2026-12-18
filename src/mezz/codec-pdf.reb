@@ -3,10 +3,13 @@ REBOL [
 	name:    pdf
 	type:    module
 	options: [delay]
-	version: 0.1.0
+	version: 0.2.0
 	file:    https://raw.githubusercontent.com/Oldes/Rebol3/master/src/mezz/codec-pdf.reb
-	author: "Oldes"
-	history: [16-Sep-2021 "Oldes" {Initial version - raw PDF data de/encode}]
+	author: @Oldes
+	history: [
+		16-Sep-2021 @Oldes {Initial version - raw PDF data de/encode}
+		18-Dec-2026 @Oldes {Fixes from AI assisted code review (Claude Opus 5.5)}
+	]
 	notes: {
 		The codec is so far able to decode PDF's Carousel Object Structure into Rebol structure.
 		https://web.archive.org/web/20121205012515/http://jimpravetz.com/blog/2012/12/in-defense-of-cos/
