@@ -310,8 +310,6 @@ decompress-obj: func[obj [object!] /local p][
 				try [
 					obj/data: decompress skip obj/data 2 'deflate
 					obj/spec/Filter: none
-					obj/spec/Length: length? obj/data 
-
 					if all [
 						p: obj/spec/DecodeParms
 						p/Predictor = 12
@@ -319,6 +317,9 @@ decompress-obj: func[obj [object!] /local p][
 					][
 						obj/data: unfilter obj/data p/Columns
 					]
+					; parameters are not valid without the filter
+					obj/spec/DecodeParms: none
+					obj/spec/Length: length? obj/data
 				]
 			]
 		]

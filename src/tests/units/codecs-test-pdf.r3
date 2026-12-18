@@ -540,6 +540,29 @@ two)
 		--assert bin1 = bin2
 		p: decode 'pdf bin2
 		--assert (to binary! append/dup copy "" "Hello " 100) = decompress skip p/objects/2x0/data 2 'deflate
+	--test-- "decompress-obj removes DecodeParms"
+		decompress-obj: :system/modules/pdf/decompress-obj
+		bin: compress "Hello" 'zlib
+		obj: make object! [
+			spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms #[Columns: 5]]
+			data: bin
+		]
+		decompress-obj obj
+		--assert #{48656C6C6F} = obj/data
+		--assert none? obj/spec/Filter
+		--assert none? obj/spec/DecodeParms
+		--assert 5 = obj/spec/Length
+		if value? 'unfilter [
+			;; PNG predictor (Up filter); Length must be of the unfiltered data
+			bin: compress #{020102 020101} 'zlib
+			obj: make object! [
+				spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms #[Predictor: 12 Columns: 2]]
+				data: bin
+			]
+			decompress-obj obj
+			--assert none? obj/spec/DecodeParms
+			--assert obj/spec/Length = length? obj/data
+		]
 	===end-group===
 ]
 
