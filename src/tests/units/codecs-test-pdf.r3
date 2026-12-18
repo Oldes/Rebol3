@@ -552,17 +552,6 @@ two)
 		--assert none? obj/spec/Filter
 		--assert none? obj/spec/DecodeParms
 		--assert 5 = obj/spec/Length
-		if value? 'unfilter [
-			;; PNG predictor (Up filter); Length must be of the unfiltered data
-			bin: compress #{020102 020101} 'zlib
-			obj: make object! [
-				spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms #[Predictor: 12 Columns: 2]]
-				data: bin
-			]
-			decompress-obj obj
-			--assert none? obj/spec/DecodeParms
-			--assert obj/spec/Length = length? obj/data
-		]
 	--test-- "encode trailer Size, Prev and XRefStm"
 		src: object [
 			trailer: #[Root: 1x0 Size: 100 Prev: 1234 XRefStm: 5678]
@@ -753,6 +742,41 @@ two)
 		--assert [1x0 3x0 4x0] = keys-of p/objects
 		--assert 1 = p/objects/3x0/X
 		--assert [1 2] = p/objects/4x0
+	--test-- "decompress-obj with not supported predictor"
+		decompress-obj: :system/modules/pdf/decompress-obj
+		bin: compress #{0102 0304} 'zlib
+		obj: make object! [
+			spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms #[Predictor: 2 Columns: 2]]
+			data: bin
+		]
+		decompress-obj obj
+		;; TIFF predictor is not supported, so the object is not modified
+		--assert bin = obj/data
+		--assert 'FlateDecode = obj/spec/Filter
+		--assert #[Predictor: 2 Columns: 2] = obj/spec/DecodeParms
+	--test-- "decompress-obj with PNG predictors"
+		either value? 'unfilter [
+			;; 2 rows of 2 bytes, each with the Up filter type byte
+			foreach predictor [10 11 12 13 14 15][
+				bin: compress #{02 0102  02 0101} 'zlib
+				obj: make object! [
+					spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms make map! reduce ['Predictor predictor 'Columns 2]]
+					data: bin
+				]
+				decompress-obj obj
+				--assert #{0102 0203} = obj/data
+				--assert none? obj/spec/DecodeParms
+				--assert 4 = obj/spec/Length
+			]
+			;; 2 colors, 8 bits; 1 column = 2 bytes per row and 2 bytes per pixel (Sub filter)
+			bin: compress #{01 0102  01 0304} 'zlib
+			obj: make object! [
+				spec: make map! reduce ['Length length? bin 'Filter 'FlateDecode 'DecodeParms #[Predictor: 12 Colors: 2 Columns: 1]]
+				data: bin
+			]
+			decompress-obj obj
+			--assert #{0102 0304} = obj/data
+		][	print "^-`unfilter` is not available!" ]
 	===end-group===
 ]
 

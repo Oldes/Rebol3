@@ -315,7 +315,7 @@ rl_pdf_body: [
 ]
 
 
-decompress-obj: func[obj [object!] /local spec filter parms p][
+decompress-obj: func[obj [object!] /local spec filter parms predictor colors bpc columns data][
 	spec: obj/spec
 	filter: spec/Filter
 	parms:  spec/DecodeParms
@@ -324,25 +324,33 @@ decompress-obj: func[obj [object!] /local spec filter parms p][
 		filter: first filter
 		parms: either block? parms [first parms][parms]
 	]
-	if filter = 'FlateDecode [
-		try [
-			obj/data: decompress skip obj/data 2 'deflate
-			if all [
-				p: parms
-				p/Predictor = 12
-				integer? p/Columns
-			][
-				obj/data: unfilter obj/data p/Columns
-			]
-			; remove the used filter and its parameters (not valid without the filter)
-			either all [block? spec/Filter 1 < length? spec/Filter][
-				spec/Filter: copy next spec/Filter
-				spec/DecodeParms: if block? spec/DecodeParms [copy next spec/DecodeParms]
-			][
-				spec/Filter: spec/DecodeParms: none
-			]
-			spec/Length: length? obj/data
+	if filter <> 'FlateDecode [exit]
+	predictor: 1
+	if map? parms [
+		predictor: any [parms/Predictor 1]
+		colors:    any [parms/Colors 1]
+		bpc:       any [parms/BitsPerComponent 8]
+		columns:   any [parms/Columns 1]
+	]
+	; only PNG predictors are supported, with other the data are kept untouched
+	unless any [predictor = 1  all [predictor >= 10 predictor <= 15]][exit]
+	try [
+		data: decompress skip obj/data 2 'deflate
+		if predictor >= 10 [
+			; PNG predictors have the filter type stored in the first byte of each row
+			data: unfilter/skip data
+				(colors * bpc * columns + 7) >> 3  ; bytes per row
+				max 1 (colors * bpc) >> 3          ; bytes per pixel
 		]
+		obj/data: data
+		; remove the used filter and its parameters (not valid without the filter)
+		either all [block? spec/Filter 1 < length? spec/Filter][
+			spec/Filter: copy next spec/Filter
+			spec/DecodeParms: if block? spec/DecodeParms [copy next spec/DecodeParms]
+		][
+			spec/Filter: spec/DecodeParms: none
+		]
+		spec/Length: length? obj/data
 	]
 ]
 
