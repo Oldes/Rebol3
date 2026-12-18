@@ -609,6 +609,40 @@ two)
 		src: copy bin
 		decode 'pdf bin
 		--assert bin = src
+	--test-- "decode XRef stream (linearized)"
+		;; entries: free; object 1 at offset 9; object 3 in object stream 5 at index 1
+		xref: #{00 0000 FF  01 0009 00  02 0005 01}
+		bin: pdf-bin join #{} reduce [
+			"1 0 obj<</Linearized 1/T 0>>endobj^/"
+			ajoin [
+				"2 0 obj<</Type/XRef/Size 3/Index[0 3]/W[1 2 1]/Root 1 0 R/Info 4 0 R"
+				"/ID[<AB><CD>]/Encrypt 9 0 R/Prev 100/Length " length? xref ">>stream^/"
+			]
+			xref
+			"^/endstream^/endobj"
+		]
+		p: decode 'pdf bin
+		--assert p/referencies = [
+			0 255 #"f"
+			9 0   #"n"
+			5 1   #"c"
+		]
+		--assert p/trailer = #[Size: 3 Root: 1x0 Info: 4x0 ID: [#{AB} #{CD}] Encrypt: 9x0 Prev: 100]
+		;; stream data are not modified
+		--assert xref = p/objects/2x0/data
+	--test-- "decode XRef stream with zero width type field"
+		xref: #{0009 00  0020 00}
+		bin: pdf-bin join #{} reduce [
+			"1 0 obj<</Linearized 1/T 0>>endobj^/"
+			ajoin ["2 0 obj<</Type/XRef/Size 3/Index[1 2]/W[0 2 1]/Root 1 0 R/Length " length? xref ">>stream^/"]
+			xref
+			"^/endstream^/endobj"
+		]
+		p: decode 'pdf bin
+		--assert p/referencies = [
+			9  0 #"n"
+			32 0 #"n"
+		]
 	===end-group===
 ]
 

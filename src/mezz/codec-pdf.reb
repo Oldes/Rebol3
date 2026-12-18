@@ -493,7 +493,7 @@ build-pdf-tree: function[
 ]
 
 
-decode-xref: func[value /local a b c inp index xref f1 f2 f3][
+decode-xref: func[value /local a b c inp index f1 f2 f3 type trailer][
 	if all [
 		object? value
 		value/spec/Type = 'XRef
@@ -506,28 +506,29 @@ decode-xref: func[value /local a b c inp index xref f1 f2 f3][
 		]
 		
 		set [a b c] value/spec/W
-		inp: value/data
+		inp: copy value/data ; copy, because `take` would modify the stream data
 		foreach [id sz] index [
 			loop sz [
-				f1: to integer! take/part inp a
+				; when the first field width is 0, the type is 1
+				f1: either a = 0 [1][to integer! take/part inp a]
 				f2: to integer! take/part inp b
 				f3: to integer! take/part inp c
-
-				append pdf/referencies new-line reduce [
-					as-pair id either f1 = 2 [0][f3]
-					f1 f2
-				] true
-				++ id
+				; using the same layout as entries from the cross-reference table:
+				;   type 0: next free object number, generation, #"f"
+				;   type 1: offset, generation, #"n"
+				;   type 2: object stream number, index in the stream, #"c"
+				if type: pick [#"f" #"n" #"c"] f1 + 1 [
+					repend pdf/referencies [f2 f3 type]
+				]
 			]
 		]
-		;? inp
 
-		pdf/trailer: make map! reduce/no-set [
-			Size: value/spec/Size
-			Root: value/spec/Root
-			Info: value/spec/Info
-			ID:   value/spec/ID
+		; the stream dictionary is also the trailer (without stream specific keys)
+		trailer: copy value/spec
+		foreach key [Type W Index Length Filter DecodeParms][
+			remove/key trailer key
 		]
+		pdf/trailer: trailer
 	]
 ]
 
