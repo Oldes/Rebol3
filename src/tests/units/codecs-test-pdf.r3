@@ -157,7 +157,7 @@ b
 		--assert p/file-size = 39
 		--assert none? p/trailer
 		--assert none? p/startxref
-		--assert empty? p/referencies
+		--assert empty? p/references
 		--assert [1x0] = keys-of p/objects
 	--test-- "names"
 		p: decode 'pdf pdf-bin {1 0 obj^/<</A /Name /B /N#41x /C /A#20B>>^/endobj}
@@ -368,7 +368,7 @@ two)
 		--assert p/version = "1.3"
 		--assert p/trailer/Root = 1x0
 		--assert p/startxref = ((index? find bin "xref") - 1)
-		--assert p/referencies = [
+		--assert p/references = [
 			0 65535 #"f"
 			16 0 #"n"
 			49 0 #"n"
@@ -611,7 +611,7 @@ two)
 			"^/endstream^/endobj"
 		]
 		p: decode 'pdf bin
-		--assert p/referencies = [
+		--assert p/references = [
 			0 255 #"f"
 			9 0   #"n"
 			5 1   #"c"
@@ -628,7 +628,7 @@ two)
 			"^/endstream^/endobj"
 		]
 		p: decode 'pdf bin
-		--assert p/referencies = [
+		--assert p/references = [
 			9  0 #"n"
 			32 0 #"n"
 		]
@@ -645,7 +645,7 @@ two)
 		p: decode 'pdf bin
 		--assert p/startxref = 40
 		--assert p/trailer = #[Size: 3 Root: 1x0 ID: [#{AB} #{CD}]]
-		--assert p/referencies = [
+		--assert p/references = [
 			0  255 #"f"
 			9  0   #"n"
 			40 0   #"n"
@@ -938,6 +938,10 @@ startxref
 		--assert -0.5 = o/B
 		--assert 12x0 = o/C
 		--assert [1 2.0] = o/D
+	--test-- "decode result has references field"
+		p: decode 'pdf pdf-bin {1 0 obj<</A 1>>endobj}
+		--assert block? p/references
+		--assert none? in p 'referencies
 	===end-group===
 ]
 

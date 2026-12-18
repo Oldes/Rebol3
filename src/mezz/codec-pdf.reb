@@ -257,7 +257,7 @@ rl_xref: [
 				o: transcode/one o
 				g: transcode/one g
 				t: to char! t
-				repend pdf/referencies [o g t]
+				repend pdf/references [o g t]
 			)
 		]
 	]
@@ -554,7 +554,7 @@ decode-xref: func[value /local a b c inp index f1 f2 f3 type trailer][
 				;   type 1: offset, generation, #"n"
 				;   type 2: object stream number, index in the stream, #"c"
 				if type: pick [#"f" #"n" #"c"] f1 + 1 [
-					repend pdf/referencies [f2 f3 type]
+					repend pdf/references [f2 f3 type]
 				]
 			]
 		]
@@ -591,7 +591,7 @@ register-codec [
 			file-size:   length? data
 			trailer:     none
 			objects:     copy #[]
-			referencies: copy  []
+			references:  copy  []
 			startxref:   none
 		]
 
@@ -603,7 +603,7 @@ register-codec [
 			return none
 		]
 		value: stream: bytes: obj-id: ref-id: none ; release internal values
-		new-line/all/skip pdf/referencies true 3 ; prettifies the block
+		new-line/all/skip pdf/references true 3 ; prettifies the block
 		;? pdf halt
 		keys: keys-of pdf/objects
 		if all [
@@ -646,8 +646,8 @@ register-codec [
 				(decode-xref value)
 			]
 		]
-		if not empty? pdf/referencies [
-			foreach [ofs id type] pdf/referencies [
+		if not empty? pdf/references [
+			foreach [ofs id type] pdf/references [
 				if type = #"n" [
 					parse (skip data ofs) rl_import-object ; offsets are 0-based
 				]

@@ -29,7 +29,7 @@ save %copy.pdf pdf               ;; or: write %copy.pdf encode 'pdf pdf
 | `file-size`   | `integer!`       | Size of the input in bytes |
 | `trailer`     | `map!` or `none` | Trailer dictionary; from the last update section, or from the cross-reference stream |
 | `objects`     | `map!`           | Indirect objects keyed by `pair!` (object number × generation), like `12x0` |
-| `referencies` | `block!`         | Cross-reference entries, three values each (see below) |
+| `references`  | `block!`         | Cross-reference entries, three values each (see below) |
 | `startxref`   | `integer!` or `none` | Offset from the last `startxref` |
 
 On a parse failure, `decode` logs an error and returns `none`.
