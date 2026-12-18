@@ -25,7 +25,7 @@ REBOL [
 system/options/log/pdf: 3
 
 ;- locals:
-pdf: out: value: stream: obj-id: ref-id: c: n1: n2: o: g: t: x: s: e:
+pdf: out: value: stream: obj-id: ref-id: c: n: n1: n2: o: g: t: x: s: e:
 bytes: end: len: year: month: day: hour: minute: second: z: none
 
 sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
@@ -34,6 +34,7 @@ sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
 ;; not using construction syntax for bitsets for higher backwards compatibility
 rl_newline: [CRLF | LF | CR]
 ch_number:        to bitset! #{000000000000FFC0}                    ;charset "0123456789"
+ch_octal:         to bitset! #{000000000000FF}                      ;charset "01234567"
 ch_delimiter:     to bitset! #{0000000004C1000A0000001400000014}    ;charset "()<>[]{}/%"
 ch_str-valid:     to bitset! [not #{00EC000000C0000000000008}]      ;complement charset "^/^M^-^H^L()\"
 ch_sp:            to bitset! #{0040000080}                          ;charset " ^-"
@@ -67,7 +68,7 @@ rl_hex-str: [#"<" copy value any ch_hex-str #">" (value: debase value 16)]
 rl_str: [
 	some ch_str
 	| #"(" while rl_str #")" ;@@ using `while` instead of `any` because `remove` would fail!
-	| remove "\^/"
+	| remove [#"\" rl_newline] ; line continuation
 	| change [#"\" copy c 1 ch_str-esc] (
 		select [
 			#"n" #"^/"
@@ -80,17 +81,13 @@ rl_str: [
 			#"\" #"\"
 		] to char! c
 	)
-	| change [#"\" copy c 3 ch_number] (
-		to char! (
-		   ((to integer! c/1 - 48) << 6)
-		 + ((to integer! c/2 - 48) << 3)
-		 + ((to integer! c/3 - 48))) 
+	| change [#"\" copy c 1 3 ch_octal] (
+		; octal code is a byte value (high-order overflow is ignored)
+		n: 0
+		foreach d c [n: (n << 3) + d - 48]
+		append make binary! 1 n and 255
 	)
-	| change [#"\" copy c 2 ch_number] (
-		to char! (
-		   ((to integer! c/1 - 48) << 3)
-		 + ((to integer! c/2 - 48))) 
-	)
+	| remove #"\" ; unknown escape, the backslash is ignored
 ]
 rl_date: [
 	"(D:"
@@ -124,11 +121,20 @@ rl_date: [
 		]
 	#")"
 ]
+rl_str-raw: [
+	; matches a string content without modifying the input
+	some ch_str
+	| #"(" any rl_str-raw #")"
+	| #"\" skip
+]
 rl_string:  [
 	#"("
-	copy value while rl_str ;@@ using `while` instead of `any` by purpose mentioned in `rl_str`
+	copy value any rl_str-raw
 	#")"
-	(value: to string! value)
+	; resolve escapes in the copy, so the source data are not modified
+	(parse value [while rl_str]) ;@@ using `while` instead of `any` by purpose mentioned in `rl_str`
+	; text which is not valid UTF-8 (like encryption keys) is kept as binary
+	(value: any [attempt [to string! value] value])
 ]
 rl_ref-id: [
 	copy n1 some ch_number some ch_sp

@@ -579,6 +579,36 @@ two)
 		--assert p/trailer/Root = 1x0
 		;; source trailer is not modified
 		--assert src/trailer = #[Root: 1x0 Size: 100 Prev: 1234 XRefStm: 5678]
+	--test-- "decode literal string escapes"
+		p: decode 'pdf pdf-bin {1 0 obj^/<<
+/A (\0\1\12)
+/B (\18\0019)
+/C (\x\y\ z)
+/D (one\^M^/two\^Mthree)
+/E (\376\377\000A\000B)
+/F (\101\1012)
+/G (\501)
+>>^/endobj}
+		o: p/objects/1x0
+		--assert "^@^A^/" = o/A
+		--assert "^A8^A9" = o/B
+		--assert "xy z" = o/C
+		--assert "onetwothree" = o/D
+		--assert "AB" = o/E ;; UTF-16BE with BOM
+		--assert "AA2" = o/F
+		--assert "A" = o/G  ;; high-order overflow ignored
+	--test-- "decode literal string with bytes not valid as UTF-8"
+		p: decode 'pdf pdf-bin join #{} [
+			{1 0 obj^/<</O (\341\342) /U (} #{E1E2} {)>>^/endobj}
+		]
+		o: p/objects/1x0
+		--assert #{E1E2} = o/O
+		--assert #{E1E2} = o/U
+	--test-- "decode does not modify the input"
+		bin: pdf-bin {1 0 obj^/<</A (a\(b\)c\\d\n\101\^/) /B (D:2021)>>^/endobj}
+		src: copy bin
+		decode 'pdf bin
+		--assert bin = src
 	===end-group===
 ]
 
