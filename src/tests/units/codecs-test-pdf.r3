@@ -643,6 +643,25 @@ two)
 			9  0 #"n"
 			32 0 #"n"
 		]
+	--test-- "decode XRef stream only (not linearized)"
+		;; offset of object 2 = 9 bytes of the header + length of object 1
+		obj1: "1 0 obj<</Type/Catalog>>endobj^/"
+		xref: #{00 0000 FF  01 0009 00  01 0028 00}
+		bin: pdf-bin join #{} reduce [
+			obj1
+			ajoin ["2 0 obj<</Type/XRef/Size 3/W[1 2 1]/Root 1 0 R/ID[<AB><CD>]/Length " length? xref ">>stream^/"]
+			xref
+			ajoin ["^/endstream^/endobj^/startxref^/" 9 + length? obj1]
+		]
+		p: decode 'pdf bin
+		--assert p/startxref = 40
+		--assert p/trailer = #[Size: 3 Root: 1x0 ID: [#{AB} #{CD}]]
+		--assert p/referencies = [
+			0  255 #"f"
+			9  0   #"n"
+			40 0   #"n"
+		]
+		--assert [1x0 2x0] = keys-of p/objects
 	===end-group===
 ]
 

@@ -596,6 +596,17 @@ register-codec [
 				any rl_import-object
 			]
 		]
+		if all [
+			none? pdf/trailer
+			integer? pdf/startxref
+		][
+			; PDF 1.5+ may use only a cross-reference stream (without trailer dictionary)
+			parse skip data pdf/startxref [
+				any ch_spnl
+				rl_obj
+				(decode-xref value)
+			]
+		]
 		if not empty? pdf/referencies [
 			foreach [ofs id type] pdf/referencies [
 				if type = #"n" [
