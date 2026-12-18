@@ -418,6 +418,14 @@ Rebol [
 		    utc: 8-Apr-2020
 		    julian: 2458948.0
 		]
+	--test-- "query time fields of a date without time"
+		d: 1-Jan-2000
+		--assert none? query d 'time
+		--assert none? query d 'hour
+		--assert none? query d 'zone
+		--assert [time: #(none) day: 1] = query d [time day]
+		--assert [#(none) 2000] = query d [:second :year]
+		--assert error? try [query d 'foo]
 
 ===end-group===
 

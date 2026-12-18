@@ -854,6 +854,11 @@ system/schemes/http/spec/timeout: 30
 		set-cookies "value-test2.example" "t= x ;Path=/docs"
 		--assert none? get-cookies "value-test2.example" "/"
 		--assert "t=x" == get-cookies "value-test2.example" "/docs"
+
+	--test-- "cookie with invalid Expires date"
+		set-cookies "expires-test.example" "e=1; Expires=Tue, 31 Feb 2026 10:00:00 GMT"
+		set-cookies "expires-test.example" "f=2"
+		--assert "e=1; f=2" == get-cookies "expires-test.example" "/"
 ===end-group===
 
 ~~~end-file~~~

@@ -396,6 +396,18 @@ COMMAND cmd_xtest_xmkvs(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+// The shape of a vector as an extension sees it - must equal `v/shape`.
+COMMAND cmd_xtest_xvshape(RXIFRM *frm, void *ctx) {
+	RXIARG *v   = &RXA_ARG(frm, 1);
+	REBCNT tail = (REBCNT)RL_SERIES(RXA_VECTOR_SERIES(frm, 1), RXI_SER_TAIL);
+	REBCNT rows = RXI_VECTOR_VIEW_ROWS(v, tail);
+	REBCNT cols = RXI_VECTOR_VIEW_COLS(v, tail);
+	RXA_PAIR(frm, 1).x = (float)cols;
+	RXA_PAIR(frm, 1).y = (float)rows;
+	RXA_TYPE(frm, 1) = RXT_PAIR;
+	return RXR_VALUE;
+}
+
 
 //== blocks ===================================================================
 
@@ -1018,7 +1030,7 @@ COMMAND cmd_xtest_xbadargs(RXIFRM *frm, void *ctx) {
 }
 
 
-//-- do block ---------------------------------------------------
+//-- do block / string ---------------------------------------------------
 COMMAND cmd_xtest_xdo(RXIFRM *frm, void *ctx) {
 	RXIARG r;
 	int t = RL_DO_BLOCK(RXA_SERIES(frm, 1), 0, &r);
@@ -1031,6 +1043,33 @@ COMMAND cmd_xtest_xdo(RXIFRM *frm, void *ctx) {
 	if (t == 0) return RXR_NONE;
 	RXA_ARG(frm, 1)  = r;
 	RXA_TYPE(frm, 1) = (REBYTE)(t < 0 ? -t : t);
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xdostr(RXIFRM *frm, void *ctx) {
+	void   *str = NULL;
+	REBYTE *text;
+	RXIARG  res;
+	int     type;
+	REBINT  len = RL_GET_UTF8_STRING((REBSER*)RXA_SERIES(frm, 1), RXA_INDEX(frm, 1), &str);
+
+	if (len < 0) len = 0;
+	text = (REBYTE*)MAKE_MEM(len + 1);   // RL_Do_String needs a terminated string
+	if (!text) RETURN_ERROR("No memory!");
+	if (len) memcpy(text, str, len);
+	text[len] = 0;
+	type = RL_DO_STRING(text, 0, &res);
+	FREE_MEM(text);
+
+	if (RXA_REF(frm, 2)) {
+		RXA_INT64(frm, 1) = type;
+		RXA_TYPE(frm, 1)  = RXT_INTEGER;
+		return RXR_VALUE;
+	}
+	if (type < 0) type = -type;          // the raised error itself
+	if (type == 0 || type == RXT_UNSUPPORTED) return RXR_NONE;
+	RXA_ARG(frm, 1)  = res;
+	RXA_TYPE(frm, 1) = type;
 	return RXR_VALUE;
 }
 

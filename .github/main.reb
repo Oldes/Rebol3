@@ -2,49 +2,27 @@ Rebol [
 	purpose: "Specification for the basic Rebol CI workflow"
 ]
 
-name: "Rebol CI"
-branches: [master]
-paths: [
-	%make/**
-	%src/**
-	%'!src/tests/**'
-	%.github/workflows/main.yml
-]
-;libs: [Blend2D]
-build: [
-	windows: [
-		runs-on: 'windows-latest
-		flags: "--msvc"
-		artifact-suffix: "exe"
-		arch: [x86 x64]
-	]
-	linux: [
-		runs-on: 'ubuntu-latest
-		flags: "--gzip"
-		artifact-suffix: "gz"
-		arch: [x64]
-		dependencies: [
-			"For serial port test" [socat]
-		] 
-	]
-	macos: [
-		runs-on: 'macos-latest
-		flags: "--gzip"
-		artifact-suffix: "gz"
-		arch: [x64 arm64]
+name:   "Rebol CI"
+nest:   %make/rebol3.nest
+output: %./
+on: [
+	push pull_request [
+		branches: [master]
+		paths: [%make/** %src/** "!src/tests/**" %.github/workflows/main.yml]
 	]
 ]
-
-tests: [
-	%./src/tests/run-tests.r3
-;	%./src/tests/test-extension-sqlite.r3
-;	%./src/tests/test-extension-qoi.r3
-;	%./src/tests/test-extension-triangulate.r3
-;	%./src/tests/test-extension-blend2d.r3
+jobs: [
+	windows [runs-on: windows-latest arch: [x86 x64]]
+	linux   [runs-on: ubuntu-latest  arch: [x64]]
+	macos   [runs-on: macos-latest   arch: [x64 arm64] if-rule: manual]
 ]
-no-test: [
-	%rebol3-base-windows-x86
-	%rebol3-bulk-windows-x86
-	%rebol3-base-windows-x64
-	%rebol3-bulk-macos-arm64
+steps: [
+	install "For serial port test" [socat] only linux
+;	lib   "Blend2D static library @ARCH@" %make/blend2d.nest %cmake-blend2d-@ARCH@
+	build "Rebol/Bulk @ARCH@" %rebol3-bulk-@OS@-@ARCH@ "--arch @ARCH@"
+	test/exe %rebol3-bulk-@OS@-@ARCH@ [
+		%./src/tests/run-tests.r3
+	;	%./src/tests/test-extension-sqlite.r3
+	] ;skip [windows-x86 macos-arm64]
+	upload %rebol3-*.@EXT@
 ]

@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2024 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -52,7 +52,8 @@ static int paeth_predictor(int a, int b, int c) {
 #endif
 
 enum PNG_Filter_Types {
-	PNG_FILTER_SUB = 1,
+	PNG_FILTER_NONE = 0,
+	PNG_FILTER_SUB,
 	PNG_FILTER_UP,
 	PNG_FILTER_AVERAGE,
 	PNG_FILTER_PAETH
@@ -61,6 +62,7 @@ enum PNG_Filter_Types {
 static REBYTE get_png_filter_type(REBVAL* val) {
 	if (IS_WORD(val)) {
 		switch (VAL_WORD_SYM(val)) {
+		case SYM_NONE:    return PNG_FILTER_NONE;
 		case SYM_SUB:     return PNG_FILTER_SUB;
 		case SYM_UP:      return PNG_FILTER_UP;
 		case SYM_AVERAGE: return PNG_FILTER_AVERAGE;
@@ -81,7 +83,7 @@ static REBYTE get_png_filter_type(REBVAL* val) {
 //		"PNG delta filter"
 //		data   [binary!] "Input"
 //		width  [number!] "Scanline width"
-//		type   [integer! word!] "1..4 or one of: [sub up average paeth]"
+//		type   [integer! word!] "0..4 or one of: [none sub up average paeth]"
 //		/skip bpp [integer!] "Bytes per pixel"
 //	]
 ***********************************************************************/
@@ -146,6 +148,9 @@ static REBYTE get_png_filter_type(REBVAL* val) {
 			for (c = bpp; c < width; c++)
 				out[c] = scan[c] - paeth_predictor(scan[c - bpp], prev[c], prev[c - bpp]);
 			break;
+		default: // PNG_FILTER_NONE
+			memcpy(out, scan, width);
+			break;
 		}
 		prev = scan;
 	}
@@ -164,7 +169,7 @@ static REBYTE get_png_filter_type(REBVAL* val) {
 //		data  [binary!]  "Input"
 //		width [number!]  "Scanline width (not counting the type byte)"
 //		/as   "Filter type. If not used, type is decoded from first byte on each line."
-//		 type [integer! word!] "1..4 or one of: [sub up average paeth]"
+//		 type [integer! word!] "0..4 or one of: [none sub up average paeth]"
 //		/skip
 //		 bpp [integer!]  "Bytes per pixel"
 //	]
@@ -242,6 +247,9 @@ static REBYTE get_png_filter_type(REBVAL* val) {
 				out[c] = scan[c] + prev[c];
 			for (c = bpp; c < width; c++)
 				out[c] = scan[c] + paeth_predictor(out[c - bpp], prev[c], prev[c - bpp]);
+			break;
+		default: // PNG_FILTER_NONE (or unknown type)
+			memcpy(out, scan, width);
 			break;
 		}
 		prev = out;

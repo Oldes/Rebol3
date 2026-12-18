@@ -17,7 +17,7 @@ include:  %src/include/
 stack-size: 4194304 ;= 4MB (4 * 1024 * 1024)
 optimize:   2
 
-version: 3.22.21
+version: 3.22.23
 extension-abi: 1
 remove-docstrings: off
 
@@ -945,7 +945,7 @@ include-mezz-colors:         [mezz-lib-files:  %mezz/mezz-colors.reb        ]
 include-prot-whois:          [mezz-prot-files: %mezz/prot-whois.reb         ]
 include-prot-mysql:          [mezz-prot-files: %mezz/prot-mysql.reb         ]
 include-prot-daytime:        [mezz-prot-files: %mezz/prot-daytime.reb       ]
-include-prot-https:          [mezz-prot-files: %mezz/prot-http.reb :include-prot-tls]
+include-prot-https:          [mezz-prot-files: %mezz/prot-http.reb :include-mezz-date :include-prot-tls]
 include-prot-tls: [
 	:include-cryptography
 	mezz-lib-files:  %mezz/codec-utc-time.reb
@@ -997,7 +997,6 @@ include-rebol-core: [
 	:include-codec-tar
 	:include-codec-json
 
-	:include-mezz-date
 	:include-new-console
 
 	:include-codec-rebin
@@ -1505,6 +1504,17 @@ include-ext-gui: [
 		host-files: %extensions/gui/gui-mac.m
 	]
 	do %make/tools/make-extension.r3 "${NEST_ROOT}/src/extensions/gui/gui.reb"
+]
+
+include-ext-yyjson: [
+	clean: %extensions/yyjson/yyjson-ext.c ;; always recompile (contains Rebol code)
+	host-files: [
+		%extensions/yyjson/yyjson-ext.c
+		%extensions/yyjson/yyjson-commands.c
+		%extensions/yyjson/gen-yyjson.c
+		%extensions/yyjson/yyjson-lib.c   ;; yyjson.c with the settings of src/yyjson-config.h
+	]
+	do %make/tools/make-extension.r3 "${NEST_ROOT}/src/extensions/yyjson/yyjson.reb"
 ]
 
 ;; standalone libraries

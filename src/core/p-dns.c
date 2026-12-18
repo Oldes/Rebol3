@@ -63,7 +63,6 @@
 {
 	REBSER *map = Make_Block(8);
 	REBSER *ser;
-	REBVAL *val;
 	REBLEN len = (REBLEN)LEN_BYTES(cb_cast(nif->name));
 
 	Set_Series(REB_MAP, out, map); // GC safe (hashed when complete)

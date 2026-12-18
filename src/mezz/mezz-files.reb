@@ -88,7 +88,7 @@ terminal-size: func [
 	;; the output, or a port without `query` - has no size, so the default
 	;; is used, not the size of some other terminal.
 	if port? port [
-		set [cols: rows:] attempt [query port [window-cols window-rows]]
+		set [cols: rows:] attempt [query port [:window-cols :window-rows]]
 	]
 	as-pair
 		any [all [integer? cols cols > 0 cols] 80]

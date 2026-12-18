@@ -724,17 +724,26 @@ set_time:
 **
 */	static REBOOL Query_Date_Field(REBVAL *data, REBVAL *select, REBVAL *ret, void *ctx)
 /*
-**		Set a value with date data according specified mode
+**		Set a value with date data according specified mode.
+**		Time fields of a date without time read as none.
 **
 ***********************************************************************/
 {
 	REBPVS pvs;
-	pvs.value = data;
+	pvs.value  = data;
 	pvs.select = select;
 	pvs.setval = 0;
-	pvs.store = ret;
+	pvs.store  = ret;
 
-	return (PE_BAD_SELECT > PD_Date(&pvs));
+	switch (PD_Date(&pvs)) {
+	case PE_USE:
+		return TRUE;
+	case PE_NONE:
+		SET_NONE(ret);
+		return TRUE;
+	default:
+		return FALSE;
+	}
 }
 
 /***********************************************************************

@@ -39,16 +39,105 @@ is-protected-error?: func[code][
 		binary/read b 'ui8
 		--assert #{020304} = b/buffer
 		binary/read b [ub 4]
-		--assert 8 = b/r-mask
-		--assert 0 = b/w-mask
+		--assert 8 = b/mask
+		--assert 0 = b/mask-write
+		--assert error? try [b/r-mask]                  ;; old names are gone
+		--assert error? try [b/w-mask]
 	--test-- "set path"
 		b: binary #{01020304}
 		b/buffer: skip b/buffer 2
 		--assert 3 = binary/read b 'ui8
 		--assert error? try [b/buffer: #{00}]           ;; not the context's buffer
-		--assert error? try [b/r-mask: 3]               ;; not a single bit
-		--assert error? try [b/w-mask: 128]
+		--assert error? try [b/mask: 3]                 ;; not a single bit
+		--assert error? try [b/mask-write: 128]         ;; past a partially written byte
 		--assert error? try [b/type: 'foo]
+	--test-- "mask"
+		b: binary #{A0}
+		binary/read b 'bit
+		--assert 64 = b/mask
+		binary/write b [bit 1]
+		--assert 64 = b/mask-write
+		b/mask: 0
+		--assert 0 = b/mask
+		b/mask: 128
+		--assert 128 = b/mask
+	--test-- "length"
+		;; bytes after the read/write position (both views share one buffer)
+		b: binary 16
+		binary/write b #{01020304}
+		--assert [4 0] = reduce [b/length b/length-write]
+		binary/read b 'ui8
+		--assert [3 0] = reduce [b/length b/length-write]
+		--assert b/length = binary/read b 'length?
+		--assert b/length = length? b/buffer
+		b/buffer-write: head b/buffer-write
+		--assert [3 4] = reduce [b/length b/length-write]
+		--assert b/length-write = length? b/buffer-write
+		binary/read b 'bytes
+		--assert 0 = b/length
+		--assert error? try [b/length: 1]               ;; read-only
+		--assert error? try [b/length-write: 1]
+	--test-- "index"
+		;; one-based, like INDEX? and the INDEX read command
+		b: binary 16
+		binary/write b #{01020304}
+		--assert [1 5] = reduce [b/index b/index-write]
+		binary/read b 'ui8
+		--assert [2 5] = reduce [b/index b/index-write]
+		--assert b/index = index? b/buffer
+		--assert b/index-write = index? b/buffer-write
+		--assert b/index = binary/read b 'index
+		--assert did find mold b "r: 1 w: 4"            ;; mold shows zero-based positions
+	--test-- "set index"
+		b: binary #{01020304}
+		b/index: 3
+		--assert 3 = binary/read b 'ui8
+		b/index: 1                                       ;; rewind
+		--assert [1 2] = binary/read b [ui8 ui8]
+		b/index: 5                                       ;; tail is allowed
+		--assert 0 = b/length
+		b/index-write: 2
+		binary/write b [ui8 255]
+		--assert #{01FF0304} = head b/buffer
+		--assert 3 = b/index-write
+		--assert error? try [b/index: 0]                ;; before head
+		--assert error? try [b/index: 6]                ;; past tail
+		--assert error? try [b/index-write: 1.5]
+		--assert 5 = b/index                            ;; refused sets change nothing
+	--test-- "length as a loop condition"
+		b: binary #{010203}
+		out: copy []
+		while [0 < b/length][append out binary/read b 'ui8]
+		--assert out = [1 2 3]
+	--test-- "query"
+		b: binary 16
+		binary/write b #{010203}
+		--assert [type buffer buffer-write index index-write mask mask-write length length-write] = query b none
+		--assert [type buffer buffer-write index index-write mask mask-write length length-write] = words-of b
+		--assert 'bincode = query b 'type
+		--assert 3 = query b 'length
+		--assert [length: 3 length-write: 0] = query b [length length-write]
+		--assert [3 0] = query b [:length :length-write]
+		o: query b object!
+		--assert all [
+			o/type = 'bincode
+			o/buffer = #{010203}
+			o/buffer-write = #{}
+			o/index = 1
+			o/index-write = 4
+			o/mask = 0
+			o/mask-write = 0
+			o/length = 3
+			o/length-write = 0
+		]
+		;; every listed field is one the accessor knows
+		--assert not error? try [query b [buffer buffer-write index index-write mask mask-write length length-write]]
+		--assert error? try [query b 'nope]
+	--test-- "query released context"
+		b: binary 16
+		release b
+		o: query b object!
+		--assert all [o/type = 'bincode  none? o/buffer  none? o/length]
 	--test-- "create with default size"
 		--assert handle? b: binary none ; create bincode with default size
 		--assert b/type = 'bincode
@@ -1459,7 +1548,7 @@ is-protected-error?: func[code][
 		--assert not find m "mask"
 	--test-- "mold shows bit masks when used"
 		binary/read b [ub 4]
-		--assert did find mold b "r: 1 w: 4 len: 4 r-mask: 8 w-mask: 0"
+		--assert did find mold b "r: 1 w: 4 len: 4 mask: 8 mask-write: 0"
 	--test-- "pointer identifies the context"
 		b2: binary 16
 		p1: find/tail mold b "0#"

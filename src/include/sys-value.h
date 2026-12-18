@@ -1198,6 +1198,7 @@ typedef struct Reb_Handle_Spec {
 	REB_HANDLE_EVAL_PATH get_path;
 	REB_HANDLE_EVAL_PATH set_path;
 	REB_HANDLE_MOLD_FUNC mold;
+	const char *fields;   // space-separated field names listed by QUERY; NULL = none
 } REBHSP;
 
 typedef struct Reb_Handle_Context {

@@ -1929,6 +1929,42 @@ reapply:  // Go back here to start over with a new func
 
 /***********************************************************************
 **
+*/	REBSER *Load_String(REBYTE *text, REBCNT flags)
+/*
+**		Scan a string into a block and bind it: to lib when flags is
+**		set, else to the user context. May raise an error.
+**		The block is not protected on return.
+**
+***********************************************************************/
+{
+	REBSER *code;
+	REBSER *rc;
+	REBCNT len;
+	REBVAL vali;
+
+	code = Scan_Source(text, (REBCNT)LEN_BYTES(text));
+	SAVE_SERIES(code);
+
+	// Bind into lib or user spaces?
+	if (flags) {
+		// Top words will be added to lib:
+		Bind_Block(Lib_Context, BLK_HEAD(code), BIND_SET);
+		Bind_Block(Lib_Context, BLK_HEAD(code), BIND_DEEP);
+	}
+	else {
+		rc = VAL_OBJ_FRAME(Get_System(SYS_CONTEXTS, CTX_USER));
+		len = rc->tail;
+		Bind_Block(rc, BLK_HEAD(code), BIND_ALL | BIND_DEEP);
+		SET_INTEGER(&vali, len);
+		Resolve_Context(rc, Lib_Context, &vali, FALSE, 0);
+	}
+	UNSAVE_SERIES(code);
+	return code;
+}
+
+
+/***********************************************************************
+**
 */	REBVAL *Do_String(REBYTE *text, REBCNT flags)
 /*
 **		Do a string. Convert it to code, then evaluate it with
@@ -1939,9 +1975,6 @@ reapply:  // Go back here to start over with a new func
 	REBOL_STATE state;
 	REBSER *code;
 	REBVAL *val;
-	REBSER *rc;
-	REBCNT len;
-	REBVAL vali;
 
 	PUSH_STATE(state, Halt_State);
 	if (SET_JUMP(state)) {
@@ -1961,24 +1994,10 @@ reapply:  // Go back here to start over with a new func
 	// Saved_State is safe.
 	Saved_State = Halt_State;
 
-	code = Scan_Source(text, (REBCNT)LEN_BYTES(text));
+	code = Load_String(text, flags);
 	SAVE_SERIES(code);
-
-	// Bind into lib or user spaces?
-	if (flags) {
-		// Top words will be added to lib:
-		Bind_Block(Lib_Context, BLK_HEAD(code), BIND_SET);
-		Bind_Block(Lib_Context, BLK_HEAD(code), BIND_DEEP);
-	}
-	else {
-		rc = VAL_OBJ_FRAME(Get_System(SYS_CONTEXTS, CTX_USER));
-		len = rc->tail;
-		Bind_Block(rc, BLK_HEAD(code), BIND_ALL | BIND_DEEP);
-		SET_INTEGER(&vali, len);
-		Resolve_Context(rc, Lib_Context, &vali, FALSE, 0);
-	}
-
 	Do_Blk(code, 0);
+	
 	UNSAVE_SERIES(code);
 
 	POP_STATE(state, Halt_State);

@@ -24,10 +24,12 @@
 **  Summary: binary data encoder/decoder
 **  Section: utility
 **  Author:  Oldes
-**  Version: 1.0.1
+**  Version: 1.0.2
 **  History: 15-10-2018 Initial release with limited set of functionality
 **           07-11-2026 Context is a `bincode` handle; read/write symmetry; many fixes
 **           09-11-2026 Write `vector <type> <vector>` converts values to the given type
+**           13-12-2026 Handle fields `index`, `index-write`, `length` and `length-write`;
+**                      `r-mask`/`w-mask` renamed to `mask`/`mask-write`; fields listed by QUERY
 **
 ***********************************************************************/
 /*
@@ -52,6 +54,18 @@
 	binary/read b 'ui8    ; to read just single byte as integer
 
 	binary/init bin none  ; clears buffers, preallocated space is still available
+
+	Context fields - the plain name is the read side, `-write` the write side
+	(both views share one buffer):
+
+	bin/buffer       bin/buffer-write  ; the buffer at the position (settable within it)
+	bin/mask         bin/mask-write    ; bit mask, 0 when not inside a byte (settable)
+	bin/length       bin/length-write  ; bytes after the position (read-only)
+	bin/index        bin/index-write   ; one-based position (settable, head .. tail + 1)
+
+	while [0 < bin/length][...]        ; same as: binary/read bin 'length?
+	query bin none                     ; names of all fields
+	query bin object!                  ; all fields at once
 
 	;; NOTE: not implemented, just an idea...
 	;- using port?
@@ -301,12 +315,16 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 **
 */	static int Bincode_Get_Path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg)
 /*
-**		ctx/buffer and ctx/buffer-write are the buffer at the read/write
-**		position, ctx/r-mask and ctx/w-mask the bit masks.
+**		Every field has a read and a write side: the plain name is the read
+**		position, the `-write` one the write position. Both share one buffer.
+**		  buffer, buffer-write  - the buffer at the position
+**		  mask,   mask-write    - the bit mask (0 = not inside a byte)
+**		  length, length-write  - bytes after the position
 **
 ***********************************************************************/
 {
 	BINCODE_CTX *bc = (BINCODE_CTX*)HOB_DATA(hob);
+	REBCNT n;
 	switch (word) {
 	case SYM_BUFFER:
 	case SYM_BUFFER_WRITE:
@@ -315,20 +333,31 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 		if (arg->index > SERIES_TAIL(hob->series)) arg->index = SERIES_TAIL(hob->series);
 		*type = RXT_BINARY;
 		break;
-	case SYM_R_MASK:
+	case SYM_MASK:
+	case SYM_MASK_WRITE:
 		*type = RXT_INTEGER;
-		arg->int64 = bc->r_mask;
+		arg->int64 = (word == SYM_MASK) ? bc->r_mask : bc->w_mask;
 		break;
-	case SYM_W_MASK:
+	case SYM_LENGTH:
+	case SYM_LENGTH_WRITE:
 		*type = RXT_INTEGER;
-		arg->int64 = bc->w_mask;
+		n = (word == SYM_LENGTH) ? bc->r_index : bc->w_index;
+		arg->int64 = (hob->series && SERIES_TAIL(hob->series) > n)
+			? SERIES_TAIL(hob->series) - n : 0;
+		break;
+	case SYM_INDEX:
+	case SYM_INDEX_WRITE:
+		// one-based, like INDEX? of `buffer` / `buffer-write`
+		*type = RXT_INTEGER;
+		n = (word == SYM_INDEX) ? bc->r_index : bc->w_index;
+		if (hob->series && n > SERIES_TAIL(hob->series)) n = SERIES_TAIL(hob->series);
+		arg->int64 = (i64)n + 1;
 		break;
 	default:
 		return PE_BAD_SELECT;
 	}
 	return PE_USE;
 }
-
 /***********************************************************************
 **
 */	static int Bincode_Set_Path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg)
@@ -347,14 +376,22 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 		if (word == SYM_BUFFER) bc->r_index = arg->index;
 		else bc->w_index = arg->index;
 		break;
-	case SYM_R_MASK:
-	case SYM_W_MASK:
+	case SYM_MASK:
+	case SYM_MASK_WRITE:
 		if (*type != RXT_INTEGER) return PE_BAD_SET_TYPE;
 		// 0 or a single bit (a partially written byte has at least one bit written)
-		if (arg->int64 < 0 || arg->int64 > ((word == SYM_R_MASK) ? 0x80 : 0x40)
+		if (arg->int64 < 0 || arg->int64 > ((word == SYM_MASK) ? 0x80 : 0x40)
 			|| (arg->int64 & (arg->int64 - 1))) return PE_BAD_RANGE;
-		if (word == SYM_R_MASK) bc->r_mask = (REBCNT)arg->int64;
+		if (word == SYM_MASK) bc->r_mask = (REBCNT)arg->int64;
 		else bc->w_mask = (REBCNT)arg->int64;
+		break;
+	case SYM_INDEX:
+	case SYM_INDEX_WRITE:
+		if (*type != RXT_INTEGER) return PE_BAD_SET_TYPE;
+		// head (1) .. tail + 1, as for the buffer positions
+		if (arg->int64 < 1 || arg->int64 > (i64)SERIES_TAIL(hob->series) + 1) return PE_BAD_RANGE;
+		if (word == SYM_INDEX) bc->r_index = (REBCNT)(arg->int64 - 1);
+		else bc->w_index = (REBCNT)(arg->int64 - 1);
 		break;
 	default:
 		return PE_BAD_SET;
@@ -384,7 +421,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 		hob->series ? SERIES_TAIL(hob->series) : 0);
 	Append_Bytes(str, buf);
 	if (bc->r_mask || bc->w_mask) {
-		snprintf(buf, sizeof(buf), " r-mask: %u w-mask: %u", bc->r_mask, bc->w_mask);
+		snprintf(buf, sizeof(buf), " mask: %u mask-write: %u", bc->r_mask, bc->w_mask);
 		Append_Bytes(str, buf);
 	}
 	return (int)SERIES_TAIL(str);
@@ -404,6 +441,7 @@ static i64 Bincode_Fixed_Value(REBCNT cmd, REBVAL *arg) {
 	spec.get_path = Bincode_Get_Path;
 	spec.set_path = Bincode_Set_Path;
 	spec.mold     = Bincode_Mold;
+	spec.fields   = "buffer buffer-write index index-write mask mask-write length length-write";
 	Register_Handle_Spec(SYM_BINCODE, &spec);
 }
 

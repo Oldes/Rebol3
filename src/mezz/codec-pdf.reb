@@ -3,10 +3,13 @@ REBOL [
 	name:    pdf
 	type:    module
 	options: [delay]
-	version: 0.1.0
+	version: 0.2.0
 	file:    https://raw.githubusercontent.com/Oldes/Rebol3/master/src/mezz/codec-pdf.reb
-	author: "Oldes"
-	history: [16-Sep-2021 "Oldes" {Initial version - raw PDF data de/encode}]
+	author: @Oldes
+	history: [
+		16-Sep-2021 @Oldes {Initial version - raw PDF data de/encode}
+		18-Dec-2026 @Oldes {Fixes from AI assisted code review (Claude Opus 5.5)}
+	]
 	notes: {
 		The codec is so far able to decode PDF's Carousel Object Structure into Rebol structure.
 		https://web.archive.org/web/20121205012515/http://jimpravetz.com/blog/2012/12/in-defense-of-cos/
@@ -22,33 +25,32 @@ REBOL [
 	}
 ]
 
-system/options/log/pdf: 3
+; default verbosity, if not set by user
+unless system/options/log/pdf [system/options/log/pdf: 1]
 
 ;- locals:
-pdf: out: value: stream: obj-id: ref-id: c: n1: n2: o: g: t: x: s: e:
+pdf: out: value: stream: obj-id: ref-id: c: n: n1: n2: o: g: t: x: s: e:
 bytes: end: len: year: month: day: hour: minute: second: z: none
 
-sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
-
 ;- Rules
-;; not using construction syntax for bitsets for higher backwards compatibility
 rl_newline: [CRLF | LF | CR]
-ch_number:        to bitset! #{000000000000FFC0}                    ;charset "0123456789"
-ch_delimiter:     to bitset! #{0000000004C1000A0000001400000014}    ;charset "()<>[]{}/%"
-ch_str-valid:     to bitset! [not #{00EC000000C0000000000008}]      ;complement charset "^/^M^-^H^L()\"
-ch_sp:            to bitset! #{0040000080}                          ;charset " ^-"
-ch_newline:       to bitset! #{0024}                                ;charset CRLF
-ch_spnl:          to bitset! #{0064000080}                          ;charset " ^-^/^L^M"
-ch_hex:           to bitset! #{000000000000FFC07FFFFFE07FFFFFE0}    ;charset [#"0" - #"9" #"a" - #"z" #"A" - #"Z"]
-ch_hex-str:       to bitset! #{006400008000FFC07FFFFFE07FFFFFE0}    ;union union ch_hex sp ch_newline
-ch_str:           to bitset! [not #{0000000000C0000000000008}]      ;complement charset "\()"
-ch_str-esc:       to bitset! #{0000000000C0000000000008220228}      ;charset "nrtbf()\"
-ch_not-hash:      to bitset! [not #{0000000010}]                    ;complement charset "#"
-ch_not-newline:   to bitset! [not #{0024}]                          ;complement ch_newline
-ch_not-delimiter: to bitset! [not #{0000000004C1000A0000001400000014}] ;complement ch_delimiter
-ch_name:          to bitset! [not #{0064000084C1000A0000001400000014}] ;complement union ch_delimiter ch_spnl
+ch_number:        #(bitset! #{000000000000FFC0})                      ;charset "0123456789"
+ch_octal:         #(bitset! #{000000000000FF})                        ;charset "01234567"
+ch_delimiter:     #(bitset! #{0000000004C1000A0000001400000014})      ;charset "()<>[]{}/%"
+ch_str-valid:     #(bitset! not #{00EC000000C0000000000008})          ;complement charset "^/^M^-^H^L()\"
+ch_sp:            #(bitset! #{0040000080})                            ;charset " ^-"
+ch_newline:       #(bitset! #{0024})                                  ;charset CRLF
+ch_spnl:          #(bitset! #{806C000080})                            ;charset "^@ ^-^/^L^M"
+ch_hex:           #(bitset! #{000000000000FFC07E0000007E})            ;charset [#"0" - #"9" #"a" - #"f" #"A" - #"F"]
+ch_str:           #(bitset! not #{0000000000C0000000000008})          ;complement charset "\()"
+ch_str-esc:       #(bitset! #{0000000000C0000000000008220228})        ;charset "nrtbf()\"
+ch_not-hash:      #(bitset! not #{0000000010})                        ;complement charset "#"
+ch_not-newline:   #(bitset! not #{0024})                              ;complement ch_newline
+ch_not-delimiter: #(bitset! not #{0000000004C1000A0000001400000014})  ;complement ch_delimiter
+ch_name:          #(bitset! not #{806C000084C1000A0000001400000014})  ;complement union ch_delimiter ch_spnl
 
-rl_comment: [#"%" not #"%" copy value some ch_not-newline rl_newline]
+rl_comment: [#"%" not "%EOF" any ch_not-newline [rl_newline | end]]
+rl_ws:      [any [some ch_spnl | rl_comment]] ; white-space or comments
 rl_boolean: ["true" (value: true) | "false" (value: false)]
 rl_null:    ["null" (value: none) ]
 rl_number:  [
@@ -56,18 +58,27 @@ rl_number:  [
 		opt [#"-" | #"+"]
 		[ some ch_number opt [#"." any ch_number]
 		| #"." some ch_number ]
-	] (value: load value)
+	] (value: transcode/one value)
 ]
 rl_name:    [#"/" copy value any ch_name         (
 	value: to ref! dehex/escape value #"#"
 	try [value: to word! value]
 )]
-rl_hex-str: [#"<" copy value any ch_hex-str #">" (value: debase value 16)]
+rl_hex-str: [
+	#"<" (value: make binary! 32)
+	any [copy c some ch_hex (append value c) | some ch_spnl] ; white-space is ignored
+	#">"
+	(
+		; missing last digit is assumed to be 0
+		if odd? length? value [append value #"0"]
+		value: debase value 16
+	)
+]
 
 rl_str: [
 	some ch_str
 	| #"(" while rl_str #")" ;@@ using `while` instead of `any` because `remove` would fail!
-	| remove "\^/"
+	| remove [#"\" rl_newline] ; line continuation
 	| change [#"\" copy c 1 ch_str-esc] (
 		select [
 			#"n" #"^/"
@@ -80,31 +91,31 @@ rl_str: [
 			#"\" #"\"
 		] to char! c
 	)
-	| change [#"\" copy c 3 ch_number] (
-		to char! (
-		   ((to integer! c/1 - 48) << 6)
-		 + ((to integer! c/2 - 48) << 3)
-		 + ((to integer! c/3 - 48))) 
+	| change [#"\" copy c 1 3 ch_octal] (
+		; octal code is a byte value (high-order overflow is ignored)
+		n: 0
+		foreach d c [n: (n << 3) + d - 48]
+		append make binary! 1 n and 255
 	)
-	| change [#"\" copy c 2 ch_number] (
-		to char! (
-		   ((to integer! c/1 - 48) << 3)
-		 + ((to integer! c/2 - 48))) 
-	)
+	| remove #"\" ; unknown escape, the backslash is ignored
 ]
 rl_date: [
 	"(D:"
 		copy year 4 ch_number
-		(month: day: #"1" hour: minute: second: #"0")
+		;; defaults must be binary like the copied values, so `rejoin` result is binary
+		(month: day: to binary! "01" hour: minute: second: to binary! "00")
 		opt [copy month  2 ch_number]
 		opt [copy day    2 ch_number]
 		opt [copy hour   2 ch_number]
 		opt [copy minute 2 ch_number]
 		opt [copy second 2 ch_number]
-		(
-			value: to date! to string! rejoin [
-				day #"-" month #"-" year #"/"
-				hour #":" minute #":" second
+		;; invalid date fails, so the value is decoded as a string
+		if (
+			date? value: try [
+				to date! to string! rejoin [
+					day #"-" month #"-" year #"/"
+					hour #":" minute #":" second
+				]
 			]
 		)
 		opt [
@@ -120,16 +131,25 @@ rl_date: [
 		]
 	#")"
 ]
+rl_str-raw: [
+	; matches a string content without modifying the input
+	some ch_str
+	| #"(" any rl_str-raw #")"
+	| #"\" skip
+]
 rl_string:  [
 	#"("
-	copy value while rl_str ;@@ using `while` instead of `any` by purpose mentioned in `rl_str`
+	copy value any rl_str-raw
 	#")"
-	(value: to string! value)
+	; resolve escapes in the copy, so the source data are not modified
+	(parse value [while rl_str]) ;@@ using `while` instead of `any` by purpose mentioned in `rl_str`
+	; text which is not valid UTF-8 (like encryption keys) is kept as binary
+	(value: any [attempt [to string! value] value])
 ]
 rl_ref-id: [
 	copy n1 some ch_number some ch_sp
 	copy n2 some ch_number
-	(ref-id: as-pair n1: load n1 n2: load n2) ; ?? ref-id)
+	(ref-id: as-pair n1: transcode/one n1 n2: transcode/one n2) ; ?? ref-id)
 ]
 rl_reference: [
 	rl_ref-id some ch_sp #"R" (value: ref-id)
@@ -153,31 +173,37 @@ rl_value: [
 rl_dict: [
 	"<<"
 	(append/only *stack copy [])
-	any ch_spnl
+	rl_ws
 	any [
 		rl_name (append last *stack value)
-		any ch_spnl rl_value any ch_spnl
+		rl_ws rl_value rl_ws
 		(append/only last *stack value)
 	]
 	">>"
 	(
 		value: make map! take/last *stack
-		len: any [value/length 0]
-		if pair? len [len: any [pdf/objects/:len 0]]
+		len: value/Length
+		; indirect length is none, when the referenced object is not loaded yet
+		if pair? len [len: select pdf/objects len]
 		;? value
 		;? len
 	)
 	opt [
-		any ch_spnl
+		rl_ws
 		"stream"
 		rl_newline
 		[
+			if (integer? len)
 			copy bytes len skip ;t: (probe to-string copy/part t 15)
-			rl_newline
+			opt rl_newline ; end of line before endstream is optional
 			"endstream"
 			|
 			copy bytes to "^/endstream" 10 skip (
-				log-warn 'PDF ["Length of the object" obj-id "stream is incorrect!" len "<>" length? bytes]
+				; remove CR of the CRLF end of line
+				if 0#0D = last bytes [take/last bytes]
+				if integer? len [
+					log-warn 'PDF ["Length of the object" obj-id "stream is incorrect!" len "<>" length? bytes]
+				]
 			)
 		]
 		rl_newline
@@ -189,15 +215,15 @@ rl_dict: [
 			value: stream
 			;? stream
 		)
-		any ch_spnl
+		rl_ws
 	]
 ]
 rl_array: [
 	#"["
 	(append/only *stack copy [])
-	any ch_spnl
+	rl_ws
 	any [
-		rl_value any ch_spnl
+		rl_value rl_ws
 		(append/only last *stack value)
 	]
 	#"]"
@@ -208,11 +234,11 @@ rl_obj: [
 	rl_ref-id (obj-id: ref-id );? obj-id)
 	some ch_sp
 	"obj"
-	any ch_spnl
+	rl_ws
 		rl_value
-	any ch_spnl
+	rl_ws
 	"endobj"
-	any ch_spnl
+	rl_ws
 ]
 
 rl_xref: [
@@ -228,10 +254,10 @@ rl_xref: [
 			copy t [#"n" | #"f"] any #" "
 			rl_newline
 			(
-				o: load o
-				g: load g
+				o: transcode/one o
+				g: transcode/one g
 				t: to char! t
-				repend pdf/referencies [o g t]
+				repend pdf/references [o g t]
 			)
 		]
 	]
@@ -241,7 +267,7 @@ rl_trailer: [
 	"trailer"
 	rl_newline
 	rl_value
-	any ch_spnl
+	rl_ws
 	( pdf/trailer: value )
 ]
 
@@ -251,11 +277,14 @@ rl_startxref: [
 	rl_newline
 	copy value some ch_number
 	rl_newline
-	(pdf/startxref: value: load value)
+	(
+		pdf/startxref: value: transcode/one value
+		log-trace 'PDF ["startxref offset:" value]
+	)
 ]
 
 rl_import-object: [
-	any ch_spnl
+	rl_ws
 	rl_obj
 	(
 		;print ["=> obj " obj-id "==> " mold value]
@@ -273,58 +302,69 @@ rl_import-object: [
 rl_pdf: [
 	"%PDF-" copy value [some ch_number #"." some ch_number] any ch_sp rl_newline
 	(pdf/version: to string! value)
-	any ch_spnl
-	opt rl_comment
+	rl_ws
 	rl_pdf_body
-	any ch_spnl
+	rl_ws
 	"%%EOF"
-	any ch_spnl
-	[
-		end
-		|
-		opt [rl_pdf_body "%%EOF" to end]
-	]
-	
+	rl_ws
+	; incremental updates
+	any [rl_pdf_body "%%EOF" rl_ws]
+	to end
 ]
 rl_pdf_body: [
-	any ch_spnl
+	rl_ws
 	any rl_import-object
-	any ch_spnl
+	rl_ws
 	any rl_xref
-	any ch_spnl
-	opt rl_startxref (
-		log-trace 'PDF ["startxref offset:" value]
-	)
-	any ch_spnl
+	rl_ws
+	opt rl_startxref
+	rl_ws
 ]
 
 
-decompress-obj: func[obj [object!] /local p][
+decompress-obj: func[obj [object!] /local spec filter parms predictor colors bpc columns data][
+	spec: obj/spec
+	filter: spec/Filter
+	parms:  spec/DecodeParms
+	; Filter and DecodeParms may be arrays (with an entry for each filter)
+	if block? filter [
+		filter: first filter
+		parms: either block? parms [first parms][parms]
+	]
+	if filter <> 'FlateDecode [exit]
+	predictor: 1
+	if map? parms [
+		predictor: any [parms/Predictor 1]
+		colors:    any [parms/Colors 1]
+		bpc:       any [parms/BitsPerComponent 8]
+		columns:   any [parms/Columns 1]
+	]
+	; only PNG predictors are supported, with other the data are kept untouched
+	unless any [predictor = 1  all [predictor >= 10 predictor <= 15]][exit]
 	try [
-		switch obj/spec/Filter [
-			FlateDecode [
-				try [
-					obj/data: decompress skip obj/data 2 'deflate
-					obj/spec/Filter: none
-					obj/spec/Length: length? obj/data 
-
-					if all [
-						p: obj/spec/DecodeParms
-						p/Predictor = 12
-						integer? p/Columns
-					][
-						obj/data: unfilter obj/data p/Columns
-					]
-				]
-			]
+		data: decompress skip obj/data 2 'deflate
+		if predictor >= 10 [
+			; PNG predictors have the filter type stored in the first byte of each row
+			data: unfilter/skip data
+				(colors * bpc * columns + 7) >> 3  ; bytes per row
+				max 1 (colors * bpc) >> 3          ; bytes per pixel
 		]
+		obj/data: data
+		; remove the used filter and its parameters (not valid without the filter)
+		either all [block? spec/Filter 1 < length? spec/Filter][
+			spec/Filter: copy next spec/Filter
+			spec/DecodeParms: if block? spec/DecodeParms [copy next spec/DecodeParms]
+		][
+			spec/Filter: spec/DecodeParms: none
+		]
+		spec/Length: length? obj/data
 	]
 ]
 
 import-objstm: function[obj [object!]][
 	decompress-obj obj
 	try/with [
-		offsets: load to-string copy/part obj/data obj/spec/First
+		offsets: transcode copy/part obj/data obj/spec/First
 		;probe to-string obj/data
 		obj-id: 0x0
 		foreach [id ofs] offsets [
@@ -350,12 +390,16 @@ emit-block: func[val [block!]][
 	out: insert out #"]"
 ]
 emit-string: func[val [any-string!]][
+	unless ascii? val [
+		;; text with non-ASCII chars is stored as UTF-16BE with BOM
+		val: join #{FEFF} iconv/to to binary! val 'UTF-8 'UTF-16BE
+	]
 	out: insert out #"("
 	parse val [
 		any [
 			  s: some ch_str-valid e: (out: insert/part out s e)
 			| 1 skip s: ( 
-				out: insert out select #[
+				out: insert out select [
 					#"^/" "\n"
 					#"^M" "\r"
 					#"^-" "\t"
@@ -364,7 +408,7 @@ emit-string: func[val [any-string!]][
 					#"("  "\("
 					#")"  "\)"
 					#"\"  "\\"
-				] s/-1
+				] to char! s/-1
 			)
 		]
 	]
@@ -373,13 +417,26 @@ emit-string: func[val [any-string!]][
 emit-binary: func[val [binary!]][
 	out: insert out ajoin [#"<" val #">"]
 ]
+emit-name: func[name][
+	out: insert out #"/"
+	foreach byte to binary! form name [
+		out: either any [
+			byte < 0#21                ; white-space and control chars
+			byte > 0#7E                ; non ASCII chars (UTF-8 bytes)
+			byte = 0#23                ; number sign (#)
+			pick ch_delimiter byte
+		][
+			insert insert out #"#" enbase byte 16
+		][	insert out byte ]
+	]
+]
 emit-indent: does [
 	unless find " [" to char! out/-1 [out: insert out #" "]
 ]
 emit-val: func[val][
 	switch/default type?/word :val [
 		ref!
-		word!    [ out: insert insert out #"/" form val ]
+		word!    [ emit-name val ]
 		pair!    [
 			emit-indent
 			out: insert insert out form-ref val " R"
@@ -397,15 +454,19 @@ emit-val: func[val][
 		email!   [ emit-string val ]
 		binary!  [ emit-binary val ]
 		date!    [ emit-string form-pdf-date val ]
+		none!    [
+			emit-indent
+			out: insert out "null"
+		]
 	][
-		ask rejoin ["Unnown value type!: " type? val copy/part mold val 10]
+		cause-error 'script 'invalid-type type? :val
 	]
 ]
 emit-obj: func[obj][
 	out: insert out "<<"
 	foreach [key val] obj [
 		unless none? val [
-			out: insert insert out "/" form key
+			emit-name key
 			emit-val val
 		]
 	]
@@ -424,24 +485,23 @@ get-xref-count: function[xrefs n][
 	to integer! n
 ]
 
-emit-stream: func[obj [object!] /local data][
-	unless find obj 'spec [
-		put obj 'spec #[Length: 0]
-	]
-	data: any [obj/data #{}]
-	unless any [           ; don't use compression 
-		obj/spec/Filter    ; if there is already some filter
-		300 > length? data ; if data are small enough
-	][
-		obj/spec/Filter: 'FlateDecode
-		data: compress obj/data 'zlib
-	]
+emit-stream: func[obj [object!] /local data spec][
+	; work on a copy of the spec, so the source object is not modified
+	spec: either map? spec: select obj 'spec [copy spec][make map! [Length: 0]]
+	data: any [select obj 'data #{}]
 	unless binary? data [
 		; make sure that data are in binary, so the length is correct!
 		data: to binary! data
 	]
-	obj/spec/Length: length? data
-	emit-obj obj/spec
+	unless any [           ; don't use compression 
+		spec/Filter        ; if there is already some filter
+		300 > length? data ; if data are small enough
+	][
+		spec/Filter: 'FlateDecode
+		data: compress data 'zlib
+	]
+	spec/Length: length? data
+	emit-obj spec
 	out: insert insert insert out "stream^M^/" data "^M^/endstream"
 ]
 
@@ -467,19 +527,9 @@ form-pdf-date: function[d [date!]][
 	] #"0"
 ]
 
-build-pdf-tree: function[
-	{Builds PDF-tree from a loaded PDF object}
-	pdf [object!]
-][
-	unless all [
-		map? trailer: select pdf 'trailer
-		map? objects: select pdf 'objects
-	][ return none ]
-	;@@TODO...
-]
 
 
-decode-xref: func[value /local a b c inp index xref f1 f2 f3][
+decode-xref: func[value /local a b c inp index f1 f2 f3 type trailer][
 	if all [
 		object? value
 		value/spec/Type = 'XRef
@@ -492,28 +542,35 @@ decode-xref: func[value /local a b c inp index xref f1 f2 f3][
 		]
 		
 		set [a b c] value/spec/W
-		inp: value/data
+		inp: copy value/data ; copy, because `take` would modify the stream data
 		foreach [id sz] index [
 			loop sz [
-				f1: to integer! take/part inp a
+				; when the first field width is 0, the type is 1
+				f1: either a = 0 [1][to integer! take/part inp a]
 				f2: to integer! take/part inp b
 				f3: to integer! take/part inp c
-
-				append pdf/referencies new-line reduce [
-					as-pair id either f1 = 2 [0][f3]
-					f1 f2
-				] true
-				++ id
+				; using the same layout as entries from the cross-reference table:
+				;   type 0: next free object number, generation, #"f"
+				;   type 1: offset, generation, #"n"
+				;   type 2: object stream number, index in the stream, #"c"
+				if type: pick [#"f" #"n" #"c"] f1 + 1 [
+					repend pdf/references [f2 f3 type]
+				]
 			]
 		]
-		;? inp
 
-		pdf/trailer: make map! reduce/no-set [
-			Size: value/spec/Size
-			Root: value/spec/Root
-			Info: value/spec/Info
-			ID:   value/spec/ID
+		; the stream dictionary is also the trailer (without stream specific keys)
+		trailer: copy value/spec
+		foreach key [Type W Index Length Filter DecodeParms][
+			remove/key trailer key
 		]
+		; keep keys from a previously read trailer (linearized files have the first page one)
+		if map? pdf/trailer [
+			foreach [key val] pdf/trailer [
+				unless select/case trailer key [put trailer key val]
+			]
+		]
+		pdf/trailer: trailer
 	]
 ]
 
@@ -534,28 +591,31 @@ register-codec [
 			file-size:   length? data
 			trailer:     none
 			objects:     copy #[]
-			referencies: copy  []
+			references:  copy  []
 			startxref:   none
 		]
 
+		clear *stack ; may contain values from a previous failed parse
 		unless parse data rl_pdf [
-			print "Failed to parse PDF!"
+			log-error 'PDF "Failed to parse PDF!"
+			clear *stack
+			pdf: value: stream: bytes: none
 			return none
 		]
-		value: stream: obj-id: ref-id: none      ; release internal values
-		new-line/all/skip pdf/referencies true 3 ; prettifies the block
+		value: stream: bytes: obj-id: ref-id: none ; release internal values
+		new-line/all/skip pdf/references true 3 ; prettifies the block
 		;? pdf halt
 		keys: keys-of pdf/objects
 		if all [
 			;none? pdf/trailer
-			obj1: pdf/objects/(keys/1)
+			map? obj1: pdf/objects/(keys/1)
 			obj1/Linearized
 		][
 			;? obj1
 			;clear pdf/objects
 			if all [
 				keys/2
-				obj2: pdf/objects/(keys/2)
+				object? obj2: pdf/objects/(keys/2)
 				obj2/spec/Type = 'XRef
 			][
 				decode-xref obj2
@@ -564,27 +624,32 @@ register-codec [
 			;probe to-string copy/part skip data obj1/T 20
 
 			parse skip data obj1/T [
-				any ch_spnl
+				rl_ws
 				rl_obj 
 				(
 					;log-trace 'PDF  ["=> obj " obj-id "==> " mold value]
-					pdf/trailer: value
 					;?? value
 					decode-xref value
 					;?? pdf/trailer
 					
 				)
 			]
-
-			parse find/tail data to-binary "%%EOF" [
-				any ch_spnl
-				any rl_import-object
+		]
+		if all [
+			none? pdf/trailer
+			integer? pdf/startxref
+		][
+			; PDF 1.5+ may use only a cross-reference stream (without trailer dictionary)
+			parse skip data pdf/startxref [
+				rl_ws
+				rl_obj
+				(decode-xref value)
 			]
 		]
-		if not empty? pdf/referencies [
-			foreach [ofs id type] pdf/referencies [
+		if not empty? pdf/references [
+			foreach [ofs id type] pdf/references [
 				if type = #"n" [
-					parse (skip data ofs - 1) rl_import-object
+					parse (skip data ofs) rl_import-object ; offsets are 0-based
 				]
 			]
 		]
@@ -598,6 +663,7 @@ register-codec [
 			;@@ TODO...
 			;? enc
 			;if all [enc/Filter = 'Standard enc/V = 1][
+			;	sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
 			;	md5: open checksum:md5
 			;	
 			;	key: binary/write 64 [
@@ -615,7 +681,6 @@ register-codec [
 		]
 		if all [
 			pdf/trailer
-			system/options/log/pdf > 0
 			map? info: try [pdf/objects/(pdf/trailer/info)]
 		][
 			if info/Author       [log-info 'PDF ["Author:  ^[[m" info/Author]]
@@ -625,7 +690,7 @@ register-codec [
 			if info/Producer     [log-info 'PDF ["Producer:^[[m" info/Producer]]
 			if info/Creator      [log-info 'PDF ["Creator: ^[[m" info/Creator]]
 		]
-		also pdf pdf: none ; return result and release the internal value
+		also pdf pdf: value: stream: bytes: none ; return result and release internal values
 	]
 	encode: func [
 		pdf [object!]
@@ -644,7 +709,7 @@ register-codec [
 		]
 		trailer: select pdf 'trailer
 		unless trailer [
-			put pdf 'trailer trailer: #[Info: #(none) Root: #(none)]
+			put pdf 'trailer trailer: copy #[Info: #(none) Root: #(none)]
 		]
 		unless root: trailer/Root [
 			log-trace 'PDF "Trying to locate `Catalog` in PDF objects."
@@ -684,6 +749,7 @@ register-codec [
 
 		;- File body                                                  
 		foreach [ref obj] pdf/objects [
+			if none? obj [continue] ; removed object (like in `remove-metadata`)
 			append xref reduce [ref -1 + index? out] 
 			out: insert insert out form-ref ref " obj^M"
 			emit-val obj
@@ -721,10 +787,15 @@ register-codec [
 		]
 		;- File Trailer                                               
 		out: insert out "trailer^M^/"
+		; emit a copy, so the source trailer is not modified
+		trailer: copy trailer
+		trailer/Size: 1 + any [last-obj-id 0]
+		; offsets of previous sections are not valid in the new file
+		trailer/Prev: trailer/XRefStm: none
 		emit-val trailer
 		out: insert out ajoin ["^M^/startxref^M^/" -1 + index? xref-pos "^M^/%%EOF^M^/"]
 
-		head out
+		also head out out: none ; return result and release the internal value
 	]
 
 	identify: function [data [binary!]][
