@@ -921,6 +921,16 @@ endobj
 		lib/log-trace: :old-trace
 		system/options/log/pdf: old-level
 		--assert [[PDF ["startxref offset:" 42]]] = messages
+	--test-- "decode linearized with incremental update"
+		;; object 2 is redefined in the update; the newer definition must stay
+		p: decode 'pdf pdf-bin {1 0 obj<</Linearized 1/T 0>>endobj
+%%EOF
+2 0 obj (old) endobj
+startxref
+0
+%%EOF
+2 0 obj (new) endobj}
+		--assert "new" = p/objects/2x0
 	===end-group===
 ]
 

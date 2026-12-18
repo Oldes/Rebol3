@@ -646,11 +646,6 @@ register-codec [
 					
 				)
 			]
-
-			parse find/tail data to-binary "%%EOF" [
-				rl_ws
-				any rl_import-object
-			]
 		]
 		if all [
 			none? pdf/trailer
