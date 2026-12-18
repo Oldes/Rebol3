@@ -1,6 +1,6 @@
 Rebol [
 	Title:   "Rebol codecs PDF test script"
-	Author:  "Oldes"
+	Author:  @Oldes
 	File: 	 %codecs-test-pdf.r3
 	Tabs:	 4
 	Needs:   [%../quick-test-module.r3]
@@ -880,6 +880,12 @@ endobj
 		if old [system/options/log/pdf: old]
 		--assert object? p
 		--assert "Test" = p/objects/1x0/Title
+	--test-- "decode stream without end of line before endstream"
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj<</Length 5>>stream^/Helloendstream^/endobj^/3 0 obj [1]endobj^/4 0 obj<</Length 2>>stream^/Hi^/endstream^/endobj}
+		--assert [1x0 2x0 3x0 4x0] = keys-of p/objects
+		--assert #{48656C6C6F} = p/objects/2x0/data
+		--assert [1] = p/objects/3x0
+		--assert #{4869} = p/objects/4x0/data
 	===end-group===
 ]
 

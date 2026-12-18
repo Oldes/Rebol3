@@ -197,7 +197,7 @@ rl_dict: [
 		[
 			if (integer? len)
 			copy bytes len skip ;t: (probe to-string copy/part t 15)
-			rl_newline
+			opt rl_newline ; end of line before endstream is optional
 			"endstream"
 			|
 			copy bytes to "^/endstream" 10 skip (
