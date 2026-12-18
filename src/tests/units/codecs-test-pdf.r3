@@ -909,6 +909,18 @@ endobj
 		--assert p/trailer/Root = 3x0 ;; kept from the first page XRef stream
 		--assert p/trailer/Info = 4x0
 		--assert p/trailer/Prev = 999
+	--test-- "log startxref only when found"
+		;; collect trace messages instead of printing them
+		messages: copy []
+		old-trace: :lib/log-trace
+		lib/log-trace: func['id msg][append/only messages reduce [to word! id reduce msg]]
+		old-level: system/options/log/pdf
+		system/options/log/pdf: 4
+		decode 'pdf pdf-bin {1 0 obj<</A 1>>endobj}
+		decode 'pdf pdf-bin {1 0 obj<</A 1>>endobj^/startxref^/42}
+		lib/log-trace: :old-trace
+		system/options/log/pdf: old-level
+		--assert [[PDF ["startxref offset:" 42]]] = messages
 	===end-group===
 ]
 

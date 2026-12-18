@@ -279,7 +279,10 @@ rl_startxref: [
 	rl_newline
 	copy value some ch_number
 	rl_newline
-	(pdf/startxref: value: load value)
+	(
+		pdf/startxref: value: load value
+		log-trace 'PDF ["startxref offset:" value]
+	)
 ]
 
 rl_import-object: [
@@ -316,9 +319,7 @@ rl_pdf_body: [
 	rl_ws
 	any rl_xref
 	rl_ws
-	opt rl_startxref (
-		log-trace 'PDF ["startxref offset:" value]
-	)
+	opt rl_startxref
 	rl_ws
 ]
 
