@@ -852,6 +852,20 @@ endobj
 		]
 		p: decode 'pdf pdf-bin body
 		--assert "B" = p/objects/1x0
+	--test-- "decode releases internal values"
+		pdf-module: system/modules/pdf
+		;; not terminated dictionary and array leave values on the internal stack
+		--assert none? decode 'pdf pdf-bin {1 0 obj^/<</A [1 2}
+		--assert empty? pdf-module/*stack
+		--assert none? pdf-module/pdf
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj<</Length 5>>stream^/Hello^/endstream^/endobj}
+		--assert #{48656C6C6F} = p/objects/2x0/data
+		--assert empty? pdf-module/*stack
+		--assert none? pdf-module/pdf
+		--assert none? pdf-module/bytes
+		--assert none? pdf-module/value
+		--assert binary? encode 'pdf object [trailer: #[Root: 1x0] objects: #[1x0 #[Type: Catalog]]]
+		--assert none? pdf-module/out
 	===end-group===
 ]
 

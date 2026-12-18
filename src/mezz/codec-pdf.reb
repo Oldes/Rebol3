@@ -596,11 +596,14 @@ register-codec [
 			startxref:   none
 		]
 
+		clear *stack ; may contain values from a previous failed parse
 		unless parse data rl_pdf [
-			print "Failed to parse PDF!"
+			log-error 'PDF "Failed to parse PDF!"
+			clear *stack
+			pdf: value: stream: bytes: none
 			return none
 		]
-		value: stream: obj-id: ref-id: none      ; release internal values
+		value: stream: bytes: obj-id: ref-id: none ; release internal values
 		new-line/all/skip pdf/referencies true 3 ; prettifies the block
 		;? pdf halt
 		keys: keys-of pdf/objects
@@ -693,7 +696,7 @@ register-codec [
 			if info/Producer     [log-info 'PDF ["Producer:^[[m" info/Producer]]
 			if info/Creator      [log-info 'PDF ["Creator: ^[[m" info/Creator]]
 		]
-		also pdf pdf: none ; return result and release the internal value
+		also pdf pdf: value: stream: bytes: none ; return result and release internal values
 	]
 	encode: func [
 		pdf [object!]
@@ -798,7 +801,7 @@ register-codec [
 		emit-val trailer
 		out: insert out ajoin ["^M^/startxref^M^/" -1 + index? xref-pos "^M^/%%EOF^M^/"]
 
-		head out
+		also head out out: none ; return result and release the internal value
 	]
 
 	identify: function [data [binary!]][
