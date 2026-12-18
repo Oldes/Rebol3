@@ -137,6 +137,299 @@ b
 		--assert attempt [(keys-of pdf/objects) = (keys-of p2/objects)]
 		try [delete %tmp-draw.pdf]
 	===end-group===
+
+	;- helper: wraps a PDF body (objects only) into a minimal PDF file
+	pdf-bin: func[body][
+		join #{} reduce [#{255044462D312E340A} body "^/%%EOF^/"] ; %PDF-1.4^/
+	]
+
+	===start-group=== "PDF codec - identify"
+	--test-- "identify"
+		--assert codecs/pdf/identify to binary! "%PDF-1.4^/"
+		--assert not codecs/pdf/identify to binary! "PDF-1.4"
+		--assert not codecs/pdf/identify #{}
+	===end-group===
+
+	===start-group=== "PDF codec - decode values"
+	--test-- "header"
+		--assert object? p: decode 'pdf pdf-bin {1 0 obj^/<</A 1>>^/endobj}
+		--assert p/version = "1.4"
+		--assert p/file-size = 39
+		--assert none? p/trailer
+		--assert none? p/startxref
+		--assert empty? p/referencies
+		--assert [1x0] = keys-of p/objects
+	--test-- "names"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A /Name /B /N#41x /C /A#20B>>^/endobj}
+		o: p/objects/1x0
+		--assert 'Name = o/A
+		--assert 'NAx  = o/B
+		--assert (to ref! "A B") = o/C ;; not a valid word, so kept as ref!
+	--test-- "numbers"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A 1 /B -2 /C +3 /D 1.5 /E -.5 /F 4. /G 0.25>>^/endobj}
+		o: p/objects/1x0
+		--assert  1   = o/A
+		--assert -2   = o/B
+		--assert  3   = o/C
+		--assert  1.5 = o/D
+		--assert -0.5 = o/E
+		--assert  4.0 = o/F
+		--assert  0.25 = o/G
+		--assert integer? o/A
+		--assert decimal? o/F
+	--test-- "booleans, null and references"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A true /B false /C null /D 12 0 R /E 3  1 R>>^/endobj}
+		o: p/objects/1x0
+		--assert true  = o/A
+		--assert false = o/B
+		--assert none? o/C
+		--assert 12x0  = o/D
+		--assert 3x1   = o/E
+	--test-- "arrays"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A [] /B [1 2 3] /C [1 0 R 2 /N (s) [true]] /D [ 1  2 ]>>^/endobj}
+		o: p/objects/1x0
+		--assert [] = o/A
+		--assert [1 2 3] = o/B
+		--assert [1x0 2 N "s" [#(true)]] = o/C
+		--assert [1 2] = o/D
+	--test-- "dictionaries"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A <<>> /B << /X 1 /Y << /Z [1] >> >> /C<</X/Y>>>>^/endobj}
+		o: p/objects/1x0
+		--assert map? o/A
+		--assert empty? o/A
+		--assert 1 = o/B/X
+		--assert [1] = o/B/Y/Z
+		--assert 'Y = o/C/X
+	--test-- "hex strings"
+		p: decode 'pdf pdf-bin {1 0 obj^/<</A <48656C6C6F> /B <48 65^/6c> /C <>>>^/endobj}
+		o: p/objects/1x0
+		--assert #{48656C6C6F} = o/A
+		--assert #{48656C} = o/B
+		--assert #{} = o/C
+	--test-- "literal strings"
+		p: decode 'pdf pdf-bin {1 0 obj^/<<
+/A (Hello)
+/B ()
+/C (a\(b\)c\\d)
+/D (x(nested (deep))y)
+/E (\n\r\t\b\f)
+/F (\101\102C)
+/G (\60\61)
+/H (one\
+two)
+>>^/endobj}
+		o: p/objects/1x0
+		--assert "Hello" = o/A
+		--assert "" = o/B
+		--assert "a(b)c\d" = o/C
+		--assert "x(nested (deep))y" = o/D
+		--assert "^/^M^-^H^L" = o/E
+		--assert "ABC" = o/F
+		--assert "01" = o/G
+		--assert "onetwo" = o/H
+	--test-- "dates"
+		p: decode 'pdf pdf-bin {1 0 obj^/<<
+/A (D:20210916123045+02'00')
+/B (D:20210916123045-05'30')
+/C (D:20210916123045Z)
+/D (D:20210916)
+/E (D:202109161230)
+>>^/endobj}
+		o: p/objects/1x0
+		--assert o/A = 16-Sep-2021/12:30:45+2:00
+		--assert o/A/zone = 2:00
+		--assert o/B/zone = -5:30
+		--assert o/C = 16-Sep-2021/12:30:45
+		--assert o/D = 16-Sep-2021/0:00
+		--assert o/E = 16-Sep-2021/12:30
+	--test-- "more objects, generation"
+		p: decode 'pdf pdf-bin {1 0 obj<</A 1>>endobj 2 0 obj^M[1]^Mendobj^/^/3 1 obj^/(s)^/endobj}
+		--assert [1x0 2x0 3x1] = keys-of p/objects
+		--assert [1] = p/objects/2x0
+		--assert "s" = p/objects/3x1
+	===end-group===
+
+	===start-group=== "PDF codec - streams"
+	--test-- "stream with valid Length"
+		;; first object is a dictionary, because a stream there would fail in the `Linearized` check
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj^/<</Length 5>>stream^/Hello^/endstream^/endobj}
+		o: p/objects/2x0
+		--assert object? o
+		--assert 5 = o/spec/Length
+		--assert #{48656C6C6F} = o/data
+	--test-- "stream with CRLF"
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj^/<</Length 5>>^M^/stream^M^/Hello^M^/endstream^M^/endobj}
+		o: p/objects/2x0
+		--assert #{48656C6C6F} = o/data
+	--test-- "stream with wrong Length"
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj^/<</Length 3>>stream^/Hello^/endstream^/endobj}
+		o: p/objects/2x0
+		--assert #{48656C6C6F} = o/data
+		--assert 3 = o/spec/Length
+	--test-- "stream containing `endstream` text"
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj^/<</Length 11>>stream^/a endstream^/endstream^/endobj}
+		--assert #{6120656E6473747265616D} = p/objects/2x0/data
+	--test-- "object stream (ObjStm)"
+		objs: "<</X 1>> [1 2] (s)"
+		head: "3 0 4 9 5 15 "
+		data: compress join head objs 'zlib
+		p: decode 'pdf pdf-bin join #{} reduce [
+			"1 0 obj^/<</A 1>>^/endobj^/"
+			ajoin ["2 0 obj^/<</Type/ObjStm/N 3/First " length? head "/Filter/FlateDecode/Length " length? data ">>stream^/"]
+			data
+			"^/endstream^/endobj"
+		]
+		--assert [1x0 3x0 4x0 5x0] = keys-of p/objects
+		--assert 1 = p/objects/3x0/X
+		--assert [1 2] = p/objects/4x0
+		--assert "s" = p/objects/5x0
+	===end-group===
+
+	===start-group=== "PDF codec - encode"
+	--test-- "encode minimal"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: #[
+				1x0 #[Type: Catalog Pages: 2x0]
+				2x0 #[Type: Pages Kids: [] Count: 0]
+			]
+		]
+		--assert binary? bin: encode 'pdf src
+		--assert parse bin [
+			"%PDF-1.3^M%" #{E2E3CFD30D0A}
+			"1 0 obj^M<</Type/Catalog/Pages 2 0 R>>^Mendobj^M"
+			"2 0 obj^M<</Type/Pages/Kids[]/Count 0>>^Mendobj^M"
+			"xref^M^/0 3^M^/"
+			"0000000000 65535 f^M^/"
+			"0000000016 00000 n^M^/"
+			"0000000061 00000 n^M^/"
+			"trailer^M^/<</Root 1 0 R>>^M^/startxref^M^/107^M^/%%EOF^M^/"
+		]
+	--test-- "encode non-contiguous object numbers"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 [1]
+				5x0 [2]
+				6x0 [3]
+			]
+		]
+		bin: encode 'pdf src
+		--assert all [
+			pos: find bin "xref"
+			parse pos [
+				"xref^M^/0 3^M^/"
+				"0000000000 65535 f^M^/"
+				20 skip 20 skip
+				"5 2^M^/"
+				20 skip 20 skip
+				"trailer" to end
+			]
+		]
+	--test-- "encode/decode round trip of values"
+		vals: #[
+			A: 1 B: -2.5 C: #(true) D: #(false)
+			E: 12x0 F: Name G: [1 2x0 N "s" [3]]
+			H: "a(b)c\d^/^M^-"
+			I: #{DEADBEEF}
+			J: 16-Sep-2021/12:30:45+2:00
+			K: #[X: 1]
+		]
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 copy/deep vals
+			]
+		]
+		p: decode 'pdf encode 'pdf src
+		o: p/objects/2x0
+		--assert o/A = vals/A
+		--assert o/B = vals/B
+		--assert o/C = vals/C
+		--assert o/D = vals/D
+		--assert o/E = vals/E
+		--assert o/F = vals/F
+		--assert o/G = vals/G
+		--assert o/H = vals/H
+		--assert o/I = vals/I
+		--assert o/J = vals/J
+		--assert o/K/X = 1
+	--test-- "encode/decode xref and trailer"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 [1]
+			]
+		]
+		bin: encode 'pdf src
+		p: decode 'pdf bin
+		--assert p/version = "1.3"
+		--assert p/trailer/Root = 1x0
+		--assert p/startxref = ((index? find bin "xref") - 1)
+		--assert p/referencies = [
+			0 65535 #"f"
+			16 0 #"n"
+			49 0 #"n"
+		]
+	--test-- "encode stream"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 make object! [spec: #[Length: 0] data: "Hello"]
+				3x0 make object! [spec: #[Length: 0] data: append/dup copy "" "Hello " 100]
+			]
+		]
+		bin: encode 'pdf src
+		--assert did find bin "2 0 obj^M<</Length 5>>stream^M^/Hello^M^/endstream^Mendobj"
+		p: decode 'pdf bin
+		--assert #{48656C6C6F} = p/objects/2x0/data
+		;; data longer than 300 bytes are compressed
+		--assert 'FlateDecode = src/objects/3x0/spec/Filter
+		;; decode does not decompress regular streams
+		--assert 'FlateDecode = p/objects/3x0/spec/Filter
+		--assert (to binary! append/dup copy "" "Hello " 100) = decompress skip p/objects/3x0/data 2 'deflate
+	--test-- "encode Info dictionary"
+		src: object [
+			trailer: #[Root: 1x0 Info: 2x0]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 #[Producer: "Rebol" Title: "Test"]
+			]
+		]
+		p: decode 'pdf encode 'pdf src
+		o: p/objects/2x0
+		--assert o/Title = "Test"
+		--assert did find/match o/Producer "Rebol/"
+		--assert did find/match o/Creator  "Rebol/"
+		--assert date? o/CreationDate
+		--assert date? o/ModDate
+	--test-- "encode locates Catalog when trailer has no Root"
+		src: object [
+			objects: #[
+				1x0 #[Type: Pages Count: 0]
+				2x0 #[Type: Catalog Pages: 1x0]
+			]
+		]
+		p: decode 'pdf encode 'pdf src
+		--assert p/trailer/Root = 2x0
+	--test-- "encode version"
+		src: object [
+			version: 1.7
+			trailer: #[Root: 1x0]
+			objects: #[1x0 #[Type: Catalog]]
+		]
+		--assert did find/match encode 'pdf src "%PDF-1.7^M"
+		src/version: "2.0"
+		--assert did find/match encode 'pdf src "%PDF-2.0^M"
+		src/version: "x"
+		--assert none? encode 'pdf src
+	--test-- "encode invalid input"
+		--assert none? encode 'pdf object [objects: none]
+	===end-group===
 ]
 
 ~~~end-file~~~
