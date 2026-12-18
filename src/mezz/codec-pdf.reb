@@ -60,7 +60,7 @@ rl_number:  [
 		opt [#"-" | #"+"]
 		[ some ch_number opt [#"." any ch_number]
 		| #"." some ch_number ]
-	] (value: load value)
+	] (value: transcode/one value)
 ]
 rl_name:    [#"/" copy value any ch_name         (
 	value: to ref! dehex/escape value #"#"
@@ -151,7 +151,7 @@ rl_string:  [
 rl_ref-id: [
 	copy n1 some ch_number some ch_sp
 	copy n2 some ch_number
-	(ref-id: as-pair n1: load n1 n2: load n2) ; ?? ref-id)
+	(ref-id: as-pair n1: transcode/one n1 n2: transcode/one n2) ; ?? ref-id)
 ]
 rl_reference: [
 	rl_ref-id some ch_sp #"R" (value: ref-id)
@@ -256,8 +256,8 @@ rl_xref: [
 			copy t [#"n" | #"f"] any #" "
 			rl_newline
 			(
-				o: load o
-				g: load g
+				o: transcode/one o
+				g: transcode/one g
 				t: to char! t
 				repend pdf/referencies [o g t]
 			)
@@ -280,7 +280,7 @@ rl_startxref: [
 	copy value some ch_number
 	rl_newline
 	(
-		pdf/startxref: value: load value
+		pdf/startxref: value: transcode/one value
 		log-trace 'PDF ["startxref offset:" value]
 	)
 ]
@@ -366,7 +366,7 @@ decompress-obj: func[obj [object!] /local spec filter parms predictor colors bpc
 import-objstm: function[obj [object!]][
 	decompress-obj obj
 	try/with [
-		offsets: load to-string copy/part obj/data obj/spec/First
+		offsets: transcode copy/part obj/data obj/spec/First
 		;probe to-string obj/data
 		obj-id: 0x0
 		foreach [id ofs] offsets [

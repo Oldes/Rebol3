@@ -931,6 +931,13 @@ startxref
 %%EOF
 2 0 obj (new) endobj}
 		--assert "new" = p/objects/2x0
+	--test-- "decode numbers with leading zeros"
+		p: decode 'pdf pdf-bin {1 0 obj<</A 007 /B -000.50 /C 0012 00 R /D [+01 2.]>>endobj}
+		o: p/objects/1x0
+		--assert 7 = o/A
+		--assert -0.5 = o/B
+		--assert 12x0 = o/C
+		--assert [1 2.0] = o/D
 	===end-group===
 ]
 
