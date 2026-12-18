@@ -520,6 +520,18 @@ if all [native? :filter native? :unfilter][
 		--assert bin = unfilter/as/skip :b2 8 'up 4
 		--assert bin = unfilter/as/skip :b3 8 'average 4 
 		--assert bin = unfilter/as/skip :b4 8 'paeth 4
+
+	--test-- "UNFILTER with None rows"
+		--assert #{010203 040506} = unfilter #{00 010203  00 040506} 3
+		;; None row followed by Up row (04+01 05+02 06+03)
+		--assert #{010203 050709} = unfilter #{00 010203  02 040506} 3
+	--test-- "UNFILTER/as with None type"
+		--assert #{010203 040506} = unfilter/as #{010203 040506} 3 0
+	--test-- "UNFILTER with None type"
+		--assert #{010203 040506} = filter #{010203 040506} 3 0
+	--test-- "FILTER/UNFILTER with 'none"
+		--assert #{010203 040506} = filter #{010203 040506} 3 'none
+		--assert #{010203 040506} = unfilter/as #{010203 040506} 3 'none
 ===end-group===
 ]
 
