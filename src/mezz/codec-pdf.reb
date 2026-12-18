@@ -384,13 +384,26 @@ emit-string: func[val [any-string!]][
 emit-binary: func[val [binary!]][
 	out: insert out ajoin [#"<" val #">"]
 ]
+emit-name: func[name][
+	out: insert out #"/"
+	foreach byte to binary! form name [
+		out: either any [
+			byte < 0#21                ; white-space and control chars
+			byte > 0#7E                ; non ASCII chars (UTF-8 bytes)
+			byte = 0#23                ; number sign (#)
+			pick ch_delimiter byte
+		][
+			insert insert out #"#" enbase byte 16
+		][	insert out byte ]
+	]
+]
 emit-indent: does [
 	unless find " [" to char! out/-1 [out: insert out #" "]
 ]
 emit-val: func[val][
 	switch/default type?/word :val [
 		ref!
-		word!    [ out: insert insert out #"/" form val ]
+		word!    [ emit-name val ]
 		pair!    [
 			emit-indent
 			out: insert insert out form-ref val " R"
@@ -420,7 +433,7 @@ emit-obj: func[obj][
 	out: insert out "<<"
 	foreach [key val] obj [
 		unless none? val [
-			out: insert insert out "/" form key
+			emit-name key
 			emit-val val
 		]
 	]

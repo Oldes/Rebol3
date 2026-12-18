@@ -662,6 +662,23 @@ two)
 			40 0   #"n"
 		]
 		--assert [1x0 2x0] = keys-of p/objects
+	--test-- "encode names with special chars"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 reduce [
+					to ref! "A B" to ref! "a#b" to ref! "x/y(z)" to word! "č" 'Name
+				]
+				3x0 make map! reduce [to ref! "A B" 1]
+			]
+		]
+		bin: encode 'pdf src
+		--assert did find bin "2 0 obj^M[/A#20B/a#23b/x#2Fy#28z#29/#C4#8D/Name]^Mendobj"
+		--assert did find bin "3 0 obj^M<</A#20B 1>>^Mendobj"
+		p: decode 'pdf bin
+		--assert p/objects/2x0 = src/objects/2x0
+		--assert 1 = select p/objects/3x0 to ref! "A B"
 	===end-group===
 ]
 
