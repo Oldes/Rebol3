@@ -866,6 +866,20 @@ endobj
 		--assert none? pdf-module/value
 		--assert binary? encode 'pdf object [trailer: #[Root: 1x0] objects: #[1x0 #[Type: Catalog]]]
 		--assert none? pdf-module/out
+	--test-- "log level"
+		;; default level is set on load, or the value set by user is kept
+		--assert integer? select system/options/log 'pdf
+	--test-- "decode without own log level"
+		;; when removed, the global verbosity is used
+		old: select system/options/log 'pdf
+		remove/key system/options/log 'pdf
+		quiet: system/options/quiet
+		system/options/quiet: true ;; don't print info messages
+		p: try [decode 'pdf pdf-bin {1 0 obj<</Title (Test)>>endobj^/trailer^/<</Info 1 0 R>>^/startxref^/0}]
+		system/options/quiet: quiet
+		if old [system/options/log/pdf: old]
+		--assert object? p
+		--assert "Test" = p/objects/1x0/Title
 	===end-group===
 ]
 

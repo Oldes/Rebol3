@@ -22,7 +22,8 @@ REBOL [
 	}
 ]
 
-system/options/log/pdf: 3
+; default verbosity, if not set by user
+unless system/options/log/pdf [system/options/log/pdf: 1]
 
 ;- locals:
 pdf: out: value: stream: obj-id: ref-id: c: n: n1: n2: o: g: t: x: s: e:
@@ -686,7 +687,6 @@ register-codec [
 		]
 		if all [
 			pdf/trailer
-			system/options/log/pdf > 0
 			map? info: try [pdf/objects/(pdf/trailer/info)]
 		][
 			if info/Author       [log-info 'PDF ["Author:  ^[[m" info/Author]]
