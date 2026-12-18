@@ -32,8 +32,6 @@ unless system/options/log/pdf [system/options/log/pdf: 1]
 pdf: out: value: stream: obj-id: ref-id: c: n: n1: n2: o: g: t: x: s: e:
 bytes: end: len: year: month: day: hour: minute: second: z: none
 
-sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
-
 ;- Rules
 rl_newline: [CRLF | LF | CR]
 ch_number:        #(bitset! #{000000000000FFC0})                      ;charset "0123456789"
@@ -529,16 +527,6 @@ form-pdf-date: function[d [date!]][
 	] #"0"
 ]
 
-build-pdf-tree: function[
-	{Builds PDF-tree from a loaded PDF object}
-	pdf [object!]
-][
-	unless all [
-		map? trailer: select pdf 'trailer
-		map? objects: select pdf 'objects
-	][ return none ]
-	;@@TODO...
-]
 
 
 decode-xref: func[value /local a b c inp index f1 f2 f3 type trailer][
@@ -675,6 +663,7 @@ register-codec [
 			;@@ TODO...
 			;? enc
 			;if all [enc/Filter = 'Standard enc/V = 1][
+			;	sec-pad: #{28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A}
 			;	md5: open checksum:md5
 			;	
 			;	key: binary/write 64 [
