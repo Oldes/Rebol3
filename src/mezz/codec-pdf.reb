@@ -730,6 +730,11 @@ register-codec [
 		]
 		;- File Trailer                                               
 		out: insert out "trailer^M^/"
+		; emit a copy, so the source trailer is not modified
+		trailer: copy trailer
+		trailer/Size: 1 + any [last-obj-id 0]
+		; offsets of previous sections are not valid in the new file
+		trailer/Prev: trailer/XRefStm: none
 		emit-val trailer
 		out: insert out ajoin ["^M^/startxref^M^/" -1 + index? xref-pos "^M^/%%EOF^M^/"]
 

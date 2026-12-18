@@ -302,7 +302,7 @@ two)
 			"0000000000 65535 f^M^/"
 			"0000000016 00000 n^M^/"
 			"0000000061 00000 n^M^/"
-			"trailer^M^/<</Root 1 0 R>>^M^/startxref^M^/107^M^/%%EOF^M^/"
+			"trailer^M^/<</Root 1 0 R/Size 3>>^M^/startxref^M^/107^M^/%%EOF^M^/"
 		]
 	--test-- "encode non-contiguous object numbers"
 		src: object [
@@ -563,6 +563,22 @@ two)
 			--assert none? obj/spec/DecodeParms
 			--assert obj/spec/Length = length? obj/data
 		]
+	--test-- "encode trailer Size, Prev and XRefStm"
+		src: object [
+			trailer: #[Root: 1x0 Size: 100 Prev: 1234 XRefStm: 5678]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 [1]
+				7x0 [2]
+			]
+		]
+		p: decode 'pdf encode 'pdf src
+		--assert p/trailer/Size = 8
+		--assert none? p/trailer/Prev
+		--assert none? p/trailer/XRefStm
+		--assert p/trailer/Root = 1x0
+		;; source trailer is not modified
+		--assert src/trailer = #[Root: 1x0 Size: 100 Prev: 1234 XRefStm: 5678]
 	===end-group===
 ]
 
