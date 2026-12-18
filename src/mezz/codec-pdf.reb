@@ -295,12 +295,9 @@ rl_pdf: [
 	any ch_spnl
 	"%%EOF"
 	any ch_spnl
-	[
-		end
-		|
-		opt [rl_pdf_body "%%EOF" to end]
-	]
-	
+	; incremental updates
+	any [rl_pdf_body "%%EOF" any ch_spnl]
+	to end
 ]
 rl_pdf_body: [
 	any ch_spnl

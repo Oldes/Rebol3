@@ -777,6 +777,35 @@ two)
 			decompress-obj obj
 			--assert #{0102 0304} = obj/data
 		][	print "^-`unfilter` is not available!" ]
+	--test-- "decode multiple incremental updates"
+		p: decode 'pdf pdf-bin {1 0 obj<</V 1>>endobj
+2 0 obj<</V 2>>endobj
+trailer
+<</Size 3>>
+startxref
+10
+%%EOF
+1 0 obj<</V 3>>endobj
+trailer
+<</Size 3>>
+startxref
+20
+%%EOF
+3 0 obj<</V 4>>endobj
+1 0 obj<</V 5>>endobj
+trailer
+<</Size 4>>
+startxref
+30}
+		--assert [1x0 2x0 3x0] = sort keys-of p/objects
+		--assert 5 = p/objects/1x0/V   ;; redefined in the last update
+		--assert 2 = p/objects/2x0/V
+		--assert 4 = p/objects/3x0/V
+		--assert p/trailer = #[Size: 4]
+		--assert p/startxref = 30
+	--test-- "decode with data after the last %%EOF"
+		p: decode 'pdf join pdf-bin {1 0 obj<</V 1>>endobj} "garbage"
+		--assert 1 = p/objects/1x0/V
 	===end-group===
 ]
 
