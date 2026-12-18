@@ -49,7 +49,8 @@ ch_not-newline:   to bitset! [not #{0024}]                          ;complement 
 ch_not-delimiter: to bitset! [not #{0000000004C1000A0000001400000014}] ;complement ch_delimiter
 ch_name:          to bitset! [not #{0064000084C1000A0000001400000014}] ;complement union ch_delimiter ch_spnl
 
-rl_comment: [#"%" not #"%" copy value some ch_not-newline rl_newline]
+rl_comment: [#"%" not "%EOF" any ch_not-newline [rl_newline | end]]
+rl_ws:      [any [some ch_spnl | rl_comment]] ; white-space or comments
 rl_boolean: ["true" (value: true) | "false" (value: false)]
 rl_null:    ["null" (value: none) ]
 rl_number:  [
@@ -163,10 +164,10 @@ rl_value: [
 rl_dict: [
 	"<<"
 	(append/only *stack copy [])
-	any ch_spnl
+	rl_ws
 	any [
 		rl_name (append last *stack value)
-		any ch_spnl rl_value any ch_spnl
+		rl_ws rl_value rl_ws
 		(append/only last *stack value)
 	]
 	">>"
@@ -179,7 +180,7 @@ rl_dict: [
 		;? len
 	)
 	opt [
-		any ch_spnl
+		rl_ws
 		"stream"
 		rl_newline
 		[
@@ -205,15 +206,15 @@ rl_dict: [
 			value: stream
 			;? stream
 		)
-		any ch_spnl
+		rl_ws
 	]
 ]
 rl_array: [
 	#"["
 	(append/only *stack copy [])
-	any ch_spnl
+	rl_ws
 	any [
-		rl_value any ch_spnl
+		rl_value rl_ws
 		(append/only last *stack value)
 	]
 	#"]"
@@ -224,11 +225,11 @@ rl_obj: [
 	rl_ref-id (obj-id: ref-id );? obj-id)
 	some ch_sp
 	"obj"
-	any ch_spnl
+	rl_ws
 		rl_value
-	any ch_spnl
+	rl_ws
 	"endobj"
-	any ch_spnl
+	rl_ws
 ]
 
 rl_xref: [
@@ -257,7 +258,7 @@ rl_trailer: [
 	"trailer"
 	rl_newline
 	rl_value
-	any ch_spnl
+	rl_ws
 	( pdf/trailer: value )
 ]
 
@@ -271,7 +272,7 @@ rl_startxref: [
 ]
 
 rl_import-object: [
-	any ch_spnl
+	rl_ws
 	rl_obj
 	(
 		;print ["=> obj " obj-id "==> " mold value]
@@ -289,26 +290,25 @@ rl_import-object: [
 rl_pdf: [
 	"%PDF-" copy value [some ch_number #"." some ch_number] any ch_sp rl_newline
 	(pdf/version: to string! value)
-	any ch_spnl
-	opt rl_comment
+	rl_ws
 	rl_pdf_body
-	any ch_spnl
+	rl_ws
 	"%%EOF"
-	any ch_spnl
+	rl_ws
 	; incremental updates
-	any [rl_pdf_body "%%EOF" any ch_spnl]
+	any [rl_pdf_body "%%EOF" rl_ws]
 	to end
 ]
 rl_pdf_body: [
-	any ch_spnl
+	rl_ws
 	any rl_import-object
-	any ch_spnl
+	rl_ws
 	any rl_xref
-	any ch_spnl
+	rl_ws
 	opt rl_startxref (
 		log-trace 'PDF ["startxref offset:" value]
 	)
-	any ch_spnl
+	rl_ws
 ]
 
 
@@ -615,11 +615,10 @@ register-codec [
 			;probe to-string copy/part skip data obj1/T 20
 
 			parse skip data obj1/T [
-				any ch_spnl
+				rl_ws
 				rl_obj 
 				(
 					;log-trace 'PDF  ["=> obj " obj-id "==> " mold value]
-					pdf/trailer: value
 					;?? value
 					decode-xref value
 					;?? pdf/trailer
@@ -628,7 +627,7 @@ register-codec [
 			]
 
 			parse find/tail data to-binary "%%EOF" [
-				any ch_spnl
+				rl_ws
 				any rl_import-object
 			]
 		]
@@ -638,7 +637,7 @@ register-codec [
 		][
 			; PDF 1.5+ may use only a cross-reference stream (without trailer dictionary)
 			parse skip data pdf/startxref [
-				any ch_spnl
+				rl_ws
 				rl_obj
 				(decode-xref value)
 			]

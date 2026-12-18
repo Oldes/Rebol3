@@ -806,6 +806,24 @@ startxref
 	--test-- "decode with data after the last %%EOF"
 		p: decode 'pdf join pdf-bin {1 0 obj<</V 1>>endobj} "garbage"
 		--assert 1 = p/objects/1x0/V
+	--test-- "decode with comments"
+		p: decode 'pdf pdf-bin {% comment after header
+1 0 obj % comment after obj
+<< % comment in dictionary
+/A 1 % comment after value
+/B [1 % comment in array
+2] /C (not % a comment)
+>> % comment before endobj
+endobj
+%% comment between objects
+%
+2 0 obj [3]endobj
+%comment at the end}
+		o: p/objects/1x0
+		--assert 1 = o/A
+		--assert [1 2] = o/B
+		--assert "not % a comment" = o/C
+		--assert [3] = p/objects/2x0
 	===end-group===
 ]
 
