@@ -172,8 +172,9 @@ rl_dict: [
 	">>"
 	(
 		value: make map! take/last *stack
-		len: any [value/length 0]
-		if pair? len [len: any [pdf/objects/:len 0]]
+		len: value/Length
+		; indirect length is none, when the referenced object is not loaded yet
+		if pair? len [len: select pdf/objects len]
 		;? value
 		;? len
 	)
@@ -182,12 +183,17 @@ rl_dict: [
 		"stream"
 		rl_newline
 		[
+			if (integer? len)
 			copy bytes len skip ;t: (probe to-string copy/part t 15)
 			rl_newline
 			"endstream"
 			|
 			copy bytes to "^/endstream" 10 skip (
-				log-warn 'PDF ["Length of the object" obj-id "stream is incorrect!" len "<>" length? bytes]
+				; remove CR of the CRLF end of line
+				if 0#0D = last bytes [take/last bytes]
+				if integer? len [
+					log-warn 'PDF ["Length of the object" obj-id "stream is incorrect!" len "<>" length? bytes]
+				]
 			)
 		]
 		rl_newline

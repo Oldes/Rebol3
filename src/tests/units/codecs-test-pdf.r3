@@ -700,6 +700,17 @@ two)
 		--assert did find bin #{28 FEFF 01 5C72 00 5C6E 00 5C5C 29} ;; (č\n\\)
 		p: decode 'pdf bin
 		--assert p/objects/2x0 = src/objects/2x0
+	--test-- "decode stream with indirect Length"
+		;; Length object defined after the stream
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj<</Length 3 0 R>>stream^M^/Hello^M^/endstream^M^/endobj^/3 0 obj 5 endobj}
+		--assert #{48656C6C6F} = p/objects/2x0/data
+		--assert 3x0 = p/objects/2x0/spec/Length
+		;; Length object defined before the stream (data containing `endstream` line)
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/3 0 obj 11 endobj^/2 0 obj<</Length 3 0 R>>stream^/a^/endstream^/endstream^/endobj}
+		--assert #{610A656E6473747265616D} = p/objects/2x0/data
+	--test-- "decode stream with wrong Length and CRLF"
+		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj<</Length 3>>stream^M^/Hello^M^/endstream^M^/endobj}
+		--assert #{48656C6C6F} = p/objects/2x0/data
 	===end-group===
 ]
 
