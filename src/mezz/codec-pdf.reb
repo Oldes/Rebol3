@@ -315,25 +315,33 @@ rl_pdf_body: [
 ]
 
 
-decompress-obj: func[obj [object!] /local p][
-	try [
-		switch obj/spec/Filter [
-			FlateDecode [
-				try [
-					obj/data: decompress skip obj/data 2 'deflate
-					obj/spec/Filter: none
-					if all [
-						p: obj/spec/DecodeParms
-						p/Predictor = 12
-						integer? p/Columns
-					][
-						obj/data: unfilter obj/data p/Columns
-					]
-					; parameters are not valid without the filter
-					obj/spec/DecodeParms: none
-					obj/spec/Length: length? obj/data
-				]
+decompress-obj: func[obj [object!] /local spec filter parms p][
+	spec: obj/spec
+	filter: spec/Filter
+	parms:  spec/DecodeParms
+	; Filter and DecodeParms may be arrays (with an entry for each filter)
+	if block? filter [
+		filter: first filter
+		parms: either block? parms [first parms][parms]
+	]
+	if filter = 'FlateDecode [
+		try [
+			obj/data: decompress skip obj/data 2 'deflate
+			if all [
+				p: parms
+				p/Predictor = 12
+				integer? p/Columns
+			][
+				obj/data: unfilter obj/data p/Columns
 			]
+			; remove the used filter and its parameters (not valid without the filter)
+			either all [block? spec/Filter 1 < length? spec/Filter][
+				spec/Filter: copy next spec/Filter
+				spec/DecodeParms: if block? spec/DecodeParms [copy next spec/DecodeParms]
+			][
+				spec/Filter: spec/DecodeParms: none
+			]
+			spec/Length: length? obj/data
 		]
 	]
 ]

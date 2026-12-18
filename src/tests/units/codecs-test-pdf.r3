@@ -711,6 +711,48 @@ two)
 	--test-- "decode stream with wrong Length and CRLF"
 		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj<</Length 3>>stream^M^/Hello^M^/endstream^M^/endobj}
 		--assert #{48656C6C6F} = p/objects/2x0/data
+	--test-- "decompress-obj with Filter array"
+		decompress-obj: :system/modules/pdf/decompress-obj
+		bin: compress "Hello" 'zlib
+		obj: make object! [
+			spec: make map! reduce ['Length length? bin 'Filter [FlateDecode] 'DecodeParms reduce [#[Columns: 5]]]
+			data: bin
+		]
+		decompress-obj obj
+		--assert #{48656C6C6F} = obj/data
+		--assert none? obj/spec/Filter
+		--assert none? obj/spec/DecodeParms
+		--assert 5 = obj/spec/Length
+		;; more filters; only the first one is applied
+		obj: make object! [
+			spec: make map! reduce ['Length length? bin 'Filter [FlateDecode DCTDecode] 'DecodeParms reduce [none #[ColorTransform: 0]]]
+			data: bin
+		]
+		decompress-obj obj
+		--assert #{48656C6C6F} = obj/data
+		--assert [DCTDecode] = obj/spec/Filter
+		--assert [#[ColorTransform: 0]] = obj/spec/DecodeParms
+		;; not a FlateDecode as the first filter
+		obj: make object! [
+			spec: make map! reduce ['Length length? bin 'Filter [DCTDecode FlateDecode]]
+			data: bin
+		]
+		decompress-obj obj
+		--assert bin = obj/data
+		--assert [DCTDecode FlateDecode] = obj/spec/Filter
+	--test-- "decode object stream with Filter array"
+		objs: "<</X 1>> [1 2]"
+		head: "3 0 4 9 "
+		data: compress join head objs 'zlib
+		p: decode 'pdf pdf-bin join #{} reduce [
+			"1 0 obj^/<</A 1>>^/endobj^/"
+			ajoin ["2 0 obj^/<</Type/ObjStm/N 2/First " length? head "/Filter[/FlateDecode]/Length " length? data ">>stream^/"]
+			data
+			"^/endstream^/endobj"
+		]
+		--assert [1x0 3x0 4x0] = keys-of p/objects
+		--assert 1 = p/objects/3x0/X
+		--assert [1 2] = p/objects/4x0
 	===end-group===
 ]
 
