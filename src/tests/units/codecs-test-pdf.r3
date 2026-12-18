@@ -438,6 +438,33 @@ two)
 	--test-- "decode linearized with a dictionary as the second object"
 		--assert object? p: try [decode 'pdf pdf-bin {1 0 obj<</Linearized 1/T 0>>endobj 2 0 obj<</Type/Catalog>>endobj}]
 		--assert [1x0 2x0] = keys-of p/objects
+	--test-- "encode null values"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 [1 #(none) 2]
+				3x0 #(none) ;; removed object
+			]
+		]
+		--assert binary? bin: try [encode 'pdf src]
+		--assert did find bin "2 0 obj^M[1 null 2]^Mendobj"
+		--assert not find bin "3 0 obj"
+		p: decode 'pdf bin
+		--assert [1x0 2x0] = keys-of p/objects
+		--assert [1 #(none) 2] = p/objects/2x0
+	--test-- "encode unsupported value type"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: #[
+				1x0 #[Type: Catalog]
+				2x0 [1:00]
+			]
+		]
+		--assert all [
+			error? e: try [encode 'pdf src]
+			e/id = 'invalid-type
+		]
 	===end-group===
 ]
 

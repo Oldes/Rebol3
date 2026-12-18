@@ -397,8 +397,12 @@ emit-val: func[val][
 		email!   [ emit-string val ]
 		binary!  [ emit-binary val ]
 		date!    [ emit-string form-pdf-date val ]
+		none!    [
+			emit-indent
+			out: insert out "null"
+		]
 	][
-		ask rejoin ["Unnown value type!: " type? val copy/part mold val 10]
+		cause-error 'script 'invalid-type type? :val
 	]
 ]
 emit-obj: func[obj][
@@ -684,6 +688,7 @@ register-codec [
 
 		;- File body                                                  
 		foreach [ref obj] pdf/objects [
+			if none? obj [continue] ; removed object (like in `remove-metadata`)
 			append xref reduce [ref -1 + index? out] 
 			out: insert insert out form-ref ref " obj^M"
 			emit-val obj
