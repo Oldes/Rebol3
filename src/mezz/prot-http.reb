@@ -15,7 +15,7 @@ REBOL [
 	}
 	Version: 0.8.6
 	Needs: 3.18.5 ;; because using the new log-* functions
-	Date: 5-Nov-2026
+	Date: 18-Dec-2026
 	File: %prot-http.r3
 	Purpose: {
 		This program defines the HTTP protocol scheme for REBOL 3.
@@ -30,9 +30,9 @@ REBOL [
 	exports: [set-cookies get-cookies]
 ]
 
-;; No traces by default...
-system/options/log/http:
-system/options/log/cookies: 0
+;; No traces by default... The module is delayed, so don't overwrite user's possible settings.
+unless system/options/log/http [system/options/log/http: 0]
+unless system/options/log/cookies [system/options/log/cookies: 0]
 
 sync-op: func [port body /local header state][
 	;; a port closed by a previous sync operation (or left with an error) must be reopened
