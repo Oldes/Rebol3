@@ -824,6 +824,13 @@ endobj
 		--assert [1 2] = o/B
 		--assert "not % a comment" = o/C
 		--assert [3] = p/objects/2x0
+	--test-- "decode with NUL and form feed as white-space"
+		p: decode 'pdf pdf-bin {1 0 obj^L<</A^@1/B^L/Name^@/C[1^L2^@3]>>^@endobj^L^@2 0 obj [4]endobj}
+		o: p/objects/1x0
+		--assert 1 = o/A
+		--assert 'Name = o/B
+		--assert [1 2 3] = o/C
+		--assert [4] = p/objects/2x0
 	===end-group===
 ]
 

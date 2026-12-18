@@ -39,7 +39,7 @@ ch_delimiter:     to bitset! #{0000000004C1000A0000001400000014}    ;charset "()
 ch_str-valid:     to bitset! [not #{00EC000000C0000000000008}]      ;complement charset "^/^M^-^H^L()\"
 ch_sp:            to bitset! #{0040000080}                          ;charset " ^-"
 ch_newline:       to bitset! #{0024}                                ;charset CRLF
-ch_spnl:          to bitset! #{0064000080}                          ;charset " ^-^/^L^M"
+ch_spnl:          to bitset! #{806C000080}                          ;charset "^@ ^-^/^L^M"
 ch_hex:           to bitset! #{000000000000FFC07FFFFFE07FFFFFE0}    ;charset [#"0" - #"9" #"a" - #"z" #"A" - #"Z"]
 ch_hex-str:       to bitset! #{006400008000FFC07FFFFFE07FFFFFE0}    ;union union ch_hex sp ch_newline
 ch_str:           to bitset! [not #{0000000000C0000000000008}]      ;complement charset "\()"
@@ -47,7 +47,7 @@ ch_str-esc:       to bitset! #{0000000000C0000000000008220228}      ;charset "nr
 ch_not-hash:      to bitset! [not #{0000000010}]                    ;complement charset "#"
 ch_not-newline:   to bitset! [not #{0024}]                          ;complement ch_newline
 ch_not-delimiter: to bitset! [not #{0000000004C1000A0000001400000014}] ;complement ch_delimiter
-ch_name:          to bitset! [not #{0064000084C1000A0000001400000014}] ;complement union ch_delimiter ch_spnl
+ch_name:          to bitset! [not #{806C000084C1000A0000001400000014}] ;complement union ch_delimiter ch_spnl
 
 rl_comment: [#"%" not "%EOF" any ch_not-newline [rl_newline | end]]
 rl_ws:      [any [some ch_spnl | rl_comment]] ; white-space or comments
