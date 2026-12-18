@@ -548,14 +548,14 @@ register-codec [
 		keys: keys-of pdf/objects
 		if all [
 			;none? pdf/trailer
-			obj1: pdf/objects/(keys/1)
+			map? obj1: pdf/objects/(keys/1)
 			obj1/Linearized
 		][
 			;? obj1
 			;clear pdf/objects
 			if all [
 				keys/2
-				obj2: pdf/objects/(keys/2)
+				object? obj2: pdf/objects/(keys/2)
 				obj2/spec/Type = 'XRef
 			][
 				decode-xref obj2

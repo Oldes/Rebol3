@@ -251,7 +251,6 @@ two)
 
 	===start-group=== "PDF codec - streams"
 	--test-- "stream with valid Length"
-		;; first object is a dictionary, because a stream there would fail in the `Linearized` check
 		p: decode 'pdf pdf-bin {1 0 obj<<>>endobj^/2 0 obj^/<</Length 5>>stream^/Hello^/endstream^/endobj}
 		o: p/objects/2x0
 		--assert object? o
@@ -429,6 +428,16 @@ two)
 		--assert none? encode 'pdf src
 	--test-- "encode invalid input"
 		--assert none? encode 'pdf object [objects: none]
+	===end-group===
+
+	===start-group=== "PDF codec - fixes"
+	--test-- "decode with not a dictionary as the first object"
+		--assert object? try [decode 'pdf pdf-bin {1 0 obj^/<</Length 5>>stream^/Hello^/endstream^/endobj}]
+		--assert object? try [decode 'pdf pdf-bin {1 0 obj 42 endobj}]
+		--assert object? try [decode 'pdf pdf-bin {1 0 obj [1] endobj}]
+	--test-- "decode linearized with a dictionary as the second object"
+		--assert object? p: try [decode 'pdf pdf-bin {1 0 obj<</Linearized 1/T 0>>endobj 2 0 obj<</Type/Catalog>>endobj}]
+		--assert [1x0 2x0] = keys-of p/objects
 	===end-group===
 ]
 
