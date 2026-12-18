@@ -432,24 +432,23 @@ get-xref-count: function[xrefs n][
 	to integer! n
 ]
 
-emit-stream: func[obj [object!] /local data][
-	unless find obj 'spec [
-		put obj 'spec copy #[Length: 0]
-	]
-	data: any [obj/data #{}]
-	unless any [           ; don't use compression 
-		obj/spec/Filter    ; if there is already some filter
-		300 > length? data ; if data are small enough
-	][
-		obj/spec/Filter: 'FlateDecode
-		data: compress obj/data 'zlib
-	]
+emit-stream: func[obj [object!] /local data spec][
+	; work on a copy of the spec, so the source object is not modified
+	spec: either map? spec: select obj 'spec [copy spec][make map! [Length: 0]]
+	data: any [select obj 'data #{}]
 	unless binary? data [
 		; make sure that data are in binary, so the length is correct!
 		data: to binary! data
 	]
-	obj/spec/Length: length? data
-	emit-obj obj/spec
+	unless any [           ; don't use compression 
+		spec/Filter        ; if there is already some filter
+		300 > length? data ; if data are small enough
+	][
+		spec/Filter: 'FlateDecode
+		data: compress data 'zlib
+	]
+	spec/Length: length? data
+	emit-obj spec
 	out: insert insert insert out "stream^M^/" data "^M^/endstream"
 ]
 

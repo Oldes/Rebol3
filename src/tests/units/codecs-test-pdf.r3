@@ -387,7 +387,6 @@ two)
 		p: decode 'pdf bin
 		--assert #{48656C6C6F} = p/objects/2x0/data
 		;; data longer than 300 bytes are compressed
-		--assert 'FlateDecode = src/objects/3x0/spec/Filter
 		;; decode does not decompress regular streams
 		--assert 'FlateDecode = p/objects/3x0/spec/Filter
 		--assert (to binary! append/dup copy "" "Hello " 100) = decompress skip p/objects/3x0/data 2 'deflate
@@ -509,8 +508,9 @@ two)
 				2x0 make object! [data: append/dup copy "" "Hello " 100]
 			]
 		]
-		--assert binary? encode 'pdf src
-		--assert 'FlateDecode = src/objects/2x0/spec/Filter
+		--assert binary? bin: encode 'pdf src
+		p: decode 'pdf bin
+		--assert 'FlateDecode = p/objects/2x0/spec/Filter
 		src: object [
 			trailer: #[Root: 1x0]
 			objects: make map! reduce [
@@ -520,11 +520,26 @@ two)
 			]
 		]
 		--assert binary? bin: encode 'pdf src
-		--assert not same? src/objects/2x0/spec src/objects/3x0/spec
-		--assert none? src/objects/2x0/spec/Filter
 		p: decode 'pdf bin
+		--assert none? p/objects/2x0/spec/Filter
 		--assert #{48656C6C6F} = p/objects/2x0/data
 		--assert #{4869} = p/objects/3x0/data
+	--test-- "encode does not modify source streams"
+		src: object [
+			trailer: #[Root: 1x0]
+			objects: make map! reduce [
+				1x0 #[Type: Catalog]
+				2x0 make object! [spec: #[Length: 0] data: append/dup copy "" "Hello " 100]
+				3x0 make object! [data: "Hello"]
+			]
+		]
+		bin1: encode 'pdf src
+		--assert src/objects/2x0/spec = #[Length: 0]
+		--assert none? select src/objects/3x0 'spec
+		bin2: encode 'pdf src
+		--assert bin1 = bin2
+		p: decode 'pdf bin2
+		--assert (to binary! append/dup copy "" "Hello " 100) = decompress skip p/objects/2x0/data 2 'deflate
 	===end-group===
 ]
 
