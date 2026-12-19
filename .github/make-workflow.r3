@@ -262,6 +262,8 @@ make-workflow: function/with [
 		vars/job:  id
 		vars/name: ctx/name
 		vars/ext:  job/ext
+		;; `.gz` when the job's builds are gzipped (e.g. `upload %*.rebx@GZ@`)
+		vars/gz:   either all [job/flags  find job/flags "--gzip"][".gz"][""]
 		cache-id: none
 		body: make string! 2000
 

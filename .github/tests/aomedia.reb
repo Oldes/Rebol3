@@ -26,6 +26,6 @@ steps: [
 	lib    "libaom static library" %cmake-libaom-static-@ARCH@
 	build  "Rebol AOMedia extension" %aomedia-@OS@-@ARCH@.rebx
 	test   %ci-test.r3
-	upload %*.rebx*
+	upload %*.rebx@GZ@
 	upload/as "video" %./video.obu
 ]

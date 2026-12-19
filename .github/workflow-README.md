@@ -170,6 +170,7 @@ String and file arguments may contain these variables:
 | `@OS@`   | Job's OS (`windows`, `linux`, `macos`) |
 | `@ARCH@` | Architecture (`x86`, `x64`, `arm64`...) |
 | `@EXT@`  | Job's `ext` |
+| `@GZ@`   | `.gz` when the job's `flags` contain `--gzip`, else empty (e.g. `upload %*.rebx@GZ@`) |
 | `@JOB@`  | Job id |
 | `@NAME@` | Workflow name |
 

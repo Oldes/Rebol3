@@ -112,6 +112,14 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml "run: ./siskin t.nest --gzip --y d.rebx^/"
 		yml: gen append copy base [output: %out/ steps: [build "B" %b %b.rebx only linux]]
 		--assert did find yml "run: ./siskin t.nest -o out/b.rebx --gzip b^/"
+	--test-- "@GZ@ follows the job's --gzip flag"
+		yml: gen append copy base [steps: [upload %*.rebx@GZ@]]
+		--assert did find yml "path: build/*.rebx^/"
+		--assert did find yml "path: build/*.rebx.gz^/"
+		--assert 1 = length? collect [parse yml [any [thru "path: build/*.rebx^/" (keep 1)]]]
+		yml: gen [jobs: [linux [flags: "--x"] windows [flags: "--msvc --gzip"]] steps: [upload %*.rebx@GZ@]]
+		--assert did find find yml "  linux:" "path: build/*.rebx^/"
+		--assert did find find yml "  windows:" "path: build/*.rebx.gz^/"
 	--test-- "upload without output"
 		yml: gen append copy base [steps: [upload %*.rebx*]]
 		--assert did find yml "path: build/*.rebx*^/"

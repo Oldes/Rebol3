@@ -76,7 +76,7 @@ jobs:
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-OpenCV CI-${{github.run_id}}-windows
-        path: build/*.rebx*
+        path: build/*.rebx
         overwrite: true
 
   linux:
@@ -127,7 +127,7 @@ jobs:
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-OpenCV CI-${{github.run_id}}-linux
-        path: build/*.rebx*
+        path: build/*.rebx.gz
         overwrite: true
 
   #----------------------------------------------------------------------
@@ -191,7 +191,7 @@ jobs:
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-OpenCV CI-${{github.run_id}}-macos-x64
-        path: build/*.rebx*
+        path: build/*.rebx.gz
         overwrite: true
 
   #----------------------------------------------------------------------
@@ -249,6 +249,6 @@ jobs:
     - uses: actions/upload-artifact@v6
       with:
         name: Rebol-OpenCV CI-${{github.run_id}}-macos-arm64
-        path: build/*.rebx*
+        path: build/*.rebx.gz
         overwrite: true
 

@@ -29,5 +29,5 @@ steps: [
 	build/plain "Rebol OpenCV shared extension (using clang)" %opencv-shared-@OS@-@ARCH@.rebx only windows
 	build  "Rebol OpenCV shared extension" %opencv-shared-@OS@-@ARCH@.rebx skip windows
 	test/shared %test.r3 "--shared"
-	upload %*.rebx*
+	upload %*.rebx@GZ@
 ]
