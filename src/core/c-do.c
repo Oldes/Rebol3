@@ -1963,6 +1963,19 @@ reapply:  // Go back here to start over with a new func
 }
 
 
+// Returns the process exit code of a QUIT value: an integer is used as is,
+// NONE, UNSET (plain QUIT) and TRUE are 0 (success), any other value is 1.
+// The value is checked, because a plain QUIT keeps the payload of an earlier
+// (caught) QUIT/RETURN, which must not be used as the exit code.
+static int Quit_Exit_Code(REBVAL *val)
+{
+	if (IS_INTEGER(val)) return VAL_INT32(val);
+	if (IS_NONE(val) || IS_UNSET(val)) return 0;
+	if (IS_LOGIC(val) && VAL_LOGIC(val)) return 0;
+	return 1;
+}
+
+
 /***********************************************************************
 **
 */	REBVAL *Do_String(REBYTE *text, REBCNT flags)
@@ -1984,7 +1997,7 @@ reapply:  // Go back here to start over with a new func
 		val = Get_System(SYS_STATE, STATE_LAST_ERROR); // Save it for EXPLAIN
 		*val = *DS_NEXT;
 		if (VAL_ERR_NUM(val) == RE_QUIT) {
-			OS_Exit(VAL_INT32(VAL_ERR_VALUE(DS_NEXT)), 1); // console quit
+			OS_Exit(Quit_Exit_Code(VAL_ERR_VALUE(DS_NEXT)), 1); // console quit
 		}
 		return val;
 	}
@@ -2503,7 +2516,7 @@ xx*/	REBVAL *Do_Path(REBVAL **path_val, REBVAL *val)
 				*val = *DS_NEXT;
 				if (VAL_ERR_NUM(val) == RE_QUIT) {
 					//Debug_Fmt("Quit(init)");
-					OS_Exit(VAL_INT32(VAL_ERR_VALUE(val)), 1); // console quit
+					OS_Exit(Quit_Exit_Code(VAL_ERR_VALUE(val)), 1); // console quit
 				}
 				if (VAL_ERR_NUM(val) == RE_HALT) return -ROF_HALT;
 				if (VAL_ERR_NUM(val) >= RE_THROW_MAX)
