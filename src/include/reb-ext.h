@@ -288,6 +288,17 @@ enum {
 	(RXI_VECTOR_ROWS(info) ? ((REBCNT)(tail) / RXI_VECTOR_ROWS(info)) : 0)
 #define RXI_VECTOR_IS_STRUCT(info) (RXI_VECTOR_TYPE(info) == VTSTRUCT)
 
+// Rows and columns of a vector argument as Rebol's `shape` reports them
+// (Vector_Rows_For in t-vector.c): a view not at its head, or an empty one,
+// is a single row. The value's info keeps the series' rows, so that HEAD of
+// it is shaped again - read the shape through these, not RXI_VECTOR_ROWS.
+#define RXI_VECTOR_VIEW_ROWS(arg, tail) \
+	(((arg)->vector.index == 0 && (tail) > 0 && RXI_VECTOR_ROWS((arg)->vector.info) > 1) \
+		? RXI_VECTOR_ROWS((arg)->vector.info) : 1)
+#define RXI_VECTOR_VIEW_COLS(arg, tail) \
+	(((REBCNT)(tail) > (arg)->vector.index ? (REBCNT)(tail) - (arg)->vector.index : 0) \
+		/ RXI_VECTOR_VIEW_ROWS(arg, tail))
+
 // Error Codes (returned in result value from some API functions):
 enum {
 	RXE_NO_ERROR,

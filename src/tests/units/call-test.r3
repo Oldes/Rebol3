@@ -358,4 +358,24 @@ rebol-cmd: func[cmd][
 		]
 ===end-group===
 
+===start-group=== "QUIT exit code"
+	--test-- "quit"
+		--assert 0 = rebol-cmd {--do "quit"}
+	--test-- "quit/return"
+		--assert 3 = rebol-cmd {--do "quit/return 3"}
+		--assert 0 = rebol-cmd {--do "quit/return none"}
+	--test-- "a caught quit/return is not the exit code"
+		;; a plain QUIT used to reuse the integer of an earlier (caught) QUIT/RETURN
+		--assert 0 = rebol-cmd {--do "catch/quit [quit/return 3] quit"}
+		--assert 0 = rebol-cmd {--do "catch/quit [quit/return 3] print 1"}
+		--assert 5 = rebol-cmd {--do "catch/quit [quit/return 3] quit/return 5"}
+	--test-- "quit/return of other values"
+		;; true is success, any other non-integer value is 1
+		--assert 0 = rebol-cmd {--do "quit/return true"}
+		--assert 1 = rebol-cmd {--do "quit/return false"}
+		--assert 1 = rebol-cmd {--do "quit/return 'x"}
+		--assert 1 = rebol-cmd {--do "quit/return 1.5"}
+		--assert 1 = rebol-cmd {--do "catch/quit [quit/return 3] quit/return 'x"}
+===end-group===
+
 ~~~end-file~~~

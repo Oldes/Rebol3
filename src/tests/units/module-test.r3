@@ -11,7 +11,7 @@ system/options/log/rebol: 4
 
 ~~~start-file~~~ "module!"
 
-modules-dir: system/options/modules
+make-dir/deep modules-dir: system/options/modules
 ? modules-dir
 
 

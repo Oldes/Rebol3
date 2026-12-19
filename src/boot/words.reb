@@ -277,15 +277,16 @@ exit-code
 pub-exp
 priv-exp
 
-r-buffer
-w-buffer
-r-mask
-w-mask
+mask
+mask-write
+index-write
+length-write
 not-bit
 unixtime-now
 unixtime-now-le
 random-bytes
 length?
+buffer-write
 buffer-cols
 buffer-rows
 window-cols
@@ -390,4 +391,4 @@ element-type
 vector-be
 vector-le
 unixtime-le
-buffer-write
+

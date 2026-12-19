@@ -11,17 +11,13 @@
 // command when the module body evaluates - not from the entry points, so
 // that `Options: [delay]` can postpone it until the module is imported.
 //
+// The entry points themselves (RX_Init, RX_Quit, RX_Abi, RX_Call of the
+// library build, OS_Init_Ext_Xtest of the embedded one) are generated into
+// gen-xtest.c.
+//
 
 #include "gen-xtest.h"
 #include "xtest.h"
-
-#ifdef REB_EXT
-// Standalone builds are their own binary and must supply the storage.
-// Embedded builds use host-lib.c's definition, declared extern by reb-lib.h.
-RL_LIB *RL;
-#endif
-
-static char *init_block = XTEST_EXT_INIT_CODE;
 
 // Symbol of the registered XTEST handle type. Declared in the generated
 // header (from the spec's `c-header:`), defined here.
@@ -118,7 +114,7 @@ DEFINE_DEV(Dev_XTest, "XTest device", 1, Xtest_Dev_Cmds, RDC_MAX, 0);
 // Returns plain TRUE/FALSE, NOT an RXR_* code: RXR_FALSE is 3, which is
 // truthy in C. The generated handler maps the result onto RXR_TRUE/RXR_FALSE.
 int Xtest_Init(void) {
-	REBHSP spec;
+	REBHSP spec = {0};
 	spec.size     = sizeof(XTEST);
 	// XTestContext_free takes the HOB, not the raw data pointer.
 	spec.flags    = HANDLE_REQUIRES_HOB_ON_FREE;
@@ -126,7 +122,9 @@ int Xtest_Init(void) {
 	spec.get_path = XTestContext_get_path;
 	spec.set_path = XTestContext_set_path;
 	spec.mold     = XTestContext_mold;
+	spec.fields   = XTEST_XTEST_FIELDS;
 	Handle_XTest  = RL_REGISTER_HANDLE_SPEC(cb_cast("XTEST"), &spec, sizeof(spec));
+	if (!IS_HANDLE_REGISTERED(Handle_XTest)) return FALSE;
 
 	{
 		REBCSP spec;
@@ -146,43 +144,3 @@ int Xtest_Init(void) {
 	return TRUE;
 }
 
-
-#ifdef REB_EXT
-
-/***********************************************************************
-**  Standalone extension library
-***********************************************************************/
-
-RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
-	REBYTE ver[8];
-	// Unknown size (an older host) or a shorter table: refuse, rather
-	// than call past the end of the host's table.
-	if (!RL_LIB_OK(opts)) return 0;
-	RL = lib;
-	RL_VERSION(ver);
-
-	if (MIN_REBOL_VERSION > VERSION(ver[1], ver[2], ver[3])) return 0;
-	if (!CHECK_STRUCT_ALIGN) {
-		trace("CHECK_STRUCT_ALIGN failed!");
-		return 0;
-	}
-	return init_block;
-}
-
-RXIEXT int RX_Quit(int opts) {
-	return 0;
-}
-
-// Reports the RL_API ABI this was built against, so `load-extension`
-// can refuse an incompatible host. An absent symbol means ABI 0.
-RXIEXT int RX_Abi(void) {
-	return RL_ABI_VERSION;
-}
-
-// Resolved by name, so the spelling is fixed. The bounds-checked
-// dispatcher is generated into gen-xtest.c.
-RXIEXT int RX_Call(int cmd, RXIFRM *frm, void *ctx) {
-	return Xtest_RX_Call(cmd, frm, ctx);
-}
-
-#endif
