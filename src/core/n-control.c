@@ -1038,7 +1038,6 @@ callback:	// ...and the last result.
 ***********************************************************************/
 {
 	REBFLG   with = D_REF(ARG_TRY_WITH);
-	REBFLG   all  = D_REF(ARG_TRY_ALL);
 	REBVAL   handler;
 	REBVAL  *error = Get_System(SYS_STATE, STATE_LAST_ERROR);
 	SET_NONE(error); // reset the last error
@@ -1050,6 +1049,10 @@ callback:	// ...and the last result.
 	if (Try_Block(VAL_SERIES(D_ARG(ARG_TRY_BLOCK)), VAL_INDEX(D_ARG(ARG_TRY_BLOCK)))) {
 		// save the error as a system/state/last-error value
 	on_error:
+		// The evaluated block may have extended the system/state object
+		// (for example, the HTTP scheme adds `cookies`), which may reallocate
+		// its values, so the pointer taken above may be stale. Fetch it again!
+		error = Get_System(SYS_STATE, STATE_LAST_ERROR);
 		*error = *DS_NEXT;
 
 		if (with) {
@@ -1069,7 +1072,7 @@ callback:	// ...and the last result.
 			}
 		}
 	}
-	else if (all && THROWN(DS_NEXT)) {
+	else if (D_REF(ARG_TRY_ALL) && THROWN(DS_NEXT)) {
 		Disarm_Throw_Error(DS_NEXT);
 		goto on_error;
 	}
