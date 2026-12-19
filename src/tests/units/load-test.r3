@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Peter W A Wood, Oldes"
 	File: 	 %load-test.r3
 	Tabs:	 4
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	Rights:  "Copyright (C) 2011-2015 Red Foundation. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/origin/BSD-3-License.txt"
 	type:    private

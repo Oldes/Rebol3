@@ -14,7 +14,7 @@ Rebol [
 	Rights:  "Copyright (C) 2012-2026 Peter W A Wood, Oldes. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/master/BSD-3-License.txt"
 	History: [
-		0.4.0 "Oldes: moved to src/modules; --check--, --skip--, string details, ***end-run***/quit"
+		0.4.0 "Oldes: moved to src/modules; --check--, --skip--, string details, ***end-run***/quit, new output"
 		0.3.0 "Oldes: modified to be as a Rebol3's module"
 		0.2.0 "Peter's version, which he was using in Red development with some modifications by Oldes fo use with R3"
 	]
@@ -36,13 +36,16 @@ Rebol [
 ]
 
 ;- counters
+qt-run-files: 0
 qt-run-tests: 0
+qt-run-failed-tests: 0
 qt-run-asserts: 0
 qt-run-passes: 0
 qt-run-failures: 0
 qt-run-incompatible: 0
 qt-run-skipped: 0
 qt-file-tests: 0
+qt-file-failed-tests: 0
 qt-file-asserts: 0
 qt-file-passes: 0
 qt-file-failures: 0
@@ -51,32 +54,107 @@ qt-file-skipped: 0
 qt-test-assert: 0
 
 ;- names
+qt-run-start: none  ;; when the run started (for its time)
 qt-run-name:
 qt-file-name:
 qt-group-name:
 qt-test-name: none
 
 ;- group switches
-qt-group-name-not-printed: true
 qt-group?: false
 qt-red-only: false
 
 ;-state
 was-quiet: false
+qt-test-open?: false   ;; a test was started and its result is not printed yet
+qt-test-failed?: false
 
 failes: copy ""
 incomp: copy ""
 
+;; Colors (plain text when the host has no ANSI helpers; they follow --no-color)
+c-red:    any [select lib 'as-red    :form]
+c-green:  any [select lib 'as-green  :form]
+c-yellow: any [select lib 'as-yellow :form]
+c-purple: any [select lib 'as-purple :form]
+c-gray:   any [select lib 'as-gray   :form]
 
+;; Raw ANSI codes (empty with --no-color) and a line across the terminal
+qt-ansi: func [code [word!]][any [attempt [select system/options/ansi code] ""]]
+qt-hline: func [
+	/with char [char!] "Fill character (default: -)"
+	/local cols
+][
+	;; the width is not reliable when the output is not a terminal (piped in CI or
+	;; by CALL, where it may be 0), so 80 columns are used then
+	cols: attempt [query system/ports/output 'window-cols]
+	unless all [integer? cols cols > 20] [cols: 80]
+	char: any [char #"-"]
+	either any-function? select lib 'print-hline [
+		lib/print-hline/with/width char cols - 1
+	][	print append/dup copy "" char cols - 1 ]
+]
+
+qt-indent: does [either qt-group? ["    "]["  "]]
+
+form-seconds: func [
+	"Forms seconds with 3 decimals, like 1.050 s"
+	value [decimal!] /local ms
+][
+	ms: to integer! round value * 1000
+	ajoin [to integer! ms / 1000 #"." next form 1000 + remainder ms 1000 " s"]
+]
+
+count-of: func [n [integer!] word [string!]][ajoin [n SP word either n = 1 [""][#"s"]]]
+
+form-error: func [
+	"Forms an error as one line: its message, type and id"
+	err [error!] /local text
+][
+	text: trim form err
+	if find/match text "** " [text: skip text 3]
+	text: copy/part text any [find text newline tail text]
+	ajoin [text " (" err/type #"/" err/id #")"]
+]
+
+qt-script-file: func [
+	"Returns the local path of the script which is being evaluated (from its header), or none"
+	/local file
+][
+	all [
+		object? system/script/header
+		file? file: select system/script/header 'file
+		to-local-file clean-path either #"/" = first file [file][
+			join any [system/script/path what-dir] file
+		]
+	]
+]
+
+qt-close-test: does [
+	;; a test's result is printed when the next one (or a group, file or run) starts
+	if qt-test-open? [
+		unless qt-test-failed? [print ajoin [qt-indent c-green "[ ok ]" SP qt-test-name]]
+		qt-test-open?: false
+	]
+]
+
+qt-where: does [
+	ajoin collect [
+		if qt-file-name  [keep qt-file-name keep " > "]
+		if all [qt-group? not empty? qt-group-name] [keep qt-group-name keep " > "]
+		keep any [qt-test-name "-"]
+	]
+]
 
 qt-init-group: does [
-	qt-group-name-not-printed: true
 	qt-group?: false
 	qt-group-name: ""
 ]
 
 qt-init-run: does [
+	qt-run-files:
 	qt-run-tests:
+	qt-run-failed-tests:
 	qt-run-asserts:
 	qt-run-passes:
 	qt-run-failures:
@@ -84,11 +162,13 @@ qt-init-run: does [
 	qt-run-skipped: 0
 	clear failes
 	clear incomp
+	qt-file-name: none
 	qt-init-group
 ]
 
 qt-init-file: does [
 	qt-file-tests:
+	qt-file-failed-tests:
 	qt-file-asserts:
 	qt-file-passes:
 	qt-file-failures:
@@ -104,24 +184,30 @@ start-run: func[
 	system/options/quiet: true
 	qt-init-run
 	qt-run-name: title
-	prin "^[[7m***Starting***^[[0m "
-	print title
+	qt-run-start: now/precise
+	print ajoin [lf c-yellow ajoin ["*** " title]]
 ]
 
 start-file: func [
 	title [any-string!]
+	/local file
 ][
+	qt-close-test
 	qt-init-file
-	prin "^[[7m~~~started test~~~^[[0m "
-	print title
 	qt-file-name: title
-	qt-group?: false
+	qt-run-files: qt-run-files + 1
+	print ajoin [
+		lf c-yellow ajoin ["== " title]
+		either file: qt-script-file [ajoin [SP c-gray file]][""]
+	]
 ]
 
 start-group: func [
+	"Starts a group of tests (it also ends the previous one, so ===end-group=== is optional)"
  	title [any-string!]
 ][
-	print ["   group:" title]
+	end-group
+	print ajoin ["  " c-yellow ajoin ["-- " title]]
 	qt-group-name: title
 	qt-group?: true
 ]
@@ -129,11 +215,13 @@ start-group: func [
 start-test: func [
 	title [any-string!]
 ][
-	print ["    test:" title]
+	qt-close-test
 	qt-test-name: title
 	qt-test-assert: 0
 	qt-file-tests: qt-file-tests + 1
 	qt-red-only: false
+	qt-test-open?: true
+	qt-test-failed?: false
 ]
 
 as-red-only: does [
@@ -143,7 +231,7 @@ as-red-only: does [
 assert: func [
 	"Passes when the assertion is TRUE; a string counts as a failure with its detail"
 	assertion [logic! none! error! string!]
-	/local detail
+	/local detail where
 ][
 	qt-file-asserts: qt-file-asserts + 1
 	qt-test-assert: qt-test-assert + 1
@@ -152,32 +240,25 @@ assert: func [
 	][
 		either qt-red-only [
 			qt-file-incompatible: qt-file-incompatible + 1
-		][	qt-file-failures: qt-file-failures + 1]
-		if qt-group? [
-			if qt-group-name-not-printed [
-				prin "===group=== "
-				print qt-group-name
-				qt-group-name-not-printed: false
-				append either qt-red-only [incomp][failes] ajoin ["^/^/In group: " qt-group-name]
-			]
+		][
+			qt-file-failures: qt-file-failures + 1
+			unless qt-test-failed? [qt-file-failed-tests: qt-file-failed-tests + 1]
 		]
+		qt-test-failed?: true
 		detail: case [
 			string? assertion [assertion]
-			error?  assertion [mold/flat assertion]
+			error?  assertion [form-error assertion]
 		]
-		prin "--test-- "
-		prin [qt-test-name qt-test-assert]
-
-		print either qt-red-only [
-			append incomp ajoin ["^/^[[1;35mTest:^[[0m " qt-test-name " (" qt-test-assert #")"]
-			"^[[1;35m not like Red********^[[0m"
-		][
-			append failes ajoin ["^/^[[1;31mFAIL:^[[0m " qt-test-name " (" qt-test-assert #")"]
-			"^[[1;31m FAILED**************^[[0m"
+		where: ajoin [qt-where " #" qt-test-assert]
+		print ajoin [
+			qt-indent
+			either qt-red-only [c-purple "[diff]"][c-red "[FAIL]"]
+			SP any [qt-test-name "-"] c-gray ajoin [" #" qt-test-assert]
 		]
-		if detail [
-			print ["        " detail]
-			append either qt-red-only [incomp][failes] ajoin ["^/      " detail]
+		if detail [print ajoin [qt-indent "       " c-gray detail]]
+		append either qt-red-only [incomp][failes] ajoin [
+			"^/    " where
+			either detail [ajoin ["^/        " detail]][""]
 		]
 	]
 ]
@@ -196,6 +277,7 @@ check: func [
 		string? :result [:result]
 		'else [ajoin ["got " mold/flat/part :result 80]]
 	]
+	qt-close-test
 	:result
 ]
 
@@ -203,7 +285,8 @@ skip-test: func [
 	"Counts a test which cannot run here"
 	title [any-string!]
 ][
-	print ["    skip:" title]
+	qt-close-test
+	print ajoin [qt-indent c-purple "[skip]" SP title]
 	qt-file-skipped: qt-file-skipped + 1
 ]
 
@@ -237,21 +320,45 @@ assertf~=: func[
 	diff: either x > y [ x - y ][ y - x ]
 	assert diff < e2
 ]
-
+ 
 end-group: does[
+	qt-close-test
 	qt-init-group
 ]
 
+form-totals: func [
+	"Forms a summary of test counts"
+	tests failed skipped asserts failures incompat
+	/plain "Without colors"
+	/local red green purple gray
+][
+	set [red green purple gray] reduce either plain [
+		[:form :form :form :form]
+	][	[:c-red :c-green :c-purple :c-gray] ]
+	ajoin [
+		count-of tests "test" ": "
+		green ajoin [tests - failed " passed"]
+		", " either failed > 0 [red ajoin [failed " failed"]][ajoin [failed " failed"]]
+		either skipped > 0 [ajoin [", " purple ajoin [skipped " skipped"]]][""]
+		either incompat > 0 [ajoin [", " purple ajoin [incompat " not like Red"]]][""]
+		gray ajoin [" (" count-of asserts "assertion" ", " failures " failed)"]
+	]
+]
+
 end-file: func [] [
-	print ["^[[7m~~~finished test~~~^[[0m " qt-file-name]
-	print-totals qt-file-tests
-	             qt-file-asserts
-	             qt-file-passes
-	             qt-file-failures
-	             qt-file-incompatible
-	             qt-file-skipped
-	print ""
+	qt-close-test
+	;; inverse colors, so the end of a file is easy to find
+	print ajoin [
+		qt-ansi 'invert
+		qt-ansi either qt-file-failures > 0 ['bright-red]['bright-green]
+		" == " qt-file-name ": "
+		form-totals/plain qt-file-tests qt-file-failed-tests qt-file-skipped
+		                  qt-file-asserts qt-file-failures qt-file-incompatible
+		SP qt-ansi 'reset
+	]
+	qt-hline
 	qt-add-file-totals
+	qt-file-name: none
 ]
 
 qt-add-file-totals: does [
@@ -260,6 +367,7 @@ qt-add-file-totals: does [
 	qt-run-asserts:  qt-run-asserts + qt-file-asserts
 	qt-run-failures: qt-run-failures + qt-file-failures
 	qt-run-tests:    qt-run-tests + qt-file-tests
+	qt-run-failed-tests: qt-run-failed-tests + qt-file-failed-tests
 	qt-run-incompatible: qt-run-incompatible + qt-file-incompatible
 	qt-run-skipped:  qt-run-skipped + qt-file-skipped
 	qt-init-file
@@ -268,52 +376,59 @@ qt-add-file-totals: does [
 end-run: func [
 	"Prints the run totals; returns the number of failed assertions"
 	/quit "Quit with the exit code 1 when any assertion failed (0 otherwise)"
+	/local failed? time w num
 ][
+	qt-close-test
 	;; tests used without ~~~start-file~~~ (or a file not ended) count too
 	qt-add-file-totals
 	system/options/quiet: was-quiet
+	failed?: qt-run-failures > 0
+	;; the counts are right aligned
+	w: length? form max qt-run-files max qt-run-tests qt-run-asserts
+	num: func [n][head insert/dup form n SP w - length? form n]
 
-	prin "^[[7m***Finished***^[[0m "
-	print qt-run-name
-	print-totals qt-run-tests
-	             qt-run-asserts
-	             qt-run-passes
-	             qt-run-failures
-	             qt-run-incompatible
-	             qt-run-skipped
-
-	if qt-run-failures <> 0 [
-	prin "^/^/****************TEST FAILURES****************"
-	print failes
+	;; details first, so the summary is the last thing in a log
+	if failed? [
+		print ajoin [lf c-red "Failed:" failes]
 	]
 	if qt-run-incompatible <> 0 [
-	prin "^/^/***********NOT COMPATIBLE WITH RED***********"
-	print incomp
+		print ajoin [lf c-purple "Not like Red:" incomp]
 	]
-	if quit [lib/quit/return either qt-run-failures > 0 [1][0]]
+	print ""
+	qt-hline/with #"="
+	print ajoin [
+		qt-ansi 'invert
+		qt-ansi either failed? ['bright-red]['bright-green]
+		" *** " any [qt-run-name "Tests"] ": " either failed? ["FAILED"]["PASSED"] SP
+		qt-ansi 'reset
+	]
+	if qt-run-files > 0 [
+		print ajoin ["  Files:      " num qt-run-files]
+	]
+	print ajoin [
+		"  Tests:      " num qt-run-tests "  ("
+		c-green ajoin [qt-run-tests - qt-run-failed-tests " passed"] ", "
+		either qt-run-failed-tests > 0 [c-red ajoin [qt-run-failed-tests " failed"]][ajoin [qt-run-failed-tests " failed"]]
+		either qt-run-skipped > 0 [ajoin [", " c-purple ajoin [qt-run-skipped " skipped"]]][""]
+		")"
+	]
+	print ajoin [
+		"  Assertions: " num qt-run-asserts "  ("
+		c-green ajoin [qt-run-passes " passed"] ", "
+		either failed? [c-red ajoin [qt-run-failures " failed"]][ajoin [qt-run-failures " failed"]]
+		either qt-run-incompatible > 0 [ajoin [", " c-purple ajoin [qt-run-incompatible " not like Red"]]][""]
+		")"
+	]
+	if qt-run-start [
+		time: to decimal! difference now/precise qt-run-start
+		print ajoin [
+			"  Time:       "
+			either time < 60 [form-seconds time][round/to to time! time 0:0:1]
+		]
+	]
+	qt-hline/with #"="
+	if quit [lib/quit/return either failed? [1][0]]
 	qt-run-failures
-]
-
-print-totals: func [
-	tests     [integer!]
-	asserts   [integer!]
-	passes    [integer!]
-	failures  [integer!]
-	incompat  [integer!]
-	skipped   [integer!]
-][
-	prin  "  Number of Tests Performed:      "
-	print tests
-	prin  "  Number of Assertions Performed: "
-	print asserts
-	prin  "  Number of Assertions Passed:    "
-	print passes
-	prin  "  Number of Assertions Failed:    "
-	print failures
-	prin  "  Number of Assertions Red-diff:  "
-	print incompat
-	prin  "  Number of Tests Skipped:        "
-	print skipped
 ]
 
 ;- exported functions used as a "test dialect"

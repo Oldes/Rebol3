@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Oldes"
 	File: 	 %event-test.r3
 	Tabs:	 4
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	type:    private
 ]
 

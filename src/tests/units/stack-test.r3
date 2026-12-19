@@ -2,7 +2,7 @@ Rebol [
 	Title:   "Rebol3 stack test script"
 	Author:  "Oldes"
 	File: 	 %stack-test.r3
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	type:    private
 ]
 

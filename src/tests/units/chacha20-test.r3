@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Oldes, Peter W A Wood"
 	File: 	 %chacha20-test.r3
 	Tabs:	 4
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	Note: {
 		This test is deprecated as `chacha20` and `chacha20poly1305` functions
 		are removed in favour of the new `crypt` port.}

@@ -5,7 +5,7 @@ Rebol [
 	Tabs:	 4
 	Rights:  "Copyright (C) 2011-2018 Red Foundation. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/origin/BSD-3-License.txt"
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	Notes:   {Taken from Red-language and ported for use in Rebol3 by Oldes}
 	;type:    private ;@@ do-object-1 would fail if loaded as a private script!
 ]
@@ -866,6 +866,26 @@ Rebol [
 			system/state/last-error/arg2 = 'foo
 		]
 
+===end-group===
+
+
+===start-group=== "TRY and system/state/last-error"
+	;; The tried block extends system/state so that its values get
+	;; reallocated (like the HTTP scheme does when adding `cookies`).
+	grow-state: function [n] [
+		loop 2 * length? words-of system/state [
+			extend system/state to word! ajoin [
+				"tmp-last-error-" n "-" length? words-of system/state
+			] 1
+		]
+	]
+	--test-- "try/with block handler when system/state grows"
+		--assert try/with [grow-state 1  1 / 0] [error? system/state/last-error]
+	--test-- "try/with function handler when system/state grows"
+		--assert try/with [grow-state 2  1 / 0] func [e] [same? e system/state/last-error]
+	--test-- "try when system/state grows"
+		try [grow-state 3  1 / 0]
+		--assert error? system/state/last-error
 ===end-group===
 
 

@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Oldes"
 	File: 	 %call-test.r3
 	Tabs:	 4
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	type:    private
 ]
 
@@ -19,6 +19,17 @@ rebol-cmd: func[cmd][
 	;; stdin is not inherited (no TTY), so a security request is denied
 	;; automatically instead of waiting for a key forever
 	call/shell/output/error/input cmd out-buffer err-buffer none
+]
+
+;; These tests run the Rebol executable with Rebol's own command-line options,
+;; so they are skipped when this script is evaluated by another host (Siskin).
+unless all [
+	0 = rebol-cmd {--do "prin 42"}
+	out-buffer == "42"
+][
+	--skip-- "CALL (system/options/boot does not take Rebol's command-line options)"
+	~~~end-file~~~
+	quit
 ]
 
 ===start-group=== "Command-Line Interface (/shell)"
