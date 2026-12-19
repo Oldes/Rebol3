@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Oldes"
 	File: 	 %mlkem-test.r3
 	Tabs:	 4
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	type:    private
 	Note:    "Decapsulation vectors are from mlkem-native (examples/monolithic_build_multilevel)"
 ]

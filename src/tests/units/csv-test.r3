@@ -4,7 +4,7 @@ Red [
 	File: 	 %csv-test.r3
 	Rights:  "Copyright (C) 2011-2019 Red Foundation. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/origin/BSD-3-License.txt"
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	Note: {
 		Base of this file are Red CSV tests. Rebol CSV codec does not have same results!
 		Main differencies between Red as Rebol are:

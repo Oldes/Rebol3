@@ -2,7 +2,7 @@ Rebol [
 	Title:   "Runs all available unit tests"
 	Author:  ["Peter W A Wood" "Oldes"]
 	File:    %run-tests.r3
-	Needs:   [%quick-test-module.r3 %fuzz-module.r3]
+	Needs:   [quick-test %fuzz-module.r3]
 ]
 ? system/build
 

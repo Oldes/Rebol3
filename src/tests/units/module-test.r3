@@ -3,7 +3,7 @@ Rebol [
 	Author:  "Peter W A Wood, Oldes"
 	File: 	 %module-test.r3
 	Tabs:	 4
-	Needs:   %../quick-test-module.r3
+	Needs:   quick-test
 	;Type:    private
 ]
 system/options/quiet: false

@@ -5,7 +5,7 @@ Rebol [
 	Tabs:	 4
 	Rights:  "Copyright (C) 2011-2018 Red Foundation. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/origin/BSD-3-License.txt"
-	Needs:   [%../quick-test-module.r3]
+	Needs:   quick-test
 	Notes:   {Taken from Red-language and ported for use in Rebol3 by Oldes}
 	;type:    private ;@@ do-object-1 would fail if loaded as a private script!
 ]
