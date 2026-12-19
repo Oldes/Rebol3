@@ -375,6 +375,7 @@ modules: #[
 	identify:         https://src.rebol.tech/modules/identify.reb
 	httpd:            https://src.rebol.tech/modules/httpd.reb
 	prebol:           https://src.rebol.tech/modules/prebol.reb
+	quick-test:       https://src.rebol.tech/modules/quick-test.reb
 	scheduler:        https://src.rebol.tech/modules/scheduler.reb
 	soundex:          https://src.rebol.tech/modules/soundex.reb
 	spotify:          https://src.rebol.tech/modules/spotify.reb

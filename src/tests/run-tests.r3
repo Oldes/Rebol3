@@ -70,6 +70,7 @@ dt [ ;- delta time
 	;@@	%port-http-test.r3 ;; temporary disabled, because httpbin.org server has serious connection issues!
 		%power-test.r3
 		%protect-test.r3
+		%quick-test-test.r3
 		%rebin-test.r3
 		%repl-test.r3
 		%series-test.r3

@@ -966,6 +966,7 @@ include-mail: [
 
 
 include-prebol:              [mezz-lib-files: %modules/prebol.reb           ]
+include-quick-test:          [mezz-lib-files: %modules/quick-test.reb       ]
 
 include-native-oid: [core-files: %core/n-oid.c] ; `form-oid` native (used in DER codec)
 
