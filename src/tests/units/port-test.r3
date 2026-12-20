@@ -744,6 +744,47 @@ if system/platform <> 'Windows [
 ]
 ===end-group===
 
+
+===start-group=== "SKIP and AT on a file port past 2GB"
+;; SKIP, AT and ATZ on a file port took only 32 bit positions, so they
+;; failed with an out-of-range error for positions past 2GB.
+;; They take 64 bit positions now, still limited to the file.
+file: %skip-at.bin
+write file #{00010203040506070809}
+port: open/read/seek file
+
+--test-- "skip past 2GB goes to the tail"
+	skip port 3000000000
+	--assert tail? port
+	--assert 11 = index? port
+
+--test-- "skip back past 2GB goes to the head"
+	skip port -3000000000
+	--assert head? port
+
+--test-- "skip within the file"
+	skip port 4
+	--assert 5 = index? port
+	--assert #{0405} = copy/part port 2
+
+--test-- "at past 2GB goes to the tail"
+	at port 5000000000
+	--assert tail? port
+
+--test-- "atz past 2GB goes to the tail"
+	head port
+	atz port 5000000000
+	--assert tail? port
+
+--test-- "at 0 goes to the head"
+	at port 0
+	--assert head? port
+
+close port
+delete file
+===end-group===
+
+
 ===start-group=== "Writing past the end of a file"
 file: %write-seek.bin
 if exists? file [delete file]

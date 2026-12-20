@@ -415,6 +415,23 @@ resize:
 	SET_FLAG(file->modes, RFM_RESEEK); // force a seek
 }
 
+/***********************************************************************
+**
+*/	static REBI64 Get_Pos_Arg(REBVAL *val)
+/*
+**		Like Get_Num_Arg, but not limited to 32 bits, as file positions
+**		may be bigger.
+**
+***********************************************************************/
+{
+	if (IS_INTEGER(val)) return VAL_INT64(val);
+	if (IS_DECIMAL(val) || IS_PERCENT(val)) {
+		if (VAL_DECIMAL(val) >= (REBDEC)MAX_I64 || VAL_DECIMAL(val) <= (REBDEC)MIN_I64)
+			Trap_Range(val);
+		return (REBI64)VAL_DECIMAL(val);
+	}
+	return Get_Num_Arg(val);
+}
 
 /***********************************************************************
 **
@@ -432,6 +449,7 @@ resize:
 	REBCNT len;
 	REBI64 size;
 	REBINT result, error;
+	REBI64 n;
 	REBOOL opened = FALSE;	// had to be opened (shortcut case)
 
 	//Debug_Fmt_("FILE ACTION: %r\n", Get_Action_Word(action));
@@ -663,14 +681,19 @@ resize:
 		goto seeked;
 
 	case A_SKIP:
-		file->file.index += Get_Num_Arg(D_ARG(2));
+		// limited here, so the sum cannot overflow
+		n = Get_Pos_Arg(D_ARG(2));
+		if (n > file->file.size - file->file.index) file->file.index = file->file.size;
+		else if (n < -file->file.index) file->file.index = 0;
+		else file->file.index += n;
 		goto seeked;
 
 	case A_AT:
-		file->file.index = Get_Num_Arg(D_ARG(2)) - 1;
+		n = Get_Pos_Arg(D_ARG(2));
+		file->file.index = (n > 0) ? n - 1 : 0;
 		goto seeked;
 	case A_ATZ:
-		file->file.index = Get_Num_Arg(D_ARG(2));
+		file->file.index = Get_Pos_Arg(D_ARG(2));
 		goto seeked;
 
     case A_HEADQ:
