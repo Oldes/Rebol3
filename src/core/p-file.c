@@ -34,7 +34,9 @@
 #define AS_FILE(s) ((REBREQ*)VAL_BIN(s))
 #define READ_MAX ((REBCNT)(-1))
 #define HL64(v) (v##l + (v##h << 32))
-#define MAX_READ_MASK 0x7FFFFFFF // max size per chunk
+// The most bytes one read can return: the largest series Make_Series
+// allocates (MAX_I32 bytes), less the terminator added by Make_Binary.
+#define MAX_READ_SIZE ((REBI64)MAX_I32 - 1)
 
 
 /***********************************************************************
@@ -343,14 +345,15 @@ resize:
 
 /***********************************************************************
 **
-*/	static REBCNT Set_Length(const REBVAL *ds, REBREQ *file, const REBCNT arg)
+*/	static REBI64 Set_Length(const REBVAL *ds, REBREQ *file, const REBCNT arg)
 /*
 **		Computes the length of data based on the argument number
 **		provided for the ARG_*_PART stack value (which, when there,
 **		is always followed by the size).
 **
-**		Note: converts 64bit number to 32bit. The requested size
-**		can never be greater than 4GB.
+**		Note: the result is not limited - the caller checks it against
+**		MAX_READ_SIZE (a file may be bigger than one read can return),
+**		so that a shortcut-opened file can be closed before the error.
 **
 ***********************************************************************/
 {
@@ -362,11 +365,10 @@ resize:
 	if (file->file.size > 0) {
 		len = file->file.size - file->file.index; // already read
 		if (len < 0) return 0;
-		len &= MAX_READ_MASK; // limit the size
 	}
 
 	// Return requested length:
-	if (!D_REF(arg)) return (REBCNT)len;
+	if (!D_REF(arg)) return len;
 
 	// Limit size of requested read:
 	cnt = VAL_INT64(D_ARG(arg+1));
@@ -384,8 +386,8 @@ resize:
 	// then the reported file size was used instead. But on Posix there are virtual files,
 	// where the size is reported as 0. In this case we keep the user's requested length.
 	// See: https://github.com/Oldes/Rebol-issues/issues/2303
-	if (cnt > len && len > 0) return (REBCNT)len;
-	return (REBCNT)cnt;
+	if (cnt > len && len > 0) return len;
+	return cnt;
 }
 
 
@@ -426,6 +428,7 @@ resize:
 	REBREQ *file = 0;
 	REBCNT args = 0;
 	REBCNT len;
+	REBI64 size;
 	REBINT result, error;
 	REBOOL opened = FALSE;	// had to be opened (shortcut case)
 
@@ -463,8 +466,15 @@ resize:
 		}
 
 		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX), TRUE);
-		len = Set_Length(ds, file, ARG_READ_PART);
-		Read_File_Port(file, path, args, len);
+		size = Set_Length(ds, file, ARG_READ_PART);
+		if (size > MAX_READ_SIZE) {
+			if (opened) {
+				OS_Do_Device(file, RDC_CLOSE);
+				Release_Port_State(port);
+			}
+			Trap1(RE_SIZE_LIMIT, path);
+		}
+		Read_File_Port(file, path, args, (REBCNT)size);
 
 		error = (REBINT)file->error; // store error value, before closing the file!
 		if (opened) {
@@ -544,8 +554,9 @@ resize:
 
 	case A_COPY:
 		if (!IS_OPEN(file)) Trap1(RE_NOT_OPEN, path); //!!!! wrong msg
-		len = Set_Length(ds, file, 2);
-		Read_File_Port(file, path, args, len);
+		size = Set_Length(ds, file, 2);
+		if (size > MAX_READ_SIZE) Trap1(RE_SIZE_LIMIT, path);
+		Read_File_Port(file, path, args, (REBCNT)size);
 		break;
 
 	case A_OPENQ:

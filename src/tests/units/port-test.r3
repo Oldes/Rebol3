@@ -717,6 +717,50 @@ delete file
 ===end-group===
 
 
+===start-group=== "Reading a file bigger than one read can return"
+file: %read-size-limit.bin
+size: 2'855'581'538 ;bytes
+write/seek file #{2A} size - 1
+
+--test-- "the file has its size"
+	--assert size = size? file
+
+--test-- "reading a file bigger than one read is refused"
+	--assert all [
+		error? e: try [read file]
+		e/id = 'size-limit
+	]
+
+--test-- "the file is closed after the refused read"
+	;; it can be deleted (Windows refuses to delete an open file) and read again
+	--assert error? try [read file]
+
+--test-- "a part of the file is read"
+	--assert 10 = length? read/part file 10
+
+--test-- "the end of the file is read"
+	--assert #{2A} = read/seek file size - 1
+
+--test-- "a part bigger than one read is refused"
+	--assert all [
+		error? e: try [read/part file 2147483647]
+		e/id = 'size-limit
+	]
+
+--test-- "a part of more than 4GB does not wrap"
+	;; 4294967306 used to wrap to 10 bytes
+	--assert error? try [read/part file 4294967306]
+
+--test-- "copy from an open port is limited too"
+	port: open/read file
+	--assert error? try [copy port]
+	--assert 10 = length? copy/part port 10
+	close port
+
+delete file
+===end-group===
+
+
 ===start-group=== "SYSTEM"
 	--test-- "query system://"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1373
