@@ -253,7 +253,10 @@ resize:
 	res = OS_Do_Device(file, RDC_READ);
 	if (res == -RFE_RESIZE_SERIES) {
 		// We are reading virtual file where the size was initialy reported as 0,
-		// but now we have the real size calculated, so allocate the buffer again.
+ 		// but now we have the real size calculated, so allocate the buffer again.
+		// When it is bigger than one read can return, the error stays in
+		// file->error, so the caller can close the file before reporting it.
+		if (file->file.size > MAX_READ_SIZE) return;
 		len = AS_REBLEN(file->file.size);
 		goto resize;
 	}
@@ -481,7 +484,7 @@ resize:
 			OS_Do_Device(file, RDC_CLOSE);
 			Release_Port_State(port);
 		}
-
+		if (error == -RFE_RESIZE_SERIES) Trap1(RE_SIZE_LIMIT, path);
 		if (error) Trap_Port(RE_READ_ERROR, port, error);
 		break;
 
@@ -557,7 +560,9 @@ resize:
 		size = Set_Length(ds, file, 2);
 		if (size < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(3));
 		if (size > MAX_READ_SIZE) Trap1(RE_SIZE_LIMIT, path);
-		Read_File_Port(file, path, args, (REBCNT)size);
+ 		Read_File_Port(file, path, args, (REBCNT)size);
+		if (file->error == -RFE_RESIZE_SERIES) Trap1(RE_SIZE_LIMIT, path);
+		if (file->error) Trap_Port(RE_READ_ERROR, port, file->error);
 		break;
 
 	case A_OPENQ:

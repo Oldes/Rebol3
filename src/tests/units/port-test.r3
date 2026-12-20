@@ -717,6 +717,33 @@ write file #{00010203040506070809}
 delete file
 ===end-group===
 
+
+===start-group=== "Reading a virtual file bigger than one read can return"
+;; Posix virtual files report their size as 0, so their real size is
+;; counted while reading. When it was bigger than one read can return,
+;; the read failed with a no-memory error and READ left the file open.
+;; COPY on a port also ignored read errors.
+;; Uses /dev/zero, so it runs only on Posix (it reads 2GB of zeros).
+if system/platform <> 'Windows [
+	--test-- "a part of a virtual file is read"
+		--assert #{00000000} = read/part %/dev/zero 4
+
+	--test-- "reading a virtual file bigger than one read is refused"
+		--assert all [
+			error? e: try [read %/dev/zero]
+			e/id = 'size-limit
+		]
+
+	--test-- "copy of a virtual file bigger than one read is refused"
+		port: open/read %/dev/zero
+		--assert all [
+			error? e: try [copy port]
+			e/id = 'size-limit
+		]
+		close port
+]
+===end-group===
+
 ===start-group=== "Writing past the end of a file"
 file: %write-seek.bin
 if exists? file [delete file]
