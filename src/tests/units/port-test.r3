@@ -684,6 +684,39 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 ===end-group===
 
 
+===start-group=== "Reading with a negative part before the start of a file"
+;; READ/PART with a negative length reaching before the start of the file
+;; failed without closing the file, which READ had opened itself.
+file: %negative-part.bin
+write file #{00010203040506070809}
+
+--test-- "a negative part reads back from the position"
+	--assert #{020304} = read/seek/part file 5 -3
+
+--test-- "a negative part before the start is out of range"
+	--assert all [
+		error? e: try [read/seek/part file 2 -5]
+		e/id = 'out-of-range
+	]
+
+--test-- "the file is closed after the error"
+	;; Windows refuses to delete an open file
+	--assert not error? try [delete file]
+	--assert not exists? file
+
+--test-- "copy with a negative part before the start is out of range"
+	write file #{00010203040506070809}
+	port: open/read file
+	--assert all [
+		error? e: try [copy/part port -1]
+		e/id = 'out-of-range
+	]
+	--assert 1 = index? port
+	close port
+
+delete file
+===end-group===
+
 ===start-group=== "Writing past the end of a file"
 file: %write-seek.bin
 if exists? file [delete file]

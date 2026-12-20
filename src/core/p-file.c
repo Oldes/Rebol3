@@ -354,7 +354,9 @@ resize:
 **		Note: the result is not limited - the caller checks it against
 **		MAX_READ_SIZE (a file may be bigger than one read can return),
 **		so that a shortcut-opened file can be closed before the error.
-**
+**		For the same reason, -1 is returned (and nothing is changed)
+**		when a negative size reaches before the start of the file.
+ **
 ***********************************************************************/
 {
 	REBI64 len = 0;  // maximum size
@@ -374,10 +376,7 @@ resize:
 	cnt = VAL_INT64(D_ARG(arg+1));
 	if (cnt < 0) {
 		cnt = -cnt;
-		if (cnt > file->file.index) {
-			Trap1(RE_OUT_OF_RANGE, (REBVAL*)D_ARG(arg + 1));
-			//cnt = file->file.index;
-		}
+		if (cnt > file->file.index) return -1;
 		file->file.index -= cnt;
 		len += cnt;
 		SET_FLAG(file->modes, RFM_RESEEK);
@@ -467,11 +466,12 @@ resize:
 
 		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX), TRUE);
 		size = Set_Length(ds, file, ARG_READ_PART);
-		if (size > MAX_READ_SIZE) {
+		if (size < 0 || size > MAX_READ_SIZE) {
 			if (opened) {
 				OS_Do_Device(file, RDC_CLOSE);
 				Release_Port_State(port);
 			}
+			if (size < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(ARG_READ_PART + 1));
 			Trap1(RE_SIZE_LIMIT, path);
 		}
 		Read_File_Port(file, path, args, (REBCNT)size);
@@ -555,6 +555,7 @@ resize:
 	case A_COPY:
 		if (!IS_OPEN(file)) Trap1(RE_NOT_OPEN, path); //!!!! wrong msg
 		size = Set_Length(ds, file, 2);
+		if (size < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(3));
 		if (size > MAX_READ_SIZE) Trap1(RE_SIZE_LIMIT, path);
 		Read_File_Port(file, path, args, (REBCNT)size);
 		break;
