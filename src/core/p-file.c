@@ -391,9 +391,12 @@ resize:
 
 /***********************************************************************
 **
-*/	static void Set_Seek(REBREQ *file, REBVAL *arg)
+*/	static void Set_Seek(REBREQ *file, REBVAL *arg, REBOOL limit)
 /*
 **		Computes the number of bytes that should be skipped.
+**
+**		With limit, the position is kept within the file (for reading).
+**		A write may start past the end; the gap is filled with zeros.
 **
 ***********************************************************************/
 {
@@ -401,7 +404,7 @@ resize:
 
 	cnt = Int64s(arg, 0);
 
-	if (cnt > file->file.size) cnt = file->file.size;
+	if (limit && cnt > file->file.size) cnt = file->file.size;
 
 	file->file.index = cnt;
 
@@ -459,7 +462,7 @@ resize:
 			opened = TRUE;
 		}
 
-		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX));
+		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX), TRUE);
 		len = Set_Length(ds, file, ARG_READ_PART);
 		Read_File_Port(file, path, args, len);
 
@@ -508,7 +511,7 @@ resize:
 			file->file.index = -1; // append
 			SET_FLAG(file->modes, RFM_RESEEK);
 		}
-		if (args & AM_WRITE_SEEK) Set_Seek(file, D_ARG(ARG_WRITE_INDEX));
+		if (args & AM_WRITE_SEEK) Set_Seek(file, D_ARG(ARG_WRITE_INDEX), FALSE);
 
 		len = IS_CHAR(spec) ? 0 : VAL_LEN(spec);
 		// Determine length. Clip /PART to size of string if needed.

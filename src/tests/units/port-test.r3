@@ -684,6 +684,39 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 ===end-group===
 
 
+===start-group=== "Writing past the end of a file"
+file: %write-seek.bin
+if exists? file [delete file]
+
+--test-- "write/seek past the end of a new file"
+	write/seek file #{2A} 9
+	--assert 10 = size? file
+	--assert #{0000000000000000002A} = read file
+
+--test-- "write/seek past the end of an existing file"
+	write/seek file #{2B} 14
+	--assert 15 = size? file
+	--assert #{0000000000000000002A000000002B} = read file
+
+--test-- "write/seek within the file"
+	write/seek file #{2C} 0
+	--assert #{2C00000000000000002A} = read/part file 10
+	--assert 15 = size? file
+
+--test-- "write/seek past the end of an open port"
+	port: open/seek file
+	write/seek port #{2D} 19
+	close port
+	--assert 20 = size? file
+	--assert #{2B000000002D} = read/seek file 14
+
+--test-- "read/seek past the end reads nothing"
+	--assert empty? read/seek file 100
+
+delete file
+===end-group===
+
+
 ===start-group=== "SYSTEM"
 	--test-- "query system://"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1373
