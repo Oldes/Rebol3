@@ -251,6 +251,7 @@ Any step may be followed by these modifiers:
 | `shell word` | Step's shell (for example `bash` or `pwsh`) |
 | `if "condition"` | Step's condition |
 | `id @name` | Step's id, so later steps can use its outputs (`${{ steps.<name>.outputs... }}`) |
+| `env [NAME: "value" ...]` | Step's environment variables, e.g. `env [TOKEN: "${{ secrets.TOKEN }}"]` |
 
 Step ids (of `cache` and the `id` modifier) are written as a `ref!` (`@brotli`) or a
 `lit-word!` (`'brotli`), so they can't be confused with the dialect's keywords; a plain word
