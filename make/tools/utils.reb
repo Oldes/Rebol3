@@ -153,21 +153,41 @@ string-to-c: func[str /local out][
 	out
 ]
 
-get-libc-version: function[][
-	tmp: copy ""
+get-libc-version: function [
+	"Returns the C library used by the compiler, like glibc_2.36 or musl_1.2.4 (or none)"
+	/compiler "Compiler command (default: gcc)"
+		cc [string! file! word!]
+][
+	if system/platform = 'Windows [return none] 
+	cc: any [cc "gcc"]
 	num: system/catalog/bitsets/numeric
+	;; glibc defines its version in features.h (the compiler's headers, not the host's)
+	tmp: copy ""
 	try [
-		;; we may not be sure, if the output will be in the stdout or stderr
-		call/output/error/shell/wait "ldd --version" :tmp :tmp
-		parse tmp [
-			"musl " to end (ver: 'musl)
-			|
-			thru "GLIBC" some SP copy ver: [some num #"." some num] to end (
-				ver: to word! ajoin ["glibc_" ver]
-			)
+		call/output/error/shell/wait ajoin [cc " -dM -E -include features.h -x c /dev/null"] :tmp :tmp
+		if all [
+			parse tmp [thru "#define __GLIBC__ " copy major some num to end]
+			parse tmp [thru "#define __GLIBC_MINOR__ " copy minor some num to end]
+		][
+			return to word! ajoin ["glibc_" major #"." minor]
 		]
 	]
-	ver
+	;; musl has no version macro, but its dynamic loader prints the version,
+	;; so ask the compiler, which loader it links with (-### only prints commands)
+	tmp: copy ""
+	try [
+		call/output/error/shell/wait ajoin [cc " -### -x c /dev/null"] :tmp :tmp
+		if parse tmp [thru "-dynamic-linker " opt dbl-quote copy loader to [dbl-quote | space | newline] to end][
+			tmp: copy ""
+			call/output/error/shell/wait loader :tmp :tmp
+			if find tmp "musl libc" [
+				return either parse tmp [thru "Version " copy ver [some num any [#"." some num]] to end][
+					to word! ajoin ["musl_" ver]
+				]['musl]
+			]
+		]
+	]
+	none
 ]
 
 get-os-info: function[
