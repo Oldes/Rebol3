@@ -662,6 +662,11 @@ include-des: [
 	core-files: %core/mbedtls/des.c
 ]
 
+include-ecdsa-deterministic: [
+	config: [MBEDTLS_ECDSA_DETERMINISTIC MBEDTLS_HMAC_DRBG_C]
+	core-files: %core/mbedtls/hmac_drbg.c
+]
+
 include-cryptography: [
 	; so far cca 183kB uncompressed (basic AES, all ellyptic curves, rsa, rc4, bignum, entropy )
 	config: INCLUDE_CRYPTOGRAPHY
@@ -706,6 +711,8 @@ include-cryptography: [
 		%core/mbedtls/ecp.c
 		%core/mbedtls/ecp_curves.c
 	]
+
+	:include-ecdsa-deterministic
 
 	:include-curves-sec1
 	:include-curves-x

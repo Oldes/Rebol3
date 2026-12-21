@@ -1061,6 +1061,31 @@ error:
 }
 
 
+#ifdef MBEDTLS_ECDSA_DETERMINISTIC
+/***********************************************************************
+**
+*/	static mbedtls_md_type_t Ecdsa_Det_MD(REBCNT len)
+/*
+**		RFC 6979 derives the nonce using the hash algorithm which made
+**		the digest, so it is chosen by the digest length. SHA-256 is used
+**		for other lengths or when the matching hash is not in the build
+**		(the nonce is still deterministic, just not by the RFC vectors).
+**
+***********************************************************************/
+{
+	mbedtls_md_type_t md;
+	switch (len) {
+	case 20: md = MBEDTLS_MD_SHA1;   break;
+	case 28: md = MBEDTLS_MD_SHA224; break;
+	case 48: md = MBEDTLS_MD_SHA384; break;
+	case 64: md = MBEDTLS_MD_SHA512; break;
+	default: md = MBEDTLS_MD_SHA256;
+	}
+	if (mbedtls_md_info_from_type(md) == NULL) md = MBEDTLS_MD_SHA256;
+	return md;
+}
+#endif
+
 /***********************************************************************
 **
 */	REBNATIVE(ecdsa)
@@ -1139,12 +1164,24 @@ error:
 		err = mbedtls_ecp_check_privkey(&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d));
 		if (err) goto done;
 
+#ifdef MBEDTLS_ECDSA_DETERMINISTIC
+		// RFC 6979: the nonce is derived from the private key and the hash;
+		// the random generator is used only for side-channel blinding
+		err = mbedtls_ecdsa_sign_det_ext(
+			&mbed->MBEDTLS_PRIVATE(grp),
+			&r, &s,
+			&mbed->MBEDTLS_PRIVATE(d),
+			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
+			Ecdsa_Det_MD(VAL_LEN(val_hash)),
+			Crypt_Random, &ctr_drbg);
+#else
 		err = mbedtls_ecdsa_sign(
 			&mbed->MBEDTLS_PRIVATE(grp),
 			&r, &s,
 			&mbed->MBEDTLS_PRIVATE(d),
 			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
 			Crypt_Random, &ctr_drbg);
+#endif
 		if (err) goto done;
 
 		bin = Make_Binary(300);
