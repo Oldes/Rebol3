@@ -1060,6 +1060,19 @@ error:
 #endif
 }
 
+/***********************************************************************
+**
+*/	static REBOOL Ecdsa_Hash_Fits(mbedtls_ecp_group_id gid, REBCNT len)
+/*
+**		ECDSA signs a message digest, which mbedtls silently truncates
+**		to the curve size. Longer input (for example the message itself
+**		instead of its hash) would be signed only by its prefix.
+**
+***********************************************************************/
+{
+	const mbedtls_ecp_curve_info *info = mbedtls_ecp_curve_info_from_grp_id(gid);
+	return info != NULL && len > 0 && len <= (REBCNT)((info->bit_size + 7) / 8);
+}
 
 #ifdef MBEDTLS_ECDSA_DETERMINISTIC
 /***********************************************************************
@@ -1090,10 +1103,14 @@ error:
 **
 */	REBNATIVE(ecdsa)
 /*
+**		The HASH argument is a message digest (for example from CHECKSUM),
+**		not the message itself. It must not be longer than the curve size
+**		(32 bytes for secp256r1, 48 for secp384r1, 66 for secp521r1).
+**
 //  ecdsa: native [
 //		"Elliptic Curve Digital Signature Algorithm"
 //		key [handle! binary!] "Keypair to work with, created using ECDH function, or raw binary key (needs /curve)"
-//		hash [binary!] "Data to sign or verify"
+//		hash [binary!] "Message digest to sign or verify (at most the curve size)"
 //		/sign   "Use private key to sign data, returns ASN1 encoded result"
 //		/verify "Use public key to verify signed data, returns true or false"
 //			signature [binary!] "ASN1 encoded"
@@ -1128,6 +1145,8 @@ error:
 		gid = ECP_GROUP_ID_VAL(val_curve);
 		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
 			Trap_Arg(val_curve);
+		// checked before the context is allocated
+		if (!Ecdsa_Hash_Fits(gid, VAL_LEN(val_hash))) Trap_Arg(val_hash);
 
 		ctx_ecdh = (ECDH_CTX *)malloc(sizeof(ECDH_CTX));
 		if (ctx_ecdh == NULL) return R_NONE;
@@ -1154,6 +1173,7 @@ error:
 		}
 		ctx_ecdh = (ECDH_CTX *)VAL_HANDLE_CONTEXT_DATA(val_key);
 		gid = ctx_ecdh->MBEDTLS_PRIVATE(grp_id);
+		if (!Ecdsa_Hash_Fits(gid, VAL_LEN(val_hash))) Trap_Arg(val_hash);
 	}
 
 	if (ref_sign) {

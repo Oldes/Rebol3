@@ -439,4 +439,47 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 	]
 ===end-group===
 
+===start-group=== "ECDSA hash length"
+	if find system/catalog/elliptic-curves 'secp256r1 [
+		key: generate 'secp256r1
+		h: ecdh/init key/2 'secp256r1
+		--test-- "ECDSA accepts digests up to the curve size"
+			sig: ecdsa/sign h hash: checksum "message" 'sha256
+			--assert binary? sig
+			--assert ecdsa/verify/curve key/4 hash sig 'secp256r1
+			--assert ecdsa/verify h hash sig
+			sig: ecdsa/sign h hash: checksum "message" 'sha224 ; shorter is fine
+			--assert ecdsa/verify/curve key/4 hash sig 'secp256r1
+		--test-- "ECDSA rejects input longer than the curve size"
+			;; previously only the first 32 bytes were signed
+			msg: to binary! "this message is much longer than 32 bytes, so it must be hashed first"
+			--assert all [error? e: try [ecdsa/sign h msg] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/sign h checksum "message" 'sha384] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify h msg sig] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify/curve key/4 msg sig 'secp256r1] e/id = 'invalid-arg]
+		--test-- "ECDSA rejects an empty hash"
+			--assert all [error? e: try [ecdsa/sign h #{}] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify/curve key/4 #{} sig 'secp256r1] e/id = 'invalid-arg]
+		release h
+	]
+	if find system/catalog/elliptic-curves 'secp384r1 [
+		--test-- "ECDSA secp384r1 digest sizes"
+			key: generate 'secp384r1
+			h: ecdh/init key/2 'secp384r1
+			sig: ecdsa/sign h hash: checksum "message" 'sha384
+			--assert ecdsa/verify/curve key/4 hash sig 'secp384r1
+			--assert error? try [ecdsa/sign h checksum "message" 'sha512]
+			release h
+	]
+	if find system/catalog/elliptic-curves 'secp521r1 [
+		--test-- "ECDSA secp521r1 accepts SHA-512"
+			key: generate 'secp521r1
+			h: ecdh/init key/2 'secp521r1
+			sig: ecdsa/sign h hash: checksum "message" 'sha512
+			--assert ecdsa/verify/curve key/4 hash sig 'secp521r1
+			release h
+	]
+===end-group===
+
+
 ~~~end-file~~~
