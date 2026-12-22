@@ -1201,7 +1201,7 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
-#ifdef INCLUDE_MBEDTLS
+#ifdef INCLUDE_CRYPTOGRAPHY
 		Dispose_Ciphers();
 #endif
 		Dispose_Checksums();

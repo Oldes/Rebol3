@@ -672,10 +672,6 @@ include-cryptography: [
 	; so far cca 183kB uncompressed (basic AES, all ellyptic curves, rsa, rc4, bignum, entropy )
 	config: INCLUDE_CRYPTOGRAPHY
 
-	#if Windows? [
-		library: %Bcrypt ;; used by mbedtls_platform_entropy_poll
-	]
-
 	config: MBEDTLS_CTR_DRBG_C   ; The CTR_DRBG AES-based random generator.
 	config: MBEDTLS_AES_C        ; The AES block cipher.
 	config: MBEDTLS_AESNI_C      ; Enable AES acceleration on some Intel processors
@@ -1124,6 +1120,7 @@ common-host: [
 		flag:     mconsole
 		;flag:    mwindows define: _WINDOWS
 		library:  %Advapi32 ;- needed for OS_Browse
+		library:  %Bcrypt   ;- needed for OS_Random_Bytes (and by mbedtls_platform_entropy_poll)
 		resource: %make/r3.rc
 	]
 	;#if Posix []

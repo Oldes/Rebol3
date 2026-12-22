@@ -2189,7 +2189,7 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 **		before TAKE is not authenticated yet.
 */
 {
-#ifdef INCLUDE_MBEDTLS
+#ifdef INCLUDE_CRYPTOGRAPHY
 	REBCIS known;
 	REBCNT sym;
 	REBCNT n;
