@@ -176,6 +176,7 @@ core-files: [
 	%core/c-frame.c
 	%core/c-function.c
 	%core/c-handle.c
+	%core/c-host.c
 	%core/c-port.c
 	%core/c-task.c
 	%core/c-word.c

@@ -23,6 +23,7 @@ product:  'core
 platform: none
 version:  0.0.0
 build:    object [os: os-version: abi: sys: arch: libc: vendor: target: compiler: date: git: extension-abi: none]
+host:     none ; Handle with information about the running system, like: system/host/libc (set in c-host.c)
 
 user: construct [
 	name: none

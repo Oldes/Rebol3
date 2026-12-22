@@ -204,4 +204,32 @@ if all [
 		recycle
 ===end-group===
 
+
+===start-group=== "system/host"
+	--test-- "system/host is a handle"
+		--assert handle? system/host
+		--assert 'host = system/host/type
+		--assert "#(handle! host)" = mold system/host
+	--test-- "system/host/libc"
+		libc: system/host/libc
+		--assert any [none? libc word? libc]
+		--assert libc = select system/host 'libc
+		--assert libc = query system/host 'libc
+		if system/platform = 'Linux [
+			--assert did parse form libc ["glibc_" some system/catalog/bitsets/numeric #"." to end | "musl"]
+		]
+		if find [Windows macOS] system/platform [
+			--assert none? libc
+		]
+	--test-- "system/host lists its fields"
+		--assert [type libc] = words-of system/host
+	--test-- "system/host is read only and refuses unknown fields"
+		--assert all [error? e: try [system/host/libc: 'foo] e/id = 'bad-path-set]
+		--assert all [error? e: try [system/host/foo]        e/id = 'invalid-path]
+		--assert libc = system/host/libc
+	--test-- "system/host survives GC"
+		loop 3 [recycle]
+		--assert libc = system/host/libc
+===end-group===
+
 ~~~end-file~~~
