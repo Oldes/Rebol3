@@ -30,7 +30,7 @@ import-scheme-module: function [
 	"SYS: Import a not yet imported module providing the scheme. Return TRUE on success."
 	name [word!] "Scheme name"
 ][
-	module: any [select scheme-modules name  name]
+	module: any [select/skip scheme-modules name 2  name]
 	all [
 		not module? select system/modules module ;; already imported (does not provide the scheme)
 		any [
