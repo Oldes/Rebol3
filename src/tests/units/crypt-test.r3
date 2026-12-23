@@ -177,8 +177,7 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 
 	--assert block? Load-PKIX pkix
 	--assert binary? Load-PKIX/binary pkix
-	--assert error? try [decode 'ssh-key pkix] ;- because it contains unsupported ssh-dss
-
+	--assert none? try [decode 'ssh-key pkix] ;- because it contains unsupported ssh-dss
 
 --test-- "SSH-public-key-3"	
 	pkix:
@@ -481,5 +480,50 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 	]
 ===end-group===
 
+===start-group=== "verify-signature"
+	--test-- "system/catalog/public-keys"
+		--assert block? keys: system/catalog/public-keys
+		--assert protected? keys
+		--assert all [error? e: try [append keys #{00}] e/id = 'protected]
+		--assert all [error? e: try [system/catalog/public-keys: []] e/id = 'locked-word]
+		;; each key has its valid identifier
+		--assert parse keys [any [set id binary! set key binary! if (id = checksum key 'sha256)]]
+	either not find system/catalog/elliptic-curves 'secp256r1 [
+		--test-- "verify-signature without ECDSA"
+			--assert error? try [sys/verify-signature #{00} []]
+	][
+		sign: func [data key /local h sig][
+			h: ecdh/init key/private 'secp256r1
+			sig: ecdsa/sign h checksum data 'sha256
+			release h
+			reduce [checksum key/public 'sha256 sig]
+		]
+		data:  to binary! "some data"
+		k1:    generate 'secp256r1
+		k2:    generate 'secp256r1
+		keys1: reduce [checksum k1/public 'sha256 k1/public]
+		keys2: reduce [checksum k2/public 'sha256 k2/public]
+		sig1:  sign data k1
+		sig2:  sign data k2
+		--test-- "verify-signature with a trusted key"
+			--assert true = sys/verify-signature/keys data sig1 keys1
+			--assert true = sys/verify-signature/keys data sig2 join keys1 keys2
+			--assert true = sys/verify-signature/keys data join sig2 sig1 keys1 ; one trusted is enough
+		--test-- "verify-signature with modified data"
+			--assert false = sys/verify-signature/keys join data #{00} sig1 keys1
+			--assert false = sys/verify-signature/keys #{} sig1 keys1
+		--test-- "verify-signature with an unknown key"
+			--assert false = sys/verify-signature/keys data sig2 keys1
+			--assert false = sys/verify-signature/keys data sig1 []
+			--assert false = sys/verify-signature data sig1 ; none of the real keys
+		--test-- "verify-signature with a signature of another key"
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 sig2/2] keys1
+		--test-- "verify-signature with invalid signatures"
+			--assert false = sys/verify-signature/keys data [] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 #{}] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 "x" 1 2] keys1
+	]
+===end-group===
 
 ~~~end-file~~~
