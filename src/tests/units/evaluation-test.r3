@@ -865,7 +865,12 @@ Rebol [
 			system/state/last-error/arg1 = 1
 			system/state/last-error/arg2 = 'foo
 		]
-
+	
+	--test-- "try/with when the stack is expanded in the block"
+		spec: copy [n /local]
+		repeat i 200 [append spec to word! ajoin ["v" i]]
+		f: func spec [if n > 0 [f n - 1] n]
+		--assert 1000 = try/with [f 1000] func [error][error]
 ===end-group===
 
 
