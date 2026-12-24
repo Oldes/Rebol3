@@ -1062,16 +1062,16 @@ error:
 
 /***********************************************************************
 **
-*/	static REBOOL Ecdsa_Hash_Fits(mbedtls_ecp_group_id gid, REBCNT len)
+*/	static REBOOL Ecdsa_Hash_Valid(REBCNT len)
 /*
-**		ECDSA signs a message digest, which mbedtls silently truncates
-**		to the curve size. Longer input (for example the message itself
-**		instead of its hash) would be signed only by its prefix.
+**		ECDSA uses only the leftmost bits of a digest longer than the
+**		curve size (FIPS 186, SEC 1), so for example SHA-384 is valid with
+**		secp256r1. Input longer than the largest digest (SHA-512) cannot
+**		be a hash; it is most likely the message itself.
 **
 ***********************************************************************/
 {
-	const mbedtls_ecp_curve_info *info = mbedtls_ecp_curve_info_from_grp_id(gid);
-	return info != NULL && len > 0 && len <= (REBCNT)((info->bit_size + 7) / 8);
+	return len > 0 && len <= 64;
 }
 
 #ifdef MBEDTLS_ECDSA_DETERMINISTIC
@@ -1104,13 +1104,13 @@ error:
 */	REBNATIVE(ecdsa)
 /*
 **		The HASH argument is a message digest (for example from CHECKSUM),
-**		not the message itself. It must not be longer than the curve size
-**		(32 bytes for secp256r1, 48 for secp384r1, 66 for secp521r1).
+**		not the message itself. It must have 1 to 64 bytes. If it is longer
+**		than the curve size, only its leftmost bits are used.
 **
 //  ecdsa: native [
 //		"Elliptic Curve Digital Signature Algorithm"
 //		key [handle! binary!] "Keypair to work with, created using ECDH function, or raw binary key (needs /curve)"
-//		hash [binary!] "Message digest to sign or verify (at most the curve size)"
+//		hash [binary!] "Message digest to sign or verify (at most 64 bytes)"
 //		/sign   "Use private key to sign data, returns ASN1 encoded result"
 //		/verify "Use public key to verify signed data, returns true or false"
 //			signature [binary!] "ASN1 encoded"
@@ -1138,6 +1138,9 @@ error:
 	if (ref_sign && ref_verify) Trap0(RE_BAD_REFINES);
 	if (!ref_sign && !ref_verify) ref_sign = TRUE; //using SIGN as a default action
 
+	// checked before any context is allocated
+	if (!Ecdsa_Hash_Valid(VAL_LEN(val_hash))) Trap_Arg(val_hash);
+
 	if (IS_BINARY(val_key)) {
 		// raw binary key is only a public key (point), so it cannot be used to sign
 		if (ref_sign) Trap_Arg(val_key);
@@ -1145,8 +1148,6 @@ error:
 		gid = ECP_GROUP_ID_VAL(val_curve);
 		if (gid < 1 || gid >= MBEDTLS_ECP_DP_MAX)
 			Trap_Arg(val_curve);
-		// checked before the context is allocated
-		if (!Ecdsa_Hash_Fits(gid, VAL_LEN(val_hash))) Trap_Arg(val_hash);
 
 		ctx_ecdh = (ECDH_CTX *)malloc(sizeof(ECDH_CTX));
 		if (ctx_ecdh == NULL) return R_NONE;
@@ -1172,10 +1173,8 @@ error:
 			Trap0(RE_INVALID_HANDLE);
 		}
 		ctx_ecdh = (ECDH_CTX *)VAL_HANDLE_CONTEXT_DATA(val_key);
-		gid = ctx_ecdh->MBEDTLS_PRIVATE(grp_id);
-		if (!Ecdsa_Hash_Fits(gid, VAL_LEN(val_hash))) Trap_Arg(val_hash);
 	}
-
+	
 	if (ref_sign) {
 		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		mbedtls_mpi_init(&r);
