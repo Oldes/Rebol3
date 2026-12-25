@@ -874,9 +874,16 @@ FORCE_INLINE
 
 	if (n < 0 || (REBCNT)n >= SERIES_TAIL(ser)) return PE_BAD_RANGE;
 
+	TRAP_PROTECT(ser);
+
 	if (IS_CHAR(val)) {
 		c = VAL_CHAR(val);
 		if (c > MAX_CHAR) return PE_BAD_SET;
+		if (IS_BINARY(data)) { // a byte, not UTF-8 encoded char
+			if (c > 0xff) Trap_Range(val);
+			BIN_HEAD(ser)[n] = (REBYTE)c;
+			return PE_OK;
+		}
 	}
 	else if (IS_INTEGER(val)) {
 		c = Int32(val);
@@ -895,8 +902,6 @@ FORCE_INLINE
 	}
 	else
 		return PE_BAD_SELECT;
-
-	TRAP_PROTECT(ser);
 
 //	if (c > 0x7F || IS_UTF8_SERIES(ser)) {
 //		UTF8_SERIES(ser); // in case we are adding unicode char to ascii series
