@@ -917,6 +917,9 @@ if find codecs 'QOI [
 	===end-group===
 ]
 
+os-image-codecs?: did find [Windows macOS] system/platform
+;; ^-- native JPEG and GIF codecs can only decode; encoding uses the system API
+
 if find codecs 'JPEG [
 	===start-group=== "JPEG codec"
 	--test-- "load jpeg"
@@ -931,10 +934,12 @@ if find codecs 'JPEG [
 		--assert none?     codecs/jpeg/size? %files/test.aar
 
 	--test-- "encode/decode JPEG"
-		--assert all [
-			binary? try [b: encode 'jpeg make image! 1x1] 
-			image?  try [i: decode 'jpeg b]
-			i/rgb == #{FFFFFF}
+		if os-image-codecs? [
+			--assert all [
+				binary? try [b: encode 'jpeg make image! 1x1] 
+				image?  try [i: decode 'jpeg b]
+				i/rgb == #{FFFFFF}
+			]
 		]
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2503
 		--assert error? try [decode 'jpeg #{}]
@@ -948,10 +953,12 @@ if find codecs 'GIF [
 		--assert none?     codecs/gif/size? %files/test.aar
 
 	--test-- "encode/decode GIF"
-		--assert all [
-			binary? try [b: encode 'gif make image! 1x1] 
-			image?  try [i: decode 'gif b]
-			i/rgb == #{FFFFFF}
+		if os-image-codecs? [
+			--assert all [
+				binary? try [b: encode 'gif make image! 1x1] 
+				image?  try [i: decode 'gif b]
+				i/rgb == #{FFFFFF}
+			]
 		]
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2503
 		--assert error? try [decode 'gif #{}]
@@ -965,13 +972,15 @@ if find codecs 'GIF [
 			img/3 = 0.200.0.255
 			img/rgb = #{C800000000C800C800FFFFFF}
 		]
-		--assert all [
-			image? img: try [load save %new.gif make image! [2x2 #{C800000000C800C800FFFFFF}]]
-			img/rgb = #{C800000000C800C800FFFFFF}
+		if os-image-codecs? [
+			--assert all [
+				image? img: try [load save %new.gif make image! [2x2 #{C800000000C800C800FFFFFF}]]
+				img/rgb = #{C800000000C800C800FFFFFF}
+			]
 		]
 		try [delete %new.gif]
 
-if native? :image [
+if os-image-codecs? [
 	--test-- "animated gif"
 		--assert true == try [all [
 			i1: image/load/frame %files/animation.gif 1
