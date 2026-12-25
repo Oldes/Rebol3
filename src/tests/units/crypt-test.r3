@@ -449,11 +449,16 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 			--assert ecdsa/verify h hash sig
 			sig: ecdsa/sign h hash: checksum "message" 'sha224 ; shorter is fine
 			--assert ecdsa/verify/curve key/4 hash sig 'secp256r1
-		--test-- "ECDSA rejects input longer than the curve size"
+		--test-- "ECDSA accepts digests longer than the curve size"
+			;; only the leftmost 32 bytes are used
+			--assert binary? ecdsa/sign h hash: checksum "message" 'sha384
+			--assert ecdsa/verify h hash ecdsa/sign h hash
+			--assert binary? ecdsa/sign h hash: checksum "message" 'sha512
+			--assert ecdsa/verify h hash ecdsa/sign h hash
+		--test-- "ECDSA rejects input longer than 64 bytes"
 			;; previously only the first 32 bytes were signed
 			msg: to binary! "this message is much longer than 32 bytes, so it must be hashed first"
 			--assert all [error? e: try [ecdsa/sign h msg] e/id = 'invalid-arg]
-			--assert all [error? e: try [ecdsa/sign h checksum "message" 'sha384] e/id = 'invalid-arg]
 			--assert all [error? e: try [ecdsa/verify h msg sig] e/id = 'invalid-arg]
 			--assert all [error? e: try [ecdsa/verify/curve key/4 msg sig 'secp256r1] e/id = 'invalid-arg]
 		--test-- "ECDSA rejects an empty hash"
@@ -467,7 +472,8 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 			h: ecdh/init key/2 'secp384r1
 			sig: ecdsa/sign h hash: checksum "message" 'sha384
 			--assert ecdsa/verify/curve key/4 hash sig 'secp384r1
-			--assert error? try [ecdsa/sign h checksum "message" 'sha512]
+			sig: ecdsa/sign h hash: checksum "message" 'sha512 ;; longer than the curve size
+			--assert ecdsa/verify/curve key/4 hash sig 'secp384r1
 			release h
 	]
 	if find system/catalog/elliptic-curves 'secp521r1 [
