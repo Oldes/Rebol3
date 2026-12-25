@@ -1157,4 +1157,23 @@ Rebol [
 		--assert all [s: "^(10000)" 1 == s/width]
 ===end-group===
 
+===start-group=== "UPPERCASE/LOWERCASE with an index inside of a multi-byte char"
+	;@@ https://github.com/Oldes/Rebol3/issues/2799
+	;; the case table was used with a negative code point
+	--test-- "uppercase with an invalidated index"
+		s: copy "ab" t: next s
+		change s "😺"
+		uppercase t
+		--assert s == "😺B"
+		s: copy "b🙂" s: next s
+		take back s
+		uppercase s
+		--assert (head s) == "🙂"
+	--test-- "lowercase with an invalidated index"
+		s: copy "AB" t: next s
+		change s "č"
+		lowercase t
+		--assert s == "čb"
+===end-group===
+
 ~~~end-file~~~

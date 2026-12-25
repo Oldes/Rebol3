@@ -813,7 +813,7 @@ static REBYTE seed_str[SEED_LEN] = {
 	if (upper) {
 		while (bp < ep) {
 			c = UTF8_Decode_Codepoint(&bp, &len);
-			if (c < UNICODE_CASES) {
+			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
 				np += Encode_UTF8_Char(np, UP_CASE(c));
 			}
 			else
@@ -823,7 +823,7 @@ static REBYTE seed_str[SEED_LEN] = {
 	else {
 		while (bp < ep) {
 			c = UTF8_Decode_Codepoint(&bp, &len);
-			if (c < UNICODE_CASES) {
+			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
 				np += Encode_UTF8_Char(np, LO_CASE(c));
 			}
 			else np = (REBYTE *)bp;
