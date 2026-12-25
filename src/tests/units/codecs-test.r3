@@ -895,6 +895,16 @@ if find codecs 'PNG [
 	===end-group===
 ]
 
+if find codecs 'PNG [
+	===start-group=== "PNG encoder output size"
+	--test-- "no data after the IEND chunk"
+		;; there were 5 uninitialized bytes
+		foreach size [1x1 3x4 100x100] [
+			--assert tail? find/tail encode 'png make image! size #{49454E44AE426082}
+		]
+	===end-group===
+]
+
 if find codecs 'QOI [
 	===start-group=== "QOI codec"
 	;@@ https://github.com/Oldes/Rebol3/issues/39
