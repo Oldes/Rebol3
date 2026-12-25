@@ -586,7 +586,10 @@ skip_hidden: ;
 	// Finish up:
 	if (mode == LM_REMOVE) {
 		// Remove hole (updates tail):
-		if (windex < index) Remove_Series(series, windex, index - windex);
+		if (windex < index) {
+			Remove_Series(series, windex, index - windex);
+			if (IS_IMAGE(value)) Reset_Height(value);
+		}
 		if (err >= 2) return R_TOS1;  // BREAK/RETURN value, or RETURN/EXIT/THROW unwind
 		if (return_count) {
 			if (IS_UTF8_SERIES(series)) {
