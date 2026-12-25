@@ -3649,4 +3649,40 @@ try/with [
 
 ;@@ HASH! datatype has tests in the hash-test.r3 file!
 
+===start-group=== "FORALL/FORSKIP with a moved context"
+	;@@ https://github.com/Oldes/Rebol3/issues/2460
+	--test-- "forall when the word's object is extended in the body"
+		o: object [a: [1 2 3]]
+		n: 0
+		out: copy []
+		forall (in o 'a) [
+			append out first o/a
+			;; expand the object, so its values must be moved
+			loop 400 [append o reduce [to word! join "w" ++ n n]]
+			recycle
+		]
+		--assert out == [1 2 3]
+		--assert o/a == [1 2 3]
+	--test-- "forskip when the word's object is extended in the body"
+		o: object [a: "1č3č5"]
+		n: 0
+		out: copy ""
+		forskip (in o 'a) 2 [
+			append out first o/a
+			loop 400 [append o reduce [to word! join "w" ++ n n]]
+			recycle
+		]
+		--assert out == "135"
+		--assert o/a == "1č3č5"
+	--test-- "forall when the body assigns a different series"
+		s: copy [1 2 3]
+		out: copy []
+		forall s [
+			append out s/1
+			if s/1 == 2 [s: next copy [a b c] recycle]
+		]
+		--assert out == [1 2 c]
+		--assert s == [1 2 3]
+===end-group===
+
 ~~~end-file~~~
