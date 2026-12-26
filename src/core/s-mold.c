@@ -441,6 +441,7 @@ STOID Mold_Char(REBSER *dst, REBU32 chr, REBOOL molded)
 		*bp++ = '"';
 		bp = Emit_Mold_Char(bp, chr);
 		*bp++ = '"';
+		if (chr >= 0xA0) UTF8_SERIES(dst); // chars below are escaped
 		dst->tail = AS_REBLEN(bp - STR_HEAD(dst));
 	}
 	STR_TERM(dst);

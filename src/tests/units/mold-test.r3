@@ -895,4 +895,17 @@ Rebol [
 		--assert  "1.#NaN" == mold to percent! -1.#NaN
 ===end-group===
 
+===start-group=== "MOLD of a non-ASCII char"
+	--test-- "result is a valid Unicode string"
+		--assert 4 == length? mold #"Ψ"
+		--assert {#"Ψ"} == mold #"Ψ"
+		--assert {#"🙂"} == mold #"🙂"
+		--assert {[#"Ψ" #"a"]} == mold [#"Ψ" #"a"]
+		--assert did find mold #"Ψ" "Ψ"
+		--assert #{2322CEA822} == to binary! mold #"Ψ"
+	--test-- "escaped chars"
+		--assert {#"^^(80)"} == mold #"^(80)"
+		--assert 4 == length? mold #"^(A0)"
+===end-group===
+
 ~~~end-file~~~
