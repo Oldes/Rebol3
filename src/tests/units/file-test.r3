@@ -370,4 +370,21 @@ if find [Linux macOS] system/platform [
 	delete f
 ===end-group===
 
+===start-group=== "DIR?/CHECK"
+	;@@ https://github.com/Oldes/Rebol3/issues/2790
+	--test-- "dir?/check on a not existing directory"
+		--assert not dir?/check %this-dir-does-not-exist/
+		--assert not dir?/check %this-dir-does-not-exist
+		--assert dir? %this-dir-does-not-exist/  ;; without the check
+	--test-- "dir?/check on an existing directory"
+		--assert dir?/check %files/
+		--assert dir?/check %files
+		--assert not dir?/check %file-test.r3
+	--test-- "make-dir still works"
+		--assert not error? try [make-dir %tmp-2790/]
+		--assert dir?/check %tmp-2790/
+		try [delete %tmp-2790/]
+		--assert not dir?/check %tmp-2790/
+===end-group===
+
 ~~~end-file~~~

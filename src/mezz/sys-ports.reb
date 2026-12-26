@@ -54,7 +54,8 @@ make-port*: func [
 		file? spec  [
 			name: case [
 				wildcard?  spec ['dir]
-				dir?/check spec [spec: dirize spec 'dir]
+				; a new directory (not existing yet) is recognized by its slash
+				any [dir? spec  dir?/check spec] [spec: dirize spec 'dir]
 				true            ['file]
 			]
 			spec: compose [ref: (spec)]
