@@ -265,8 +265,13 @@ unless all [
 		;@@ https://github.com/Oldes/Rebol-issues/issues/914
 		--assert 0:0:1 > delta-time [do %files/launch.r3] ;; should not wait
 	--test-- "do launch/wait"
+		;; Let both already launched scripts finish first. All of them append to the same
+		;; file, and when it is done at the same moment, some line may be lost.
+		wait 3
+		--assert did exists? %files/launched.txt
+		try [delete %files/launched.txt]
 		--assert 0:0:2 < delta-time [do %files/launch-wait.r3] ;; should wait
-		--assert 6 = try [length? read/lines %files/launched.txt] ;; 6 because 3x launched!
+		--assert 2 = try [length? read/lines %files/launched.txt]
 
 	--test-- "do launch/with"
 		--assert all [
