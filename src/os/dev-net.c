@@ -348,6 +348,45 @@ static REBOOL Nonblocking_Mode(SOCKET sock)
 }
 
 
+#ifdef TO_WINDOWS
+/***********************************************************************
+**
+*/	static int Check_Connection(SOCKET socket)
+/*
+**		Returns result of the pending connection attempt: 0 when it is
+**		connected, NE_WOULDBLOCK when still in progress, else an error.
+**
+**		On Windows it is not possible to use `connect` again for this,
+**		because it starts a new attempt when the previous one failed,
+**		so the error (like a refused connection) would never be reported.
+**
+***********************************************************************/
+{
+	fd_set writable, failed;
+	struct timeval tv = {0, 0};
+	int error = 0;
+	int size = sizeof(error);
+
+	FD_ZERO(&writable);
+	FD_ZERO(&failed);
+	FD_SET(socket, &writable);
+	FD_SET(socket, &failed);
+
+	switch (select(0, NULL, &writable, &failed, &tv)) {
+	case 0:
+		return NE_WOULDBLOCK;
+	case SOCKET_ERROR:
+		return GET_ERROR;
+	}
+	if (FD_ISSET(socket, &failed)) {
+		if (getsockopt(socket, SOL_SOCKET, SO_ERROR, (char*)&error, &size) != 0) return GET_ERROR;
+		return error ? error : WSAECONNREFUSED;
+	}
+	return 0;
+}
+#endif
+
+
 /***********************************************************************
 **
 */	DEVICE_CMD Connect_Socket(REBREQ *sock)
@@ -385,10 +424,17 @@ static REBOOL Nonblocking_Mode(SOCKET sock)
 		return DR_DONE; // done
 	}
 
-	Set_Addr(&sa, sock->net.remote_ip, sock->net.remote_port);
-	result = connect(sock->socket, (struct sockaddr *)&sa, sizeof(sa));
-
-	if (result != 0) result = GET_ERROR;
+#ifdef TO_WINDOWS
+	if (GET_FLAG(sock->state, RSM_ATTEMPT)) {
+		result = Check_Connection(sock->socket);
+	}
+	else
+#endif
+	{
+		Set_Addr(&sa, sock->net.remote_ip, sock->net.remote_port);
+		result = connect(sock->socket, (struct sockaddr *)&sa, sizeof(sa));
+		if (result != 0) result = GET_ERROR;
+	}
 
 	WATCH2("connect() error: %d - %s\n", result, strerror(result));
 

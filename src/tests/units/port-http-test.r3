@@ -241,6 +241,7 @@ if network-test? "reading from remote servers" [
 		--assert all [
 			error? e: try [read http://127.0.0.1:45189]
 			e/id = 'no-connect
+			e/arg2 <> 'timeout ;; it was reported after the timeout (15s) on Windows
 		]
 	--test-- "query url"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/467
