@@ -409,4 +409,57 @@ if find [Linux macOS] system/platform [
 		--assert (to-local-file/full %./) == to-local-file/full %files/../
 ===end-group===
 
+===start-group=== "QUERY file identity and links"
+	--test-- "device and inode"
+		write %tmp-id-a "a"
+		write %tmp-id-b "b"
+		--assert integer? query %tmp-id-a 'device
+		--assert integer? query %tmp-id-a 'inode
+		--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-a [:device :inode]
+		--assert (query %tmp-id-a [:device :inode]) <> query %tmp-id-b [:device :inode]
+		--assert (query %tmp-id-a [:device :inode]) == query %./files/../tmp-id-a [:device :inode]
+		--assert (query %files [:device :inode]) == query %files/ [:device :inode]
+	--test-- "of an opened port"
+		p: open/read %tmp-id-a
+		--assert (query p 'inode) == query %tmp-id-a 'inode
+		--assert none? query p 'link
+		close p
+	--test-- "not a link"
+		--assert none? query %tmp-id-a 'link
+		--assert none? query %files/ 'link
+		--assert none? query %this-does-not-exist 'link
+		--assert none? query %this-does-not-exist/ 'link
+		--assert none? query %this-does-not-exist 'inode
+	--test-- "all fields"
+		o: query %tmp-id-a object!
+		--assert o/inode == query %tmp-id-a 'inode
+		--assert none? o/link
+	if system/platform <> 'Windows [
+		--test-- "hard link"
+			call/shell/wait "ln -f tmp-id-a tmp-id-hard"
+			--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-hard [:device :inode]
+			--assert none? query %tmp-id-hard 'link
+		--test-- "symbolic link to a file"
+			call/shell/wait "ln -sfn tmp-id-a tmp-id-sym"
+			--assert %tmp-id-a == query %tmp-id-sym 'link
+			--assert 'file == query %tmp-id-sym 'type
+			--assert [link: %tmp-id-a type: file] == query %tmp-id-sym [link type]
+			--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-sym [:device :inode]
+		--test-- "symbolic link to a directory"
+			call/shell/wait "ln -sfn files tmp-id-sym-dir"
+			--assert %files == query %tmp-id-sym-dir 'link
+			--assert %files == query %tmp-id-sym-dir/ 'link
+			--assert 'dir == query %tmp-id-sym-dir 'type
+		--test-- "symbolic link without a target"
+			call/shell/wait "ln -sfn tmp-id-none-č tmp-id-broken"
+			--assert %tmp-id-none-č == query %tmp-id-broken 'link
+			--assert none? query %tmp-id-broken 'type
+			call/shell/wait "ln -sfn tmp-id-loop tmp-id-loop"
+			--assert %tmp-id-loop == query %tmp-id-loop 'link
+		call/shell/wait "rm -f tmp-id-*"
+	]
+	try [delete %tmp-id-a]
+	try [delete %tmp-id-b]
+===end-group===
+
 ~~~end-file~~~

@@ -780,6 +780,138 @@ done:
 	return result; // Be sure to copy and free!
 }
 
+// Part of the REPARSE_DATA_BUFFER structure, which is defined only in the driver kit.
+typedef struct {
+	DWORD  tag;
+	WORD   size;
+	WORD   reserved;
+	WORD   target_offset; // offsets and lengths are in bytes, related to the `names`
+	WORD   target_length;
+	WORD   print_offset;
+	WORD   print_length;
+	union {
+		struct {
+			DWORD flags;
+			WCHAR names[1];
+		} symlink;
+		struct {
+			WCHAR names[1];
+		} junction;
+	};
+} REPARSE_LINK;
+
+#define REPARSE_BUFFER_SIZE  (16 * 1024) // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+#define REPARSE_TAG_JUNCTION 0xA0000003L // IO_REPARSE_TAG_MOUNT_POINT
+#define REPARSE_TAG_SYMLINK  0xA000000CL // IO_REPARSE_TAG_SYMLINK
+#define GET_REPARSE_POINT    0x000900A8  // FSCTL_GET_REPARSE_POINT
+
+/***********************************************************************
+**
+*/	OS_API REBYTE* OS_Read_Link(const REBCHR *path)
+/*
+**		Returns UTF-8 encoded target of a symbolic link (or a junction),
+**		as it is stored in the link (it may be relative to the link's
+**		directory). Returns NULL when the path is not a link.
+**
+**		The result must be released using OS_Free.
+**
+***********************************************************************/
+{
+	REBYTE  *result = NULL;
+	REBYTE  *temp = NULL;
+	REPARSE_LINK *data;
+	wchar_t *link;
+	wchar_t *names;
+	wchar_t *target;
+	DWORD    size = 0;
+	REBLEN   len = (REBLEN)wcslen(path);
+	HANDLE   h;
+
+	if (len == 0) return NULL;
+
+	// With a slash at tail, the target would be used instead of the link:
+	if (!(link = _wcsdup(path))) return NULL;
+	while (len > 1 && (link[len - 1] == L'\\' || link[len - 1] == L'/') && link[len - 2] != L':') link[--len] = 0;
+
+	h = CreateFileW(link, 0,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+		NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+	free(link);
+	if (h == INVALID_HANDLE_VALUE) return NULL;
+
+	data = (REPARSE_LINK*)malloc(REPARSE_BUFFER_SIZE + sizeof(wchar_t));
+	if (!data) goto done;
+	if (!DeviceIoControl(h, GET_REPARSE_POINT, NULL, 0, data, REPARSE_BUFFER_SIZE, &size, NULL)) goto done;
+
+	if (data->tag == REPARSE_TAG_SYMLINK) names = data->symlink.names;
+	else if (data->tag == REPARSE_TAG_JUNCTION) names = data->junction.names;
+	else goto done; // not a link (e.g. a file stored in a cloud)
+
+	target = names + data->target_offset / sizeof(wchar_t);
+	len    = data->target_length / sizeof(wchar_t);
+
+	// Convert NT path: "\??\C:\dir" -> "C:\dir" and "\??\UNC\srv" -> "\\srv"
+	if (len > 4 && wcsncmp(target, L"\\??\\", 4) == 0) {
+		if (len > 8 && wcsncmp(target + 4, L"UNC\\", 4) == 0) {
+			target += 6;
+			len -= 6;
+			target[0] = L'\\';
+		}
+		else if (target[5] == L':') {
+			target += 4;
+			len -= 4;
+		}
+		else goto done; // mounted volume without a drive letter
+	}
+	target[len] = 0;
+
+	len = OS_Wide_To_Multibyte(target, &temp, len);
+	if (temp) {
+		if ((result = OS_Make(len + 1))) {
+			memcpy(result, temp, len);
+			result[len] = 0;
+		}
+		free(temp);
+	}
+done:
+	free(data);
+	CloseHandle(h);
+	return result;
+}
+
+
+/***********************************************************************
+**
+*/	OS_API REBOOL OS_Get_File_Id(const REBCHR *path, u64 *device, u64 *inode)
+/*
+**		Get numbers which identify the file (or directory) on this system.
+**		Symbolic links are followed. Returns FALSE on error.
+**
+***********************************************************************/
+{
+	BY_HANDLE_FILE_INFORMATION info;
+	BOOL   ok;
+	HANDLE h;
+
+	// List of drives (%/) is not a real directory:
+	if (path[0] == 0 || (path[0] == L'/' && path[1] == 0)) return FALSE;
+
+	// FILE_FLAG_BACKUP_SEMANTICS is required to open directories.
+	h = CreateFileW(path, 0,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+		NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+	if (h == INVALID_HANDLE_VALUE) return FALSE;
+
+	ok = GetFileInformationByHandle(h, &info);
+	CloseHandle(h);
+	if (!ok) return FALSE;
+
+	*device = (u64)info.dwVolumeSerialNumber;
+	*inode  = ((u64)info.nFileIndexHigh << 32) | (u64)info.nFileIndexLow;
+	return TRUE;
+}
+
+
 /***********************************************************************
 **
 */	OS_API void OS_File_Time(I64 *time, REBOL_DAT *dat)

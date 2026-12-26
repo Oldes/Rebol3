@@ -98,12 +98,33 @@
 
 /***********************************************************************
 **
+*/	static void Set_Link_Target(REBCHR *path, REBVAL *ret)
+/*
+**		Set a value with the target of a symbolic link, or none
+**		when the file is not a link (or when it does not exist).
+**
+***********************************************************************/
+{
+	REBSER *ser = NULL;
+	REBYTE *target = OS_Read_Link(path); // UTF-8 encoded
+	if (target) {
+		ser = To_REBOL_Path(target, UNKNOWN, 0, 0);
+		OS_Free(target);
+	}
+	if (ser) Set_Series(REB_FILE, ret, ser);
+	else SET_NONE(ret);
+}
+
+/***********************************************************************
+**
 */	static REBOOL Set_File_Mode_Value(REBREQ *file, REBCNT mode, REBVAL *ret)
 /*
 **		Set a value with file data according specified mode 
 **
 ***********************************************************************/
 {
+	u64 device = 0, inode = 0;
+
 	switch (mode) {
 	case SYM_SIZE:
 		if(file->file.size == MIN_I64) {
@@ -128,6 +149,17 @@
 	case SYM_CREATED:
 		Set_File_Date(file->file.created_time, ret);
 		break;
+	case SYM_LINK:
+		Set_Link_Target(file->file.path, ret);
+		break;
+	case SYM_DEVICE:
+	case SYM_INODE:
+		if (OS_Get_File_Id(file->file.path, &device, &inode)) {
+			SET_INTEGER(ret, (REBI64)(mode == SYM_INODE ? inode : device));
+		} else {
+			SET_NONE(ret);
+		}
+		break;
 	default:
 		return FALSE;
 	}
@@ -143,6 +175,17 @@
 ***********************************************************************/
 {
 	return Set_File_Mode_Value((REBREQ *)ctx, VAL_WORD_CANON(word), ret);
+}
+
+/***********************************************************************
+**
+*/	REBOOL Is_Link_Field(REBVAL *field)
+/*
+**		True when only the target of a symbolic link is queried.
+**
+***********************************************************************/
+{
+	return IS_WORD(field) && VAL_WORD_CANON(field) == SYM_LINK;
 }
 
 /***********************************************************************
@@ -638,7 +681,8 @@ resize:
 		if (!IS_OPEN(file)) {
 			if (VAL_LEN(path) == 0) return R_NONE;
 			Setup_File(file, 0, path);
-			if (OS_Do_Device(file, RDC_QUERY) < 0) return R_NONE;
+			// (link is available also when its target does not exist)
+			if (!Is_Link_Field(D_ARG(ARG_QUERY_FIELD)) && OS_Do_Device(file, RDC_QUERY) < 0) return R_NONE;
 			opened = TRUE;
 		}
 		Ret_Query_File(port, file, D_RET, D_ARG(ARG_QUERY_FIELD));

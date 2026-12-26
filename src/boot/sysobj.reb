@@ -613,6 +613,9 @@ standard: object [
 		modified:
 		accessed:
 		created:
+		link:     ;; target of a symbolic link (as stored in it), or none when it is not a link
+		device:   ;; `device` and `inode` identify the file (symbolic links are followed),
+		inode:    ;; so they are same for all hard links to it
 	]
 
 	net-info: construct [
