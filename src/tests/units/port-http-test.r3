@@ -13,11 +13,115 @@ Rebol [
 ;; so it must be imported before changing its settings
 import 'http
 
-;; it looks that httpbin.org has long response times:/
-;; so let's give it more time...
-system/schemes/http/spec/timeout: 30
 ;system/options/quiet: false
 ;system/options/log/http: 4
+
+;- local server
+;; Minimal local version of the httpbin.org service, so most of the tests do not
+;; need a network. It is running in this process: its events are processed while
+;; the client is waiting for a response.
+httpd: import %../../modules/httpd.reb
+system/schemes/httpd/set-verbose 0
+
+example-text: "<!doctype html>^/<html><head>^/<title>Example</title>^/</head></html>^/"
+
+httpbin: func [
+	"Processes requests of all methods"
+	ctx [object!]
+	/local inp out path args header info status n range first-byte last-byte
+][
+	inp:    ctx/inp
+	out:    ctx/out
+	path:   form inp/target/file
+	args:   inp/target/values
+	header: make map! []
+	foreach [key value] inp/header [header/:key: form value]
+	info: to-json make map! compose [
+		method:  (inp/method)
+		args:    (make map! args)
+		headers: (header)
+		data:    (all [find ["POST" "PUT"] inp/method  request-body ctx])
+	]
+	out/status: 200
+	out/header/Content-Type: "application/json"
+	parse path [
+		"/" end (
+			out/header/Content-Type: "text/html; charset=utf-8"
+			out/content: "<!DOCTYPE html>^/<html></html>"
+		)
+		| ["/get" | "/post" | "/put" | "/delete" | "/headers"] end (
+			out/content: info
+		)
+		| "/uuid" end (
+			out/content: ajoin ["{^"uuid^": " request-id: request-id + 1 "}"]
+		)
+		| "/binary" end (
+			out/header/Content-Type: "image/gif"
+			out/content: #{474946383961}
+		)
+		| "/response-headers" end (
+			foreach [key value] args [out/header/:key: value]
+			out/content: "{}"
+		)
+		| "/example" end (
+			out/header/Content-Type: "text/html"
+			out/content: to binary! example-text
+			;; httpd does not support range requests
+			if all [
+				range: select inp/header 'Range
+				parse range ["bytes=" copy first-byte to #"-" skip copy last-byte to end]
+			][
+				first-byte: to integer! first-byte
+				last-byte:  either empty? last-byte [(length? out/content) - 1][to integer! last-byte]
+				out/status: 206
+				out/header/Content-Range: ajoin ["bytes " first-byte #"-" last-byte #"/" length? out/content]
+				out/content: copy/part skip out/content first-byte (last-byte - first-byte + 1)
+			]
+		)
+		| "/redirect/" copy n to end (
+			n: to integer! n
+			out/status: 302
+			out/header/Location: either n > 1 [join "/redirect/" n - 1]["/get"]
+		)
+		| "/redirect-to" end (
+			out/status: to integer! any [select args 'status_code  302]
+			out/header/Location: select args 'url
+		)
+		| "/status/" copy status to end (
+			out/status: to integer! status
+			out/header/Content-Type: "text/plain"
+			case [
+				find [301 302 303 305 307] out/status [out/header/Location: "/redirect/1"]
+				out/status = 402 [out/content: "Pay me!"]
+			]
+		)
+		| to end (
+			out/status: 404
+			out/header/Content-Type: "text/plain"
+		)
+	]
+]
+request-id: 0
+request-body: func [ctx [object!]][
+	;; form data are already decoded: [values raw]
+	to string! either block? ctx/inp/content [ctx/inp/content/2][ctx/inp/content]
+]
+
+start-server: func [port [integer!]][
+	serve-http/no-wait compose/deep [
+		port: (port)
+		actor: [
+			On-Get:    func [ctx [object!]][httpbin ctx]
+			On-Post:   func [ctx [object!]][httpbin ctx]
+			On-Put:    func [ctx [object!]][httpbin ctx]
+			On-Delete: func [ctx [object!]][httpbin ctx]
+		]
+	]
+]
+server:  start-server 45181
+server2: start-server 45182 ;; other origin
+local:   func ["URL on the local server" path [string!]][append copy http://127.0.0.1:45181 path]
+other:   func ["URL on the other server" path [string!]][append copy http://127.0.0.1:45182 path]
 
 ===start-group=== "HTTP scheme - log anonymization"
 	anonymize: :system/modules/http/anonymize
@@ -92,61 +196,90 @@ system/schemes/http/spec/timeout: 30
 		--assert ['ready #(none) "Wiki"] = chunked-feed ["4^M^/Wiki^M^/0^M^/X-T" ": 1^M^/^M^/"]
 ===end-group===
 
-if network-test? "HTTP scheme" [
-===start-group=== "HTTP scheme"
+===start-group=== "HTTP scheme - remote"
+if network-test? "reading from remote servers" [
 	--test-- "read HTTP"
 		--assert  string? try [read http://google.com]
+		;@@ https://github.com/Oldes/Rebol-issues/issues/2441
+		--assert string? try [read http://www.rebol.com]
 	--test-- "read HTTPS"
 		--assert  string? try [read https://www.google.com]
-	--test-- "exists? url"
-		;@@ https://github.com/Oldes/Rebol3/issues/14
-		;@@ https://github.com/Oldes/Rebol-issues/issues/1613
-		--assert 'url = exists? http://httpbin.org/  ;@@ https://github.com/Oldes/Rebol-issues/issues/612
-		--assert not exists? http://httpbin.org/not-exists
-	--test-- "read/part"
-		;@@ https://github.com/Oldes/Rebol-issues/issues/2434
-		--assert "<!DOCTYPE" = read/part http://httpbin.org/ 9
-		--assert #{47494638} = read/binary/part http://www.rebol.com/graphics/reb-logo.gif 4
+	--test-- "redirect from HTTP to HTTPS"
+		--assert string? try [read http://github.com]
 	--test-- "read not existing url"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/470
 		--assert all [
 			error? e: try [read http://www.r]
 			e/id = 'no-connect
 		]
-		;@@ https://github.com/Oldes/Rebol-issues/issues/2441
-		--assert string? try [read http://www.rebol.com]
 	--test-- "query url"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/467
 		--assert error? try [query https://www object!]
-		--assert object? query https://www.google.com object!
-		--assert map?    query https://www.google.com map!
-		--assert block?  query https://www.google.com block!
+		--assert object? try [query https://www.google.com object!]
+		--assert map?    try [query https://www.google.com map!]
+		--assert block?  try [query https://www.google.com block!]
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2713
-		--assert object? query http://google.com object!
+		--assert object? try [query http://google.com object!]
+]
+===end-group===
+
+===start-group=== "HTTP scheme"
+	--test-- "read"
+		--assert "<!DOCTYPE html>^/<html></html>" == try [read local "/"]
+	--test-- "exists? url"
+		;@@ https://github.com/Oldes/Rebol3/issues/14
+		;@@ https://github.com/Oldes/Rebol-issues/issues/1613
+		--assert 'url = exists? local "/"  ;@@ https://github.com/Oldes/Rebol-issues/issues/612
+		--assert not exists? local "/not-exists"
+	--test-- "read/part"
+		;@@ https://github.com/Oldes/Rebol-issues/issues/2434
+		--assert "<!DOCTYPE" = read/part local "/" 9
+		--assert #{47494638} = read/binary/part local "/binary" 4
+	--test-- "read when nothing is listening"
+		;@@ https://github.com/Oldes/Rebol-issues/issues/470
+		--assert all [
+			error? e: try [read http://127.0.0.1:45189]
+			e/id = 'no-connect
+		]
+	--test-- "query url"
+		;@@ https://github.com/Oldes/Rebol-issues/issues/467
+		--assert object? try [query local "/" object!]
+		--assert map?    try [query local "/" map!]
+		--assert block?  try [query local "/" block!]
+		;@@ https://github.com/Oldes/Rebol-issues/issues/2713
+		--assert object? try [query local "/redirect-to?url=/get" object!]
 
 	--test-- "read/seek/part"
+		url: local "/example"
 		; first results without read/part
-		--assert "<!doctype html>" = copy/part str: read/string http://example.com 15
-		--assert "<!doctype html>" = copy/part skip str 0 15
+		--assert example-text == str: read/string url
+		--assert "<!doctype html>" = copy/part str 15
 		--assert   "doctype html>" = copy/part skip str 2 13
 		; using read/part
-		--assert "<!doctype html>" = read/part http://example.com 15
-		--assert "<!doctype html>" = read/seek/part/string http://example.com 0 15
-		--assert   "doctype html>" = read/seek/part/string http://example.com 2 13
+		--assert "<!doctype html>" = read/part url 15
+		--assert "<!doctype html>" = read/seek/part/string url 0 15
+		--assert   "doctype html>" = read/seek/part/string url 2 13
 		; when used /seek without /string, than result is always binary!
-		--assert #{3C21646F63747970652068746D6C3E} = read/seek/part http://example.com 0 15
-		--assert     #{646F63747970652068746D6C3E} = read/seek/part http://example.com 2 13
+		--assert #{3C21646F63747970652068746D6C3E} = read/seek/part url 0 15
+		--assert     #{646F63747970652068746D6C3E} = read/seek/part url 2 13
+	--test-- "partial read is using a range request"
+		--assert all [
+			block? res: try [write/all local "/example" [GET [Range: "bytes=2-14"]]]
+			res/1 = 206
+			"doctype html>" = to string! res/3
+		]
 
 	--test-- "read/lines/seek/part"
-		--assert ["<!doctype html>" "<html><head>" {<meta name="generator" content="REBOL WIP Wiki"/>}] = read/lines/part http://rebol.com 3
-		--assert ["<!doctype html>" "<html><head>" {<meta name="generator" content="REBOL WIP Wiki"/>}]  = read/lines/seek/part http://rebol.com 0 3
-		--assert ["<html><head>" {<meta name="generator" content="REBOL WIP Wiki"/>}]  = read/lines/seek/part http://rebol.com 1 2
+		url: local "/example"
+		--assert ["<!doctype html>" "<html><head>" "<title>Example</title>"] = read/lines/part url 3
+		--assert ["<!doctype html>" "<html><head>" "<title>Example</title>"] = read/lines/seek/part url 0 3
+		--assert ["<html><head>" "<title>Example</title>"] = read/lines/seek/part url 1 2
 		; using /lines with /binary is not allowed
-		--assert all [error? e: try [read/lines/binary http://rebol.com] e/id = 'bad-refine]
-		--assert all [block? b: try [read/lines/seek http://rebol.com 2] b/1 = {<meta name="generator" content="REBOL WIP Wiki"/>}]
+		--assert all [error? e: try [read/lines/binary url] e/id = 'bad-refine]
+		--assert all [block? b: try [read/lines/seek url 2] b/1 = "<title>Example</title>"]
 
 	--test-- "read/string/binary"
-		--assert all [error? e: try [read/string/binary http://example.com] e/id = 'bad-refines]
+		--assert all [error? e: try [read/string/binary local "/example"] e/id = 'bad-refines]
 
 	--test-- "invalid status line"
 		srv: open tcp://:8124
@@ -214,18 +347,18 @@ if network-test? "HTTP scheme" [
 		--assert binary? make-http-request [host: "example.com" headers: [X-Test: "a"]]
 
 	--test-- "repeated read on the same port"
-		p: make port! http://httpbin.org/uuid
+		p: make port! local "/uuid"
 		a: try [read p]
 		b: try [read p]
 		--assert all [string? a  string? b  a <> b]
 	--test-- "repeated write on the same port"
-		p: make port! http://httpbin.org/uuid
+		p: make port! local "/uuid"
 		a: try [write p [GET]]
 		b: try [write p [GET]]
 		--assert all [string? a  string? b  a <> b]
 
 	--test-- "Range header not reused by a later read on the same port"
-		p: make port! http://example.com
+		p: make port! local "/example"
 		a: try [read/part p 15]
 		b: try [read p]
 		--assert a == "<!doctype html>"
@@ -310,70 +443,29 @@ if network-test? "HTTP scheme" [
 
 ===start-group=== "HTTP scheme - Successful responses"
 	--test-- "success http"
-		--assert all [ ;= OK
-			block? res: try [read/all http://httpbin.org/status/200]
-			res/1 = 200
+		foreach status [
+			200 ;= OK
+			201 ;= Created
+			202 ;= Accepted
+			203 ;= Non-Authoritative Information
+			204 ;= No Content
+			205 ;= Reset Content
+			206 ;= Partial Content
+		][
+			--assert all [
+				block? res: try [read/all local ajoin ["/status/" status]]
+				res/1 = status
+			]
 		]
-		--assert all [ ;= Created
-			block? res: try [read/all http://httpbin.org/status/201]
-			res/1 = 201
-		]
-		--assert all [ ;= Accepted
-			block? res: try [read/all http://httpbin.org/status/202]
-			res/1 = 202
-		]
-		--assert all [ ;= Non-Authoritative Information
-			block? res: try [read/all http://httpbin.org/status/203]
-			res/1 = 203
-		]
-		--assert all [ ;= No Content
-			block? res: try [read/all http://httpbin.org/status/204]
-			res/1 = 204
+		--assert all [
+			block? res: try [read/all local "/status/204"]
 			none? res/3
-		]
-		--assert all [ ;= Reset Content
-			block? res: try [read/all http://httpbin.org/status/205]
-			res/1 = 205
-		]
-		--assert all [ ;= Partial Content
-			block? res: try [read/all http://httpbin.org/status/206]
-			res/1 = 206
-		]
-	--test-- "success https"
-		--assert all [ ;= OK
-			block? res: try [read/all https://httpbin.org/status/200]
-			res/1 = 200
-		]
-		--assert all [ ;= Created
-			block? res: try [read/all https://httpbin.org/status/201]
-			res/1 = 201
-		]
-		--assert all [ ;= Accepted
-			block? res: try [read/all https://httpbin.org/status/202]
-			res/1 = 202
-		]
-		--assert all [ ;= Non-Authoritative Information
-			block? res: try [read/all https://httpbin.org/status/203]
-			res/1 = 203
-		]
-		--assert all [ ;= No Content
-			block? res: try [read/all https://httpbin.org/status/204]
-			res/1 = 204
-			none? res/3
-		]
-		--assert all [ ;= Reset Content
-			block? res: try [read/all https://httpbin.org/status/205]
-			res/1 = 205
-		]
-		--assert all [ ;= Partial Content
-			block? res: try [read/all https://httpbin.org/status/206]
-			res/1 = 206
 		]
 
 	--test-- "query with a space"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2606
 		--assert all [ ;= OK
-			block? res: try [read/all append http://httpbin.org/get? "q=Some query&v=[]"]
+			block? res: try [read/all local "/get?q=Some query&v=[]"]
 			res/1 = 200
 			map? try [data: decode 'json res/3]
 			data/args/q == "Some query"
@@ -381,17 +473,28 @@ if network-test? "HTTP scheme" [
 		]
 
 	--test-- "GET request with Unicode character in query"
-		--assert "hergé at DuckDuckGo" = parse read https://duckduckgo.com/?q=hergé [thru "<title>" return copy title to "<"]
-		--assert "hergé at DuckDuckGo" = parse read https://duckduckgo.com/?q=herg%25C3%25A9 [thru "<title>" return copy title to "<"]
+		--assert all [
+			map? data: try [decode 'json read local "/get?q=hergé"]
+			data/args/q == "hergé"
+		]
+		--assert all [
+			map? data: try [decode 'json read http://127.0.0.1:45181/get?q=herg%C3%A9]
+			data/args/q == "hergé"
+		]
+		;; encoded percent char must not be decoded
+		--assert all [
+			map? data: try [decode 'json read http://127.0.0.1:45181/get?q=herg%25C3%25A9]
+			data/args/q == "herg%C3%A9"
+		]
 
 	--test-- "charset followed by other content-type parameters"
 		--assert string? try [
-			read append http://httpbin.org/response-headers? "Content-Type=text/plain%3B charset=utf-8%3B foo=bar"
+			read local "/response-headers?Content-Type=text/plain%3B charset=utf-8%3B foo=bar"
 		]
 
 	--test-- "header with none value is not sent"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/headers [GET [Accept-Encoding: #(none) X-Test: "1"]]]
+			block? res: try [write/all local "/headers" [GET [Accept-Encoding: #(none) X-Test: "1"]]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			none? data/headers/Accept-Encoding
@@ -400,12 +503,12 @@ if network-test? "HTTP scheme" [
 
 	--test-- "PUT and DELETE responses are decoded"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/put [PUT "a=1"]]
+			block? res: try [write/all local "/put" [PUT "a=1"]]
 			res/1 = 200
 			string? res/3
 		]
 		--assert all [
-			block? res: try [write/all http://httpbin.org/delete [DELETE]]
+			block? res: try [write/all local "/delete" [DELETE]]
 			res/1 = 200
 			string? res/3
 		]
@@ -416,18 +519,18 @@ if network-test? "HTTP scheme" [
 	--test-- "too many redirections"
 		saved: system/options/http-redirects
 		system/options/http-redirects: 2
-		e: try [read http://httpbin.org/redirect/3]
+		e: try [read local "/redirect/3"]
 		system/options/http-redirects: saved
 		--assert all [error? e  e/id = 'Protocol  e/arg1 = "Too many redirections"]
 	--test-- "redirections within limit"
 		saved: system/options/http-redirects
 		system/options/http-redirects: 3
-		r: try [read http://httpbin.org/redirect/3]
+		r: try [read local "/redirect/3"]
 		system/options/http-redirects: saved
 		--assert string? r
 	--test-- "port closed after sync read with redirect"
 		;; redirect to a different origin forces a new connection
-		p: make port! http://httpbin.org/redirect-to?url=https://httpbin.org/get
+		p: make port! local join "/redirect-to?url=" other "/get"
 		--assert string? try [read p]
 		--assert not open? p
 
@@ -471,21 +574,21 @@ if network-test? "HTTP scheme" [
 
 	--test-- "303 redirect changes POST to GET"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=/get&status_code=303 [POST "a=1"]]
+			block? res: try [write/all local "/redirect-to?url=/get&status_code=303" [POST "a=1"]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			data/method == "GET"
 		]
 	--test-- "302 redirect changes POST to GET"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=/get&status_code=302 [POST "a=1"]]
+			block? res: try [write/all local "/redirect-to?url=/get&status_code=302" [POST "a=1"]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			data/method == "GET"
 		]
 	--test-- "307 redirect resends POST body"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=/post&status_code=307 [POST "a=1"]]
+			block? res: try [write/all local "/redirect-to?url=/post&status_code=307" [POST "a=1"]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			data/method == "POST"
@@ -493,7 +596,7 @@ if network-test? "HTTP scheme" [
 		]
 	--test-- "308 redirect resends POST body"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=/post&status_code=308 [POST "a=1"]]
+			block? res: try [write/all local "/redirect-to?url=/post&status_code=308" [POST "a=1"]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			data/method == "POST"
@@ -501,68 +604,37 @@ if network-test? "HTTP scheme" [
 		]
 	--test-- "redirect http"
 		--assert all [ ;= Multiple Choices
-			block? res: try [read/all http://httpbin.org/status/300]
+			block? res: try [read/all local "/status/300"]
 			res/1 = 300
 			empty? res/3
 		]
-		--assert all [ ;= Moved Permanently
-			block? res: try [read/all http://httpbin.org/status/301]
-			res/1 = 200
-		]
-		--assert all [ ;= Found
-			block? res: try [read/all http://httpbin.org/status/302]
-			res/1 = 200
-		]
-		--assert all [ ;= See Other
-			block? res: try [read/all http://httpbin.org/status/303]
-			res/1 = 200
-		]
-		--assert all [ ;= Not Modified
-			block? res: try [read/all http://httpbin.org/status/304]
-			res/1 = 304
-			none? res/3
-		]
-		--assert all [ ;= Use Proxy
-			block? res: try [read/all http://httpbin.org/status/305]
-			res/1 = 200
-		]
-	--test-- "redirect https"
-		--assert all [ ;= Multiple Choices
-			block? res: try [read/all https://httpbin.org/status/300]
-			res/1 = 300
-			empty? res/3
-		]
-		--assert all [ ;= Moved Permanently
-			block? res: try [read/all https://httpbin.org/status/301]
-			res/1 = 200
-		]
-		--assert all [ ;= Found
-			block? res: try [read/all https://httpbin.org/status/302]
-			res/1 = 200
-		]
-		--assert all [ ;= See Other
-			block? res: try [read/all https://httpbin.org/status/303]
-			res/1 = 200
+		foreach status [
+			301 ;= Moved Permanently
+			302 ;= Found
+			303 ;= See Other
+			305 ;= Use Proxy
+			307 ;= Temporary Redirect
+		][
+			--assert all [
+				block? res: try [read/all local ajoin ["/status/" status]]
+				res/1 = 200
+			]
 		]
 		--assert all [ ;= Not Modified
-			block? res: try [read/all https://httpbin.org/status/304]
+			block? res: try [read/all local "/status/304"]
 			res/1 = 304
 			none? res/3
-		]
-		--assert all [ ;= Use Proxy
-			block? res: try [read/all https://httpbin.org/status/305]
-			res/1 = 200
 		]
 	--test-- "redirect strips credentials on origin change"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=https://httpbin.org/headers [GET [Authorization: "Bearer secret"]]]
+			block? res: try [write/all local join "/redirect-to?url=" other "/headers" [GET [Authorization: "Bearer secret"]]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			none? data/headers/Authorization
 		]
 	--test-- "redirect keeps credentials on same origin"
 		--assert all [
-			block? res: try [write/all http://httpbin.org/redirect-to?url=/headers [GET [Authorization: "Bearer secret"]]]
+			block? res: try [write/all local "/redirect-to?url=/headers" [GET [Authorization: "Bearer secret"]]]
 			res/1 = 200
 			map? data: try [decode 'json res/3]
 			data/headers/Authorization == "Bearer secret"
@@ -571,247 +643,67 @@ if network-test? "HTTP scheme" [
 
 ===start-group=== "HTTP scheme - Client error responses"
 	--test-- "client error http"
-		--assert all [ ;= Bad Request
-			block? res: try [read/all http://httpbin.org/status/400]
-			res/1 = 400
+		foreach status [
+			400 ;= Bad Request
+			401 ;= Unauthorized
+			402 ;= Payment Required
+			403 ;= Forbidden
+			404 ;= Not Found
+			405 ;= Method Not Allowed
+			406 ;= Not Acceptable
+			407 ;= Proxy Authentication Required
+			408 ;= Request Timeout
+			409 ;= Conflict
+			410 ;= Gone
+			411 ;= Length Required
+			412 ;= Precondition Failed
+			413 ;= Payload Too Large
+			414 ;= URI Too Long
+			415 ;= Unsupported Media Type
+			416 ;= Range Not Satisfiable
+		][
+			--assert all [
+				block? res: try [read/all local ajoin ["/status/" status]]
+				res/1 = status
+			]
+		]
+	--test-- "content of an error response"
+		--assert all [
+			block? res: try [read/all local "/status/400"]
 			empty? res/3
 		]
-		--assert all [ ;= Unauthorized
-			block? res: try [read/all http://httpbin.org/status/401]
-			res/1 = 401
+		--assert all [
+			block? res: try [read/all local "/status/402"]
+			"Pay me!" = to string! res/3
 		]
-		--assert all [ ;= Payment Required
-			block? res: try [read/all http://httpbin.org/status/402]
-			res/1 = 402
-			"Fuck you, pay me!" = to string! res/3
-		]
-		--assert all [ ;= Forbidden
-			block? res: try [read/all http://httpbin.org/status/403]
-			res/1 = 403
-		]
-		--assert all [ ;= Not Found
-			block? res: try [read/all http://httpbin.org/status/404]
-			res/1 = 404
-		]
-		--assert all [ ;= Method Not Allowed
-			block? res: try [read/all http://httpbin.org/status/405]
-			res/1 = 405
-		]
-		--assert all [ ;= Not Acceptable
-			block? res: try [read/all http://httpbin.org/status/406]
-			res/1 = 406
-		]
-		--assert all [ ;= Proxy Authentication Required
-			block? res: try [read/all http://httpbin.org/status/407]
-			res/1 = 407
-		]
-		--assert all [ ;= Request Timeout
-			block? res: try [read/all http://httpbin.org/status/408]
-			res/1 = 408
-		]
-		--assert all [ ;= Conflict
-			block? res: try [read/all http://httpbin.org/status/409]
-			res/1 = 409
-		]
-		--assert all [ ;= Gone
-			block? res: try [read/all http://httpbin.org/status/410]
-			res/1 = 410
-		]
-		--assert all [ ;= Length Required
-			block? res: try [read/all http://httpbin.org/status/411]
-			res/1 = 411
-		]
-		--assert all [ ;= Precondition Failed
-			block? res: try [read/all http://httpbin.org/status/412]
-			res/1 = 412
-		]
-		--assert all [ ;= Payload Too Large
-			block? res: try [read/all http://httpbin.org/status/413]
-			res/1 = 413
-		]
-		--assert all [ ;= URI Too Long
-			block? res: try [read/all http://httpbin.org/status/414]
-			res/1 = 414
-		]
-		--assert all [ ;= Unsupported Media Type
-			block? res: try [read/all http://httpbin.org/status/415]
-			res/1 = 415
-		]
-		--assert all [ ;= Range Not Satisfiable
-			block? res: try [read/all http://httpbin.org/status/416]
-			res/1 = 416
-		]
-	--test-- "client error https"
-		--assert all [ ;= Bad Request
-			block? res: try [read/all https://httpbin.org/status/400]
-			res/1 = 400
-			empty? res/3
-		]
-		--assert all [ ;= Unauthorized
-			block? res: try [read/all https://httpbin.org/status/401]
-			res/1 = 401
-		]
-		--assert all [ ;= Payment Required
-			block? res: try [read/all https://httpbin.org/status/402]
-			res/1 = 402
-			"Fuck you, pay me!" = to string! res/3
-		]
-		--assert all [ ;= Forbidden
-			block? res: try [read/all https://httpbin.org/status/403]
-			res/1 = 403
-		]
-		--assert all [ ;= Not Found
-			block? res: try [read/all https://httpbin.org/status/404]
-			res/1 = 404
-		]
-		--assert all [ ;= Method Not Allowed
-			block? res: try [read/all https://httpbin.org/status/405]
-			res/1 = 405
-		]
-		--assert all [ ;= Not Acceptable
-			block? res: try [read/all https://httpbin.org/status/406]
-			res/1 = 406
-		]
-		--assert all [ ;= Proxy Authentication Required
-			block? res: try [read/all https://httpbin.org/status/407]
-			res/1 = 407
-		]
-		--assert all [ ;= Request Timeout
-			block? res: try [read/all https://httpbin.org/status/408]
-			res/1 = 408
-		]
-		--assert all [ ;= Conflict
-			block? res: try [read/all https://httpbin.org/status/409]
-			res/1 = 409
-		]
-		--assert all [ ;= Gone
-			block? res: try [read/all https://httpbin.org/status/410]
-			res/1 = 410
-		]
-		--assert all [ ;= Length Required
-			block? res: try [read/all https://httpbin.org/status/411]
-			res/1 = 411
-		]
-		--assert all [ ;= Precondition Failed
-			block? res: try [read/all https://httpbin.org/status/412]
-			res/1 = 412
-		]
-		--assert all [ ;= Payload Too Large
-			block? res: try [read/all https://httpbin.org/status/413]
-			res/1 = 413
-		]
-		--assert all [ ;= URI Too Long
-			block? res: try [read/all https://httpbin.org/status/414]
-			res/1 = 414
-		]
-		--assert all [ ;= Unsupported Media Type
-			block? res: try [read/all https://httpbin.org/status/415]
-			res/1 = 415
-		]
-		--assert all [ ;= Range Not Satisfiable
-			block? res: try [read/all https://httpbin.org/status/416]
-			res/1 = 416
-		]
-
 ===end-group===
 
 
 ===start-group=== "HTTP scheme - Server error responses"
 	--test-- "server error http"
-		--assert all [ ;= Internal Server Error
-			block? res: try [read/all http://httpbin.org/status/500]
-			res/1 = 500
+		foreach status [
+			500 ;= Internal Server Error
+			501 ;= Not Implemented
+			502 ;= Bad Gateway
+			503 ;= Service Unavailable
+			504 ;= Gateway Timeout
+			505 ;= HTTP Version Not Supported
+			506 ;= Variant Also Negotiates
+			507 ;= Insufficient Storage
+			508 ;= Loop Detected
+			510 ;= Not Extended
+			511 ;= Network Authentication Required
+		][
+			--assert all [
+				block? res: try [read/all local ajoin ["/status/" status]]
+				res/1 = status
+			]
+		]
+		--assert all [
+			block? res: try [read/all local "/status/500"]
 			empty? res/3
-		]
-		--assert all [ ;= Not Implemented
-			block? res: try [read/all http://httpbin.org/status/501]
-			res/1 = 501
-		]
-		--assert all [ ;= Bad Gateway
-			block? res: try [read/all http://httpbin.org/status/502]
-			res/1 = 502
-		]
-		--assert all [ ;= Service Unavailable
-			block? res: try [read/all http://httpbin.org/status/503]
-			res/1 = 503
-		]
-		--assert all [ ;= Gateway Timeout
-			block? res: try [read/all http://httpbin.org/status/504]
-			res/1 = 504
-		]
-		--assert all [ ;= HTTP Version Not Supported
-			block? res: try [read/all http://httpbin.org/status/505]
-			res/1 = 505
-		]
-		--assert all [ ;= Variant Also Negotiates
-			block? res: try [read/all http://httpbin.org/status/506]
-			res/1 = 506
-		]
-		--assert all [ ;= Insufficient Storage
-			block? res: try [read/all http://httpbin.org/status/507]
-			res/1 = 507
-		]
-		--assert all [ ;= Loop Detected
-			block? res: try [read/all http://httpbin.org/status/508]
-			res/1 = 508
-		]
-		--assert all [ ;= Not Extended
-			block? res: try [read/all http://httpbin.org/status/510]
-			res/1 = 510
-		]
-		--assert all [ ;= Network Authentication Required
-			block? res: try [read/all http://httpbin.org/status/511]
-			res/1 = 511
-		]
-	--test-- "server error https"
-		--assert all [ ;= Internal Server Error
-			block? res: try [read/all http://httpbin.org/status/500]
-			res/1 = 500
-			empty? res/3
-		]
-		--assert all [ ;= Not Implemented
-			block? res: try [read/all http://httpbin.org/status/501]
-			res/1 = 501
-		]
-		--assert all [ ;= Bad Gateway
-			block? res: try [read/all http://httpbin.org/status/502]
-			res/1 = 502
-		]
-		--assert all [ ;= Service Unavailable
-			block? res: try [read/all http://httpbin.org/status/503]
-			res/1 = 503
-		]
-		--assert all [ ;= Gateway Timeout
-			block? res: try [read/all http://httpbin.org/status/504]
-			res/1 = 504
-		]
-		--assert all [ ;= HTTP Version Not Supported
-			block? res: try [read/all http://httpbin.org/status/505]
-			res/1 = 505
-		]
-		--assert all [ ;= Variant Also Negotiates
-			block? res: try [read/all http://httpbin.org/status/506]
-			res/1 = 506
-		]
-		--assert all [ ;= Insufficient Storage
-			block? res: try [read/all http://httpbin.org/status/507]
-			res/1 = 507
-		]
-		--assert all [ ;= Loop Detected
-			block? res: try [read/all http://httpbin.org/status/508]
-			res/1 = 508
-		]
-		--assert all [ ;= Not Extended
-			block? res: try [read/all http://httpbin.org/status/510]
-			res/1 = 510
-		]
-		--assert all [ ;= Network Authentication Required
-			block? res: try [read/all http://httpbin.org/status/511]
-			res/1 = 511
 		]
 ===end-group===
-
-] ;; end of tests using a network
 
 ===start-group=== "HTTP cookies"
 	--test-- "cookie Domain must match host"
@@ -863,5 +755,8 @@ if network-test? "HTTP scheme" [
 		set-cookies "expires-test.example" "f=2"
 		--assert "e=1; f=2" == get-cookies "expires-test.example" "/"
 ===end-group===
+
+close server
+close server2
 
 ~~~end-file~~~
