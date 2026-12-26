@@ -457,7 +457,11 @@
 			VAL_WORD_FRAME(val) = 0;
 			VAL_WORD_SYM(val) = VAL_WORD_SYM(block);
 		}
-		else if (ANY_EVAL_BLOCK(block) && (modes & BIND_DEEP))
+		else if ((modes & BIND_DEEP) && (
+			ANY_EVAL_BLOCK(block)
+			// set-words may be also in parens inside of a path, like: a/(b: 1)
+			|| (ANY_PATH(block) && !(modes & BIND_ALL))
+		))
 			Collect_Simple_Words(VAL_BLK_DATA(block), modes, type);
 	}
 }
