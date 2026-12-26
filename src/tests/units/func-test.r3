@@ -699,4 +699,20 @@ if any-function? :delta-profile [
 ]
 ===end-group===
 
+===start-group=== "FUNCTION with a set-word inside of a path"
+	;@@ https://github.com/Oldes/Rebol3/issues/2428
+	--test-- "set-word in a paren inside of a path is local"
+		z: "global"
+		foo: function [x][obj: object [y: 10] obj/(z: "local" 'y): x  reduce [z obj/y]]
+		--assert ["local" 100] == foo 100
+		--assert z == "global"
+		foo: function [x][obj: object [y: 10] obj/(z: "local" 'y)]
+		--assert 10 == foo 100
+		--assert z == "global"
+	--test-- "collect-words with paths"
+		--assert [z y] == collect-words/deep/set [a/(z: 1): 2 b/(y: 1)]
+		--assert []    == collect-words/set [a/(z: 1): 2]
+		--assert []    == collect-words/deep [a/b]
+===end-group===
+
 ~~~end-file~~~

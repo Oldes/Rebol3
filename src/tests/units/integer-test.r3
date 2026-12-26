@@ -494,4 +494,17 @@ Rebol [
 		--assert "1.0e100" == mold 1e100
 ===end-group===
 
+===start-group=== "Integer out of the 64-bit range"
+	;@@ https://github.com/Oldes/Rebol3/issues/1307
+	--test-- "it is an error, not a clamped value"
+		--assert error? transcode/one/error "9999999999999999999"
+		--assert error? transcode/one/error "-9999999999999999999"
+		--assert error? transcode/one/error "9223372036854775808"
+		--assert error? transcode/one/error "-9223372036854775809"
+		--assert error? try [to integer! "9999999999999999999"]
+	--test-- "limits are still valid"
+		--assert 0#7FFFFFFFFFFFFFFF == transcode/one "9223372036854775807"
+		--assert 0#8000000000000000 == transcode/one "-9223372036854775808"
+===end-group===
+
 ~~~end-file~~~

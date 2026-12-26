@@ -130,15 +130,32 @@ static REBCNT find_string(REBVAL *value, REBCNT index, REBCNT end, REBVAL *targe
 	REBCNT start = index;
 
 	if (flags & (AM_FIND_REVERSE | AM_FIND_LAST)) {
-		skip = -1;
+		// (a negative skip has no meaning here and is ignored)
+		if (!(flags & AM_FIND_SKIP) || skip < 1) skip = 1;
 		if (flags & AM_FIND_LAST) {
 			start = index;
-			index = end - len;
+			if (skip > 1) {
+				// the last record (counted in chars from the start) where the target fits
+				REBCNT chars = end - start;
+				REBCNT size  = len;
+				if (IS_UTF8_SERIES(series)) {
+					chars = UTF8_Length(BIN_SKIP(series, start), end - start);
+					if (ANY_STR(target)) size = UTF8_Length(VAL_BIN_DATA(target), len);
+				}
+				if (IS_TAG(target)) size += 2;
+				if (chars < size) return NOT_FOUND;
+				chars -= size;
+				chars -= chars % skip;
+				index = IS_UTF8_SERIES(series) ? UTF8_Skip(series, start, chars) : start + chars;
+			}
+			else index = end - len;
 		}
 		else {
 			start = 0;
-			index--;
+			// it is over the end, when there is no such a record
+			index = IS_UTF8_SERIES(series) ? UTF8_Skip(series, index, -skip) : index - skip;
 		}
+		skip = -skip;
 	}
 
 	if (flags & AM_FIND_SAME) flags |= AM_FIND_CASE; // /SAME has same functionality as /CASE for any-string!
@@ -874,9 +891,16 @@ FORCE_INLINE
 
 	if (n < 0 || (REBCNT)n >= SERIES_TAIL(ser)) return PE_BAD_RANGE;
 
+	TRAP_PROTECT(ser);
+
 	if (IS_CHAR(val)) {
 		c = VAL_CHAR(val);
 		if (c > MAX_CHAR) return PE_BAD_SET;
+		if (IS_BINARY(data)) { // a byte, not UTF-8 encoded char
+			if (c > 0xff) Trap_Range(val);
+			BIN_HEAD(ser)[n] = (REBYTE)c;
+			return PE_OK;
+		}
 	}
 	else if (IS_INTEGER(val)) {
 		c = Int32(val);
@@ -888,15 +912,10 @@ FORCE_INLINE
 		}
 	}
 	else if (ANY_BINSTR(val)) {
-		// for example: s: "abc" s/2: "xyz" s == "axc"
-		REBCNT vidx = Val_Str_Index(val);
-		if (vidx >= VAL_TAIL(val)) return PE_BAD_SET;
-		c = GET_UTF8_CHAR(VAL_SERIES(val), vidx);
+		Trap_Arg(val); // not a single char; same error as in POKE
 	}
 	else
 		return PE_BAD_SELECT;
-
-	TRAP_PROTECT(ser);
 
 //	if (c > 0x7F || IS_UTF8_SERIES(ser)) {
 //		UTF8_SERIES(ser); // in case we are adding unicode char to ascii series
@@ -966,6 +985,21 @@ FORCE_INLINE
 
 /***********************************************************************
 **
+*/	static REBOOL Is_Formed_Series(REBVAL *value, REBVAL *arg)
+/*
+**		TRUE when a series argument must be formed (or joined) before it
+**		is inserted into the string (or binary) value. Its own length is
+**		then different from the length of the inserted data.
+**
+***********************************************************************/
+{
+	if (IS_BINARY(value)) return IS_BLOCK(arg);
+	return ANY_SERIES(arg) && (!ANY_STR(arg) || IS_TAG(arg));
+}
+
+
+/***********************************************************************
+**
 */	REBTYPE(String)
 /*
 ***********************************************************************/
@@ -1012,12 +1046,31 @@ FORCE_INLINE
 	case A_INSERT:
 	case A_CHANGE:
 		snap_index(arg);
-		// Length of target (may modify index): (arg can be anything)
-		len = Partial1((action == A_CHANGE) ? value : arg, DS_ARG(AN_LENGTH));
-		index = VAL_INDEX(value);
 		args = 0;
 		if (IS_BINARY(value)) SET_FLAG(args, AN_SERIES); // special purpose
 		if (DS_REF(AN_PART)) SET_FLAG(args, AN_PART);
+		if (action != A_CHANGE && DS_REF(AN_PART) && Is_Formed_Series(value, arg)) {
+			REBVAL *part = DS_ARG(AN_LENGTH);
+			if ((IS_INTEGER(part) || IS_DECIMAL(part)) && Int32(part) >= 0) {
+				// Number of chars (or bytes) of the formed value
+				len = Int32(part);
+			}
+			else {
+				// Position in the value (or number of values before it)
+				len = Partial1(arg, part);
+				if (ANY_BLOCK(arg)) {
+					// Use whole values
+					VAL_SERIES(arg) = Copy_Block_Len(VAL_SERIES(arg), VAL_INDEX(arg), len);
+					VAL_INDEX(arg) = 0;
+					CLR_FLAG(args, AN_PART);
+				}
+			}
+		}
+		else {
+			// Length of target (may modify index): (arg can be anything)
+			len = Partial1((action == A_CHANGE) ? value : arg, DS_ARG(AN_LENGTH));
+		}
+		index = VAL_INDEX(value);
 		index = Modify_String(action, VAL_SERIES(value), index, arg, args, len, DS_REF(AN_DUP) ? Int32(DS_ARG(AN_COUNT)) : 1);
 		VAL_INDEX(value) = index;
 		break;

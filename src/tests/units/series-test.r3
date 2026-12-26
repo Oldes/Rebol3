@@ -3649,4 +3649,171 @@ try/with [
 
 ;@@ HASH! datatype has tests in the hash-test.r3 file!
 
+===start-group=== "FORALL/FORSKIP with a moved context"
+	;@@ https://github.com/Oldes/Rebol3/issues/2460
+	--test-- "forall when the word's object is extended in the body"
+		o: object [a: [1 2 3]]
+		n: 0
+		out: copy []
+		forall (in o 'a) [
+			append out first o/a
+			;; expand the object, so its values must be moved
+			loop 400 [append o reduce [to word! join "w" ++ n n]]
+			recycle
+		]
+		--assert out == [1 2 3]
+		--assert o/a == [1 2 3]
+	--test-- "forskip when the word's object is extended in the body"
+		o: object [a: "1č3č5"]
+		n: 0
+		out: copy ""
+		forskip (in o 'a) 2 [
+			append out first o/a
+			loop 400 [append o reduce [to word! join "w" ++ n n]]
+			recycle
+		]
+		--assert out == "135"
+		--assert o/a == "1č3č5"
+	--test-- "forall when the body assigns a different series"
+		s: copy [1 2 3]
+		out: copy []
+		forall s [
+			append out s/1
+			if s/1 == 2 [s: next copy [a b c] recycle]
+		]
+		--assert out == [1 2 c]
+		--assert s == [1 2 3]
+===end-group===
+
+===start-group=== "Set-path on string with a string value"
+	;@@ https://github.com/Oldes/Rebol3/issues/2834
+	--test-- "string value is an invalid argument"
+		s: "aaa"
+		--assert all [error? e: try [s/2: "XX"] e/id = 'invalid-arg]
+		--assert all [error? e: try [s/2: "X"]  e/id = 'invalid-arg]
+		--assert all [error? e: try [s/2: ""]   e/id = 'invalid-arg]
+		--assert s == "aaa"
+		b: #{010203}
+		--assert all [error? e: try [b/2: #{FFFF}] e/id = 'invalid-arg]
+		--assert all [error? e: try [b/2: "XX"]    e/id = 'invalid-arg]
+		--assert b == #{010203}
+	--test-- "char and integer values are valid"
+		s: "aaa"
+		--assert all [s/2: #"X" s == "aXa"]
+		--assert all [s/2: 98   s == "aba"]
+===end-group===
+
+===start-group=== "APPEND/PART and INSERT/PART of formed values"
+	;@@ https://github.com/Oldes/Rebol3/issues/170
+	;@@ https://github.com/Oldes/Rebol3/issues/2267
+	;@@ https://github.com/Oldes/Rebol3/issues/2532
+	--test-- "append/part block to string"
+		;; the length is a number of chars of the formed block
+		--assert "abcd"  == append/part "" ["abcdefghijklm" 123] 4
+		--assert "abcde" == append/part "abc" ["defg"] 2
+		--assert "Iabc"  == append/part "I" ["abc" "123"] 3
+		--assert "Iabc1" == append/part "I" ["abc" "123"] 4
+		--assert "abcdefghijklm123" == append/part "" ["abcdefghijklm" 123] 100
+		--assert "I"     == append/part "I" ["abc" "123"] 0
+		--assert "Iabab" == append/part/dup "I" ["abc" "123"] 2 2
+	--test-- "insert/part block to string"
+		--assert "abcI"  == head insert/part "I" ["abc" "123"] 3
+		--assert "abc1I" == head insert/part "I" ["abc" "123"] 4
+	--test-- "append/part block to string using a position"
+		;; whole values up to the position
+		--assert "abcd" == append/part "" b: ["ab" "cd" 3] find b 3
+		--assert "cd3"  == append/part "" tail ["ab" "cd" 3] -2
+	--test-- "append/part with Unicode chars"
+		--assert "čř"  == append/part "" ["čř" "ž"] 2
+		--assert "č"   == append/part "" 'čau 1
+		--assert "č"   == append/part "" #"č" 1
+		--assert "<ač" == append/part "" <ačb> 3
+	--test-- "append/part block to binary"
+		;; the length is a number of bytes
+		--assert #{61}       == append/part #{} ["abc" "def"] 1
+		--assert #{61626364} == append/part #{} ["abc" "def"] 4
+		--assert #{0102}     == append/part #{} [1 2 3] 2
+		--assert #{616263}   == append/part #{} b: ["abc" "def"] next b
+===end-group===
+
+===start-group=== "Set functions with /SKIP"
+	--test-- "keys at any record are found"
+		;; key positions were computed with a wrong record size
+		--assert [7 1] == intersect/skip [7 1] [9 9 8 8 7 1] 2
+		--assert []    == exclude/skip   [7 1] [9 9 8 8 7 1] 2
+		--assert [9 9 8 8] == difference/skip [7 1] [9 9 8 8 7 1] 2
+		a: copy []
+		repeat i 40 [append append a i negate i]
+		--assert a  == intersect/skip a a 2
+		--assert [] == exclude/skip a a 2
+		--assert [] == difference/skip a a 2
+		--assert a  == union/skip a a 2
+	--test-- "only the first value of a record is a key"
+		--assert []    == intersect/skip [7 1] [1 7 9 7] 2
+		--assert [7 1] == exclude/skip [7 1] [1 7 9 7] 2
+	--test-- "blocks not at a multiple of the record size"
+		--assert []    == exclude/skip [7 1] next [0 9 9 7 1] 2
+		--assert [7 1] == intersect/skip next [0 7 1] next [0 9 9 7 1] 2
+	--test-- "incomplete last record"
+		--assert (reduce [1 2 3 none]) == unique/skip [1 2 3] 2
+		--assert (reduce [1 2 3 none 4 5]) == union/skip [1 2 3] [4 5] 2
+===end-group===
+
+===start-group=== "Set functions with /CASE and word types"
+	;@@ https://github.com/Oldes/Rebol3/issues/2005
+	;@@ https://github.com/Oldes/Rebol3/issues/2545
+	--test-- "word types are different with /case"
+		--assert [:a a:]      == difference/case [:a] [a:]
+		--assert [a: a :a]    == unique/case [a: a :a a a:]
+		--assert [a :a]       == union/case [a] [:a]
+		--assert []           == intersect/case [a] [:a]
+		--assert [a]          == exclude/case [a] [:a]
+		--assert [a b 'a 'b]  == union/case [a b] ['a 'b]
+		--assert ['a 'b a b]  == difference/case ['a 'b] [a b]
+	--test-- "word types are the same without /case"
+		--assert []    == difference [:a] [a:]
+		--assert [a:]  == unique [a: a :a]
+		--assert [a b] == union [a b] ['a 'b]
+	--test-- "with hashed results"
+		a: copy []
+		repeat i 40 [append a to word! join "w" i]
+		b: collect [foreach w a [keep to set-word! w]]
+		--assert 80 == length? union/case a b
+		--assert 40 == length? union a b
+		--assert []  == intersect/case a b
+		--assert a   == exclude/case a b
+===end-group===
+
+===start-group=== "FIND with /LAST or /REVERSE and /SKIP"
+	;@@ https://github.com/Oldes/Rebol3/issues/1509
+	--test-- "find/last/skip"
+		--assert none?   find/last/skip #{00FF0000} #{FF} 2
+		--assert none?   find/last/skip [1 2 3 4] 2 2
+		--assert none?   find/last/skip "abcd" "b" 2
+		--assert none?   find/last/skip "čbčd" "b" 2
+		--assert [3 4]   == find/last/skip [3 1 3 4] 3 2
+		--assert [3 4 5] == find/last/skip [3 1 3 4 5] 3 2 ;; records are counted from the start
+		--assert "cd"    == find/last/skip "cbcd" "c" 2
+		--assert "čd"    == find/last/skip "čbčd" "č" 2
+		--assert "čde"   == find/last/skip "čbčde" #"č" 2
+		--assert "cd"    == find/last/skip "abcdcd" "cd" 2
+		--assert none?   find/last/skip "acd" "cd" 2
+		--assert none?   find/last/skip "ab" "abc" 2
+		--assert "<b>"   == find/last/skip "ab<b>" <b> 2
+	--test-- "find/reverse/skip"
+		--assert none?   find/reverse/skip tail [1 2 3 4] 2 2
+		--assert [3 4]   == find/reverse/skip tail [1 2 3 4] 3 2
+		--assert [1 2 3 4] == find/reverse/skip tail [1 2 3 4] 1 2
+		--assert none?   find/reverse/skip tail "abcd" "b" 2
+		--assert "čd"    == find/reverse/skip tail "čbčd" "č" 2
+		--assert none?   find/reverse/skip tail "abc" "a" 2
+		--assert none?   find/reverse/skip next "abc" "a" 2
+	--test-- "without /skip"
+		--assert [2 3] == find/last [2 1 2 3] 2
+		--assert "bd"  == find/last "abcbd" "b"
+		--assert none? find/last [1 2] [1 2 3]
+		--assert none? find/reverse "abc" "a"
+		--assert "čbč" == find/reverse tail "čbč" "čb"
+===end-group===
+
 ~~~end-file~~~

@@ -326,42 +326,24 @@ STOID Sniff_String(REBSER* ser, REBCNT idx, REB_STRF* sf, REB_MOLD* mold)
 	REBYTE* bp = STR_SKIP(ser, idx);
 	REBYTE* ep = STR_TAIL(ser);
 	REBCNT  c = 0;
-	REBCNT  state = 0;
 	REBLEN clen;
 	// Account for opening delimiter
 	REBCNT  limit = MOLD_HAS_LIMIT(mold) ? mold->limit - 1 : NO_LIMIT;
 	if (limit == 0) return;
 
+	REBCNT size; // number of bytes of the char in the source
+	REBLEN len = AS_REBLEN(ep - bp);
+	const REBYTE *cp = bp;
+	const REBYTE *start;
+
 	sf->invalid = 0;
 
-	while (bp < ep) {
-		for (; bp < ep; ++bp) {
-			if (UTF8_Decode_Step(&state, &c, *bp)) {
-				if (state != UTF8_REJECT)
-					continue;
-			}
-			break;
-		}
-		if (state != UTF8_ACCEPT) {
-			while (bp < ep && (*bp & 0xC0) == 0x80) {
-				c = *bp++;
-				if (c >= 0x7f || c == 0x1e) { // non ASCII or ^ must be (00) escaped
-					if (c < 0xA0 || c == 0x1e) { // do not AND with above
-						sf->invalid += 4;
-					}
-					else {
-						sf->has_unicode = 1; // replacement char will be UTF-8 encoded
-						sf->invalid += UTF8_Codepoint_Size(c) - 1;
-					}
-				}
-				else if (IS_CHR_ESC(c)) {
-					sf->invalid += 1;
-				}
-			}
-			state = UTF8_ACCEPT;
-			continue;
-		}
-		bp++;
+	while (len > 0) {
+		// must be decoded in the same way as in Mold_String_Limited!
+		start = cp;
+		c = UTF8_Decode_Codepoint(&cp, &len);
+		if (c == UNI_ERROR) c = UNI_REPLACEMENT_CHAR;
+		size = (REBCNT)(cp - start);
 		clen = UTF8_Codepoint_Size(c);
 		// Check limit before counting this char
 		if (limit != NO_LIMIT) {
@@ -372,7 +354,8 @@ STOID Sniff_String(REBSER* ser, REBCNT idx, REB_STRF* sf, REB_MOLD* mold)
 		}
 
 		sf->chars++;
-		sf->bytes += clen;
+		sf->bytes += size;
+		if (clen > size) sf->invalid += clen - size; // space for replacement chars
 
 		switch (c) {
 		case '{':
@@ -441,6 +424,7 @@ STOID Mold_Char(REBSER *dst, REBU32 chr, REBOOL molded)
 		*bp++ = '"';
 		bp = Emit_Mold_Char(bp, chr);
 		*bp++ = '"';
+		if (chr >= 0xA0) UTF8_SERIES(dst); // chars below are escaped
 		dst->tail = AS_REBLEN(bp - STR_HEAD(dst));
 	}
 	STR_TERM(dst);

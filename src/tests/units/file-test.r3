@@ -370,4 +370,43 @@ if find [Linux macOS] system/platform [
 	delete f
 ===end-group===
 
+===start-group=== "DIR?/CHECK"
+	;@@ https://github.com/Oldes/Rebol3/issues/2790
+	--test-- "dir?/check on a not existing directory"
+		--assert not dir?/check %this-dir-does-not-exist/
+		--assert not dir?/check %this-dir-does-not-exist
+		--assert dir? %this-dir-does-not-exist/  ;; without the check
+	--test-- "dir?/check on an existing directory"
+		--assert dir?/check %files/
+		--assert dir?/check %files
+		--assert not dir?/check %file-test.r3
+	--test-- "make-dir still works"
+		--assert not error? try [make-dir %tmp-2790/]
+		--assert dir?/check %tmp-2790/
+		try [delete %tmp-2790/]
+		--assert not dir?/check %tmp-2790/
+===end-group===
+
+===start-group=== "File names starting with dots"
+	--test-- "to-local-file/full"
+		;; %..abc was converted to a.abc
+		dir: to-local-file/full %./
+		foreach file [%..abc %...abc %.abc %..a %... %.. %a..b %..č] [
+			unless file = %.. [
+				--assert (join dir to string! file) == to-local-file/full file
+			]
+		]
+	--test-- "write and read"
+		make-dir %tmp-dots/
+		write %tmp-dots/..abc "two dots"
+		--assert [%..abc] == read %tmp-dots/
+		--assert "two dots" == read/string %tmp-dots/..abc
+		--assert did exists? %tmp-dots/..abc
+		delete %tmp-dots/..abc
+		--assert [] == read %tmp-dots/
+		delete %tmp-dots/
+	--test-- "parent directory"
+		--assert (to-local-file/full %./) == to-local-file/full %files/../
+===end-group===
+
 ~~~end-file~~~

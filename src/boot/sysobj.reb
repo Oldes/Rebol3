@@ -23,6 +23,7 @@ product:  'core
 platform: none
 version:  0.0.0
 build:    object [os: os-version: abi: sys: arch: libc: vendor: target: compiler: date: git: extension-abi: none]
+host:     none ; Handle with information about the running system, like: system/host/libc (set in c-host.c)
 
 user: construct [
 	name: none
@@ -313,6 +314,13 @@ catalog: object [
 		begin
 	]
 	file-types: []
+	public-keys: [
+		; Keys trusted to sign Rebol extensions and modules: key-id public-key ...
+		; (secp256r1 keys; key-id is SHA-256 of the public key)
+		; It is protected on boot (see `verify-signature` in %sys-load.reb).
+		#{BC1F01490C8034BD092367D786E43B370B666945BE4BD24D223F9A58615DAC4C} #{04730E4EBC9ECE5BD5DE63C96B0AA379FD78E924F64D59E64147D434B7E45F1341E47E3739F7292BE319D38302FDAD62EAAC1F46F93F3F1191F3A4321ECE0CFB76}
+		#{494633B37F3988576B6F01C9AA3F5D495F1238C72F45B7FAFF57CC1C6CDA6987} #{044F888D3786DF32B1D245155B6074E39F500170817CD0DB65FF0C67F42064E6676B3A43904FFA1E6C241C945BE71CE5DA5944317A90065290C15AA56BDE7E3ED4}
+	]
 ]
 
 contexts: construct [

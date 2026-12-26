@@ -684,6 +684,184 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 ===end-group===
 
 
+===start-group=== "Reading with a negative part before the start of a file"
+;; READ/PART with a negative length reaching before the start of the file
+;; failed without closing the file, which READ had opened itself.
+file: %negative-part.bin
+write file #{00010203040506070809}
+
+--test-- "a negative part reads back from the position"
+	--assert #{020304} = read/seek/part file 5 -3
+
+--test-- "a negative part before the start is out of range"
+	--assert all [
+		error? e: try [read/seek/part file 2 -5]
+		e/id = 'out-of-range
+	]
+
+--test-- "the file is closed after the error"
+	;; Windows refuses to delete an open file
+	--assert not error? try [delete file]
+	--assert not exists? file
+
+--test-- "copy with a negative part before the start is out of range"
+	write file #{00010203040506070809}
+	port: open/read file
+	--assert all [
+		error? e: try [copy/part port -1]
+		e/id = 'out-of-range
+	]
+	--assert 1 = index? port
+	close port
+
+delete file
+===end-group===
+
+
+===start-group=== "Reading a virtual file bigger than one read can return"
+;; Posix virtual files report their size as 0, so their real size is
+;; counted while reading. When it was bigger than one read can return,
+;; the read failed with a no-memory error and READ left the file open.
+;; COPY on a port also ignored read errors.
+;; Uses /dev/zero, so it runs only on Posix (it reads 2GB of zeros).
+if system/platform <> 'Windows [
+	--test-- "a part of a virtual file is read"
+		--assert #{00000000} = read/part %/dev/zero 4
+
+	--test-- "reading a virtual file bigger than one read is refused"
+		--assert all [
+			error? e: try [read %/dev/zero]
+			e/id = 'size-limit
+		]
+
+	--test-- "copy of a virtual file bigger than one read is refused"
+		port: open/read %/dev/zero
+		--assert all [
+			error? e: try [copy port]
+			e/id = 'size-limit
+		]
+		close port
+]
+===end-group===
+
+
+===start-group=== "SKIP and AT on a file port past 2GB"
+;; SKIP, AT and ATZ on a file port took only 32 bit positions, so they
+;; failed with an out-of-range error for positions past 2GB.
+;; They take 64 bit positions now, still limited to the file.
+file: %skip-at.bin
+write file #{00010203040506070809}
+port: open/read/seek file
+
+--test-- "skip past 2GB goes to the tail"
+	skip port 3000000000
+	--assert tail? port
+	--assert 11 = index? port
+
+--test-- "skip back past 2GB goes to the head"
+	skip port -3000000000
+	--assert head? port
+
+--test-- "skip within the file"
+	skip port 4
+	--assert 5 = index? port
+	--assert #{0405} = copy/part port 2
+
+--test-- "at past 2GB goes to the tail"
+	at port 5000000000
+	--assert tail? port
+
+--test-- "atz past 2GB goes to the tail"
+	head port
+	atz port 5000000000
+	--assert tail? port
+
+--test-- "at 0 goes to the head"
+	at port 0
+	--assert head? port
+
+close port
+delete file
+===end-group===
+
+
+===start-group=== "Writing past the end of a file"
+file: %write-seek.bin
+if exists? file [delete file]
+
+--test-- "write/seek past the end of a new file"
+	write/seek file #{2A} 9
+	--assert 10 = size? file
+	--assert #{0000000000000000002A} = read file
+
+--test-- "write/seek past the end of an existing file"
+	write/seek file #{2B} 14
+	--assert 15 = size? file
+	--assert #{0000000000000000002A000000002B} = read file
+
+--test-- "write/seek within the file"
+	write/seek file #{2C} 0
+	--assert #{2C00000000000000002A} = read/part file 10
+	--assert 15 = size? file
+
+--test-- "write/seek past the end of an open port"
+	port: open/seek file
+	write/seek port #{2D} 19
+	close port
+	--assert 20 = size? file
+	--assert #{2B000000002D} = read/seek file 14
+
+--test-- "read/seek past the end reads nothing"
+	--assert empty? read/seek file 100
+
+delete file
+===end-group===
+
+
+===start-group=== "Reading a file bigger than one read can return"
+file: %read-size-limit.bin
+size: 2'855'581'538 ;bytes
+write/seek file #{2A} size - 1
+
+--test-- "the file has its size"
+	--assert size = size? file
+
+--test-- "reading a file bigger than one read is refused"
+	--assert all [
+		error? e: try [read file]
+		e/id = 'size-limit
+	]
+
+--test-- "the file is closed after the refused read"
+	;; it can be deleted (Windows refuses to delete an open file) and read again
+	--assert error? try [read file]
+
+--test-- "a part of the file is read"
+	--assert 10 = length? read/part file 10
+
+--test-- "the end of the file is read"
+	--assert #{2A} = read/seek file size - 1
+
+--test-- "a part bigger than one read is refused"
+	--assert all [
+		error? e: try [read/part file 2147483647]
+		e/id = 'size-limit
+	]
+
+--test-- "a part of more than 4GB does not wrap"
+	;; 4294967306 used to wrap to 10 bytes
+	--assert error? try [read/part file 4294967306]
+
+--test-- "copy from an open port is limited too"
+	port: open/read file
+	--assert error? try [copy port]
+	--assert 10 = length? copy/part port 10
+	close port
+
+delete file
+===end-group===
+
+
 ===start-group=== "SYSTEM"
 	--test-- "query system://"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1373
@@ -1213,6 +1391,20 @@ if all [system/platform != 'Windows exists? %/proc/cpuinfo] [
 		--assert did find output "(interrupted)"
 		--assert not find output "[ESC]"
 
+===end-group===
+
+===start-group=== "AT on a seekable port"
+	;@@ https://github.com/Oldes/Rebol3/issues/749
+	--test-- "at on a file port"
+		write %issue-749 "abcdef"
+		p: open %issue-749
+		--assert 3 = index? skip p 2
+		--assert port? at p 3
+		--assert 3 = index? at p 3 ;; 1-based, same position as with the SKIP above
+		--assert "ab" = to string! copy/part at p 1 2
+		--assert "cd" = to string! copy/part at p 3 2
+		close p
+		delete %issue-749
 ===end-group===
 
 ~~~end-file~~~

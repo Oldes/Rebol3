@@ -265,8 +265,13 @@ unless all [
 		;@@ https://github.com/Oldes/Rebol-issues/issues/914
 		--assert 0:0:1 > delta-time [do %files/launch.r3] ;; should not wait
 	--test-- "do launch/wait"
+		;; Let both already launched scripts finish first. All of them append to the same
+		;; file, and when it is done at the same moment, some line may be lost.
+		wait 3
+		--assert did exists? %files/launched.txt
+		try [delete %files/launched.txt]
 		--assert 0:0:2 < delta-time [do %files/launch-wait.r3] ;; should wait
-		--assert 6 = try [length? read/lines %files/launched.txt] ;; 6 because 3x launched!
+		--assert 2 = try [length? read/lines %files/launched.txt]
 
 	--test-- "do launch/with"
 		--assert all [
@@ -387,6 +392,22 @@ unless all [
 		--assert 1 = rebol-cmd {--do "quit/return 'x"}
 		--assert 1 = rebol-cmd {--do "quit/return 1.5"}
 		--assert 1 = rebol-cmd {--do "catch/quit [quit/return 3] quit/return 'x"}
+===end-group===
+
+===start-group=== "ANSI colors"
+	;@@ https://github.com/Oldes/Rebol3/issues/108
+	--test-- "NO_COLOR and --no-color"
+		code: {--do "prin as-red 1"}
+		no-color: get-env 'NO_COLOR
+		set-env 'NO_COLOR none
+		--assert 0 = rebol-cmd code
+		--assert did find out-buffer "^["
+		--assert 0 = rebol-cmd join "--no-color " code
+		--assert out-buffer = "1"
+		set-env 'NO_COLOR "1"
+		--assert 0 = rebol-cmd code
+		--assert out-buffer = "1"
+		set-env 'NO_COLOR no-color
 ===end-group===
 
 ~~~end-file~~~

@@ -199,6 +199,9 @@
 **
 **		Wide: width of record (normally 2, a key and a value).
 **
+**		Cased: case sensitive when not zero. With KEY_STRICT also words
+**			must be of the same type (used in set functions).
+**
 **		Modes:
 **			0 - search, return hash if found or not
 **			1 - search, return hash, else return -1 if not
@@ -245,6 +248,7 @@
 						VAL_WORD_SYM(key) == VAL_BIND_SYM(val)
 						|| (!cased && VAL_WORD_CANON(key) == VAL_BIND_CANON(val))
 					)
+					&& (!(cased & KEY_STRICT) || VAL_TYPE(key) == VAL_TYPE(val))
 				) return hash;
 #ifdef DEBUG_HASH_COLLISIONS
 				++ Eval_Collisions;

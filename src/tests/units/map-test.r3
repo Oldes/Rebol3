@@ -943,4 +943,26 @@ Rebol [
 
 ===end-group===
 
+===start-group=== "Non-ASCII strings as keys"
+	--test-- "key is found using an equal string in a different buffer"
+		;; hash was computed also from bytes after the string's tail
+		m: make map! 100
+		repeat i 100 [m/:i: i]
+		k1: append copy "čabcdefghijkl" "0123456789012345"
+		clear find k1 "0"
+		k2: append copy "čabcdefghijkl" "XXXXXXXXXXXXXXXX"
+		clear find k2 "X"
+		--assert k1 == k2
+		m/:k1: 'found
+		--assert 'found = m/:k1
+		--assert 'found = m/:k2
+		--assert 'found = m/("ČABCDEFGHIJKL")
+	--test-- "set functions"
+		a: copy [] repeat i 40 [append a join "č" i]
+		b: collect [foreach x a [x: join x "abcdefghijkl"  clear skip tail x -12  keep x]]
+		--assert a == b
+		--assert 40 == length? union a b
+		--assert [] == difference a b
+===end-group===
+
 ~~~end-file~~~

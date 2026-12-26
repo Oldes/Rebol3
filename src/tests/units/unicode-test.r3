@@ -1116,7 +1116,7 @@ Rebol [
 		--assert 4 == s2/size
 		--assert all [
 			s3: "ab"
-			s3/1: s2
+			s3/1: s2/1
 			s3 == "🙂b"
 		]
 		--assert all [
@@ -1155,6 +1155,114 @@ Rebol [
 		--assert all [s: "^(1D167)" zero? s/width]
 	--test-- "normal width (u32, not wide)"
 		--assert all [s: "^(10000)" 1 == s/width]
+===end-group===
+
+===start-group=== "UPPERCASE/LOWERCASE with an index inside of a multi-byte char"
+	;@@ https://github.com/Oldes/Rebol3/issues/2799
+	;; the case table was used with a negative code point
+	--test-- "uppercase with an invalidated index"
+		s: copy "ab" t: next s
+		change s "😺"
+		uppercase t
+		--assert s == "😺B"
+		s: copy "b🙂" s: next s
+		take back s
+		uppercase s
+		--assert (head s) == "🙂"
+	--test-- "lowercase with an invalidated index"
+		s: copy "AB" t: next s
+		change s "č"
+		lowercase t
+		--assert s == "čb"
+===end-group===
+
+===start-group=== "Comparing chars outside of the case table"
+	;; values after the end of the case table were used
+	--test-- "sort strings"
+		--assert ["a" "b" "中" "🙂"] == sort ["🙂" "a" "中" "b"]
+		--assert ["🙂" "中" "b" "a"] == sort/reverse ["🙂" "a" "中" "b"]
+	--test-- "sort words"
+		--assert [a b 中 🙂] == sort [🙂 a 中 b]
+	--test-- "compare strings"
+		--assert "a"  < "中"
+		--assert "中" < "🙂"
+		--assert "🙂a" > "中"
+===end-group===
+
+===start-group=== "Case-insensitive words"
+	--test-- "chars with a different first byte in UTF-8"
+		--assert equal? 'δ 'Δ ;; same first byte
+		--assert equal? 'σ 'Σ
+		--assert equal? 'ω 'Ω
+		--assert equal? 'я 'Я
+		--assert equal? 'ÿ 'Ÿ
+		--assert equal? 'ς 'Σ
+		--assert not strict-equal? 'σ 'Σ
+	--test-- "chars with a different length in UTF-8"
+		--assert equal? 'k to word! "^(212A)" ;; KELVIN SIGN
+	--test-- "binding"
+		--assert 2 == do [σ: 1 Σ: 2 σ]
+		--assert 1 == select [Σ 1] 'σ
+		--assert 2 == select/case [Σ 1 σ 2] 'σ
+	--test-- "all Greek and Cyrillic letters"
+		foreach [up lo] "ΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩωАаЯяРрПпЁё" [
+			--assert (to word! form up) = to word! form lo
+		]
+===end-group===
+
+===start-group=== "Case mapping of chars"
+	--test-- "Greek"
+		--assert "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ" == uppercase "αβγδεζηθικλμνξοπρστυφχψω"
+		--assert "αβγδεζηθικλμνξοπρστυφχψω" == lowercase "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"
+		--assert "^(0399)" == uppercase "^(03B9)" ;; it was U+0345
+		--assert "^(039C)" == uppercase "^(03BC)" ;; it was U+00B5
+	--test-- "chars which are not in a pair"
+		--assert "^(03A3)^(039C)" == uppercase "^(03C2)^(00B5)"
+		--assert "ΒΘΦΠΚΡΕ" == uppercase "ϐϑϕϖϰϱϵ"
+		--assert #"^(03A3)" == uppercase #"^(03C2)"
+		--assert #"ß" == lowercase #"ẞ"
+		--assert "ß" == uppercase "ß"
+	--test-- "lowercase does not change lowercase chars"
+		--assert "ςµϐſ" == lowercase "ςµϐſ"
+	--test-- "comparison is not affected"
+		--assert "ς" = "Σ"
+		--assert "ς" = "σ"
+		--assert "µ" = "μ"
+	--test-- "uppercase of all lowercase chars is reversible"
+		;; except the chars mentioned above
+		bad: copy []
+		for i 0#61 0#2DFF 1 [
+			c: to char! i
+			u: uppercase c
+			if all [c <> u  c == lowercase c  not find/case "ςµϐϑϕϖϰϱϵſẛι^(0345)^(1FBE)" c] [append bad c]
+			if all [c !== u  c !== lowercase u  not find/case "ςµϐϑϕϖϰϱϵſẛ^(0345)^(1FBE)" c  not all [i >= 0#1C80 i <= 0#1C87]] [append bad c]
+		]
+		--assert empty? bad
+===end-group===
+
+===start-group=== "Case conversion which changes size of a char"
+	--test-- "shorter result"
+		--assert #{CF89} == to binary! lowercase "^(2126)" ;; OHM SIGN
+		--assert #{6B}   == to binary! lowercase "^(212A)" ;; KELVIN SIGN
+		--assert #{C3A5} == to binary! lowercase "^(212B)" ;; ANGSTROM SIGN
+		--assert "10 kω!" == lowercase "10 ^(212A)^(2126)!"
+		--assert "S" == uppercase "^(017F)"
+		--assert 'ω = to word! lowercase "^(2126)"
+	--test-- "longer result"
+		--assert #{E2B1A241424344} == to binary! uppercase "^(026B)ABCD"
+		--assert #{E2B1A561626364} == to binary! lowercase "^(023A)ABCD"
+		--assert (append/dup copy "" "Ɫ" 100) == uppercase append/dup copy "" "ɫ" 100
+	--test-- "with /part and not at head"
+		s: "ab^(212A)CD^(212A)"
+		--assert "kcD^(212A)" == lowercase/part skip s 2 2
+		--assert s == "abkcD^(212A)"
+	--test-- "the string is modified"
+		s: "^(026B)x"
+		t: uppercase s
+		--assert same? s t
+		--assert s == "ⱢX"
+	--test-- "it works also with words and chars"
+		--assert #"k" == lowercase #"^(212A)"
 ===end-group===
 
 ~~~end-file~~~

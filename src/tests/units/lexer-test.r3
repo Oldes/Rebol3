@@ -1008,4 +1008,50 @@ Rebol [
 		error? try [ delete dir/tmp.data ]
 ;]
 ===end-group===
+
+===start-group=== "Decimal, percent and money inside of a path"
+	;@@ https://github.com/Oldes/Rebol3/issues/2077
+	--test-- "not only as the last value"
+		--assert all [path? p: transcode/one "a/1.2/b"    3 == length? p  p/2 == 1.2]
+		--assert all [path? p: transcode/one "a/10%/b"    3 == length? p  p/2 == 10%]
+		--assert all [path? p: transcode/one "a/$1.5/b"   3 == length? p  p/2 == $1.5]
+		--assert all [path? p: transcode/one "a/1.2/3.4"  3 == length? p  p/3 == 3.4]
+		--assert set-path? transcode/one "a/1.2/b:"
+		--assert "a/1.2/b" == mold transcode/one "a/1.2/b"
+	--test-- "as the last value"
+		--assert all [path? p: transcode/one "a/1.2"      2 == length? p  p/2 == 1.2]
+	--test-- "still invalid"
+		--assert error? transcode/one/error "1.2/a"
+		--assert error? transcode/one/error "$1/a"
+		--assert error? try [transcode/one "a/1.2/"]
+===end-group===
+
+===start-group=== "Tuple followed by a slash"
+	;@@ https://github.com/Oldes/Rebol3/issues/2078
+	--test-- "it is invalid like with other numbers"
+		--assert error? transcode/one/error "1.2.3/"
+		--assert error? transcode/one/error "1.2.3/a"
+		--assert error? try [transcode/one "a/1.2.3/"]
+	--test-- "valid tuples"
+		--assert 1.2.3 == transcode/one "1.2.3"
+		--assert all [path? p: transcode/one "a/1.2.3/b"  p/2 == 1.2.3]
+===end-group===
+
+===start-group=== "Bytes which are never used in UTF-8"
+	--test-- "these bytes are not a white space"
+		foreach byte [#{C0} #{C1} #{F5} #{FF}] [
+			--assert error? transcode/one/error byte
+			--assert error? try [transcode rejoin [#{} "a" byte "b"]]
+			--assert error? try [transcode rejoin [#{} "1 " byte " 2"]]
+			--assert error? try [transcode rejoin [#{} "[" byte "]"]]
+		]
+	--test-- "values before the error and the rest of the source"
+		b: transcode/error #{3120FF2032}
+		--assert 1 = first b
+		--assert error? second b
+		--assert #{2032} = third b
+	--test-- "in a comment"
+		--assert [1] == transcode #{31203BFFC0C1F5}
+===end-group===
+
 ~~~end-file~~~

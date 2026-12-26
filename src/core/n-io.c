@@ -543,8 +543,7 @@ chk_neg:
 			file.device = RDI_FILE;
 			len = OS_Do_Device(&file, RDC_QUERY);
 			Free_Series(ser);
-			if (len == DR_DONE && GET_FLAG(file.modes, RFM_DIR)) return R_TRUE;
-			// can still report FALSE, if it does not ends with / or \ char...
+			return (len == DR_DONE && GET_FLAG(file.modes, RFM_DIR)) ? R_TRUE : R_FALSE;
 		}
 	}
 	// without OS check

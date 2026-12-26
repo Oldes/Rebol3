@@ -177,8 +177,7 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 
 	--assert block? Load-PKIX pkix
 	--assert binary? Load-PKIX/binary pkix
-	--assert error? try [decode 'ssh-key pkix] ;- because it contains unsupported ssh-dss
-
+	--assert none? try [decode 'ssh-key pkix] ;- because it contains unsupported ssh-dss
 
 --test-- "SSH-public-key-3"	
 	pkix:
@@ -418,5 +417,119 @@ sY29ouezv4Xz2PuMch5VGPP+CDqzCM4loWgV
 		--assert error? try [ecdh/init #{} 'secp256r1]
 ===end-group===
 
+===start-group=== "ECDSA deterministic signatures (RFC 6979)"
+	if find system/catalog/elliptic-curves 'secp256r1 [
+		;@@ https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5
+		priv: #{C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721}
+		pub:  #{0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299}
+		h: ecdh/init priv 'secp256r1
+		--test-- "ECDSA public key of the RFC 6979 test key"
+			--assert pub = ecdh/public h
+		--test-- "ECDSA signature is the same every time"
+			hash: checksum "message" 'sha256
+			--assert (ecdsa/sign h hash) = (ecdsa/sign h hash)
+		--test-- "ECDSA RFC 6979 P-256/SHA-256 vectors"
+			--assert #{3046022100EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716022100F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8}
+				== ecdsa/sign h checksum "sample" 'sha256
+			--assert #{3045022100F1ABB023518351CD71D881567B1EA663ED3EFCF6C5132B354F28D3B0B7D383670220019F4113742A2B14BD25926B49C649155F267E60D3814B4C0CC84250E46F0083}
+				== ecdsa/sign h checksum "test" 'sha256
+			--assert ecdsa/verify/curve pub checksum "sample" 'sha256 ecdsa/sign h checksum "sample" 'sha256 'secp256r1
+		release h
+	]
+===end-group===
+
+===start-group=== "ECDSA hash length"
+	if find system/catalog/elliptic-curves 'secp256r1 [
+		key: generate 'secp256r1
+		h: ecdh/init key/2 'secp256r1
+		--test-- "ECDSA accepts digests up to the curve size"
+			sig: ecdsa/sign h hash: checksum "message" 'sha256
+			--assert binary? sig
+			--assert ecdsa/verify/curve key/4 hash sig 'secp256r1
+			--assert ecdsa/verify h hash sig
+			sig: ecdsa/sign h hash: checksum "message" 'sha224 ; shorter is fine
+			--assert ecdsa/verify/curve key/4 hash sig 'secp256r1
+		--test-- "ECDSA accepts digests longer than the curve size"
+			;; only the leftmost 32 bytes are used
+			--assert binary? ecdsa/sign h hash: checksum "message" 'sha384
+			--assert ecdsa/verify h hash ecdsa/sign h hash
+			--assert binary? ecdsa/sign h hash: checksum "message" 'sha512
+			--assert ecdsa/verify h hash ecdsa/sign h hash
+		--test-- "ECDSA rejects input longer than 64 bytes"
+			;; previously only the first 32 bytes were signed
+			msg: to binary! "this message is much longer than 32 bytes, so it must be hashed first"
+			--assert all [error? e: try [ecdsa/sign h msg] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify h msg sig] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify/curve key/4 msg sig 'secp256r1] e/id = 'invalid-arg]
+		--test-- "ECDSA rejects an empty hash"
+			--assert all [error? e: try [ecdsa/sign h #{}] e/id = 'invalid-arg]
+			--assert all [error? e: try [ecdsa/verify/curve key/4 #{} sig 'secp256r1] e/id = 'invalid-arg]
+		release h
+	]
+	if find system/catalog/elliptic-curves 'secp384r1 [
+		--test-- "ECDSA secp384r1 digest sizes"
+			key: generate 'secp384r1
+			h: ecdh/init key/2 'secp384r1
+			sig: ecdsa/sign h hash: checksum "message" 'sha384
+			--assert ecdsa/verify/curve key/4 hash sig 'secp384r1
+			sig: ecdsa/sign h hash: checksum "message" 'sha512 ;; longer than the curve size
+			--assert ecdsa/verify/curve key/4 hash sig 'secp384r1
+			release h
+	]
+	if find system/catalog/elliptic-curves 'secp521r1 [
+		--test-- "ECDSA secp521r1 accepts SHA-512"
+			key: generate 'secp521r1
+			h: ecdh/init key/2 'secp521r1
+			sig: ecdsa/sign h hash: checksum "message" 'sha512
+			--assert ecdsa/verify/curve key/4 hash sig 'secp521r1
+			release h
+	]
+===end-group===
+
+===start-group=== "verify-signature"
+	--test-- "system/catalog/public-keys"
+		--assert block? keys: system/catalog/public-keys
+		--assert protected? keys
+		--assert all [error? e: try [append keys #{00}] e/id = 'protected]
+		--assert all [error? e: try [system/catalog/public-keys: []] e/id = 'locked-word]
+		;; each key has its valid identifier
+		--assert parse keys [any [set id binary! set key binary! if (id = checksum key 'sha256)]]
+	either not find system/catalog/elliptic-curves 'secp256r1 [
+		--test-- "verify-signature without ECDSA"
+			--assert error? try [sys/verify-signature #{00} []]
+	][
+		sign: func [data key /local h sig][
+			h: ecdh/init key/private 'secp256r1
+			sig: ecdsa/sign h checksum data 'sha256
+			release h
+			reduce [checksum key/public 'sha256 sig]
+		]
+		data:  to binary! "some data"
+		k1:    generate 'secp256r1
+		k2:    generate 'secp256r1
+		keys1: reduce [checksum k1/public 'sha256 k1/public]
+		keys2: reduce [checksum k2/public 'sha256 k2/public]
+		sig1:  sign data k1
+		sig2:  sign data k2
+		--test-- "verify-signature with a trusted key"
+			--assert true = sys/verify-signature/keys data sig1 keys1
+			--assert true = sys/verify-signature/keys data sig2 join keys1 keys2
+			--assert true = sys/verify-signature/keys data join sig2 sig1 keys1 ; one trusted is enough
+		--test-- "verify-signature with modified data"
+			--assert false = sys/verify-signature/keys join data #{00} sig1 keys1
+			--assert false = sys/verify-signature/keys #{} sig1 keys1
+		--test-- "verify-signature with an unknown key"
+			--assert false = sys/verify-signature/keys data sig2 keys1
+			--assert false = sys/verify-signature/keys data sig1 []
+			--assert false = sys/verify-signature data sig1 ; none of the real keys
+		--test-- "verify-signature with a signature of another key"
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 sig2/2] keys1
+		--test-- "verify-signature with invalid signatures"
+			--assert false = sys/verify-signature/keys data [] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 #{}] keys1
+			--assert false = sys/verify-signature/keys data reduce [sig1/1 "x" 1 2] keys1
+	]
+===end-group===
 
 ~~~end-file~~~

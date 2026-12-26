@@ -1060,15 +1060,57 @@ error:
 #endif
 }
 
+/***********************************************************************
+**
+*/	static REBOOL Ecdsa_Hash_Valid(REBCNT len)
+/*
+**		ECDSA uses only the leftmost bits of a digest longer than the
+**		curve size (FIPS 186, SEC 1), so for example SHA-384 is valid with
+**		secp256r1. Input longer than the largest digest (SHA-512) cannot
+**		be a hash; it is most likely the message itself.
+**
+***********************************************************************/
+{
+	return len > 0 && len <= 64;
+}
+
+#ifdef MBEDTLS_ECDSA_DETERMINISTIC
+/***********************************************************************
+**
+*/	static mbedtls_md_type_t Ecdsa_Det_MD(REBCNT len)
+/*
+**		RFC 6979 derives the nonce using the hash algorithm which made
+**		the digest, so it is chosen by the digest length. SHA-256 is used
+**		for other lengths or when the matching hash is not in the build
+**		(the nonce is still deterministic, just not by the RFC vectors).
+**
+***********************************************************************/
+{
+	mbedtls_md_type_t md;
+	switch (len) {
+	case 20: md = MBEDTLS_MD_SHA1;   break;
+	case 28: md = MBEDTLS_MD_SHA224; break;
+	case 48: md = MBEDTLS_MD_SHA384; break;
+	case 64: md = MBEDTLS_MD_SHA512; break;
+	default: md = MBEDTLS_MD_SHA256;
+	}
+	if (mbedtls_md_info_from_type(md) == NULL) md = MBEDTLS_MD_SHA256;
+	return md;
+}
+#endif
 
 /***********************************************************************
 **
 */	REBNATIVE(ecdsa)
 /*
+**		The HASH argument is a message digest (for example from CHECKSUM),
+**		not the message itself. It must have 1 to 64 bytes. If it is longer
+**		than the curve size, only its leftmost bits are used.
+**
 //  ecdsa: native [
 //		"Elliptic Curve Digital Signature Algorithm"
 //		key [handle! binary!] "Keypair to work with, created using ECDH function, or raw binary key (needs /curve)"
-//		hash [binary!] "Data to sign or verify"
+//		hash [binary!] "Message digest to sign or verify (at most 64 bytes)"
 //		/sign   "Use private key to sign data, returns ASN1 encoded result"
 //		/verify "Use public key to verify signed data, returns true or false"
 //			signature [binary!] "ASN1 encoded"
@@ -1095,6 +1137,9 @@ error:
 
 	if (ref_sign && ref_verify) Trap0(RE_BAD_REFINES);
 	if (!ref_sign && !ref_verify) ref_sign = TRUE; //using SIGN as a default action
+
+	// checked before any context is allocated
+	if (!Ecdsa_Hash_Valid(VAL_LEN(val_hash))) Trap_Arg(val_hash);
 
 	if (IS_BINARY(val_key)) {
 		// raw binary key is only a public key (point), so it cannot be used to sign
@@ -1128,9 +1173,8 @@ error:
 			Trap0(RE_INVALID_HANDLE);
 		}
 		ctx_ecdh = (ECDH_CTX *)VAL_HANDLE_CONTEXT_DATA(val_key);
-		gid = ctx_ecdh->MBEDTLS_PRIVATE(grp_id);
 	}
-
+	
 	if (ref_sign) {
 		mbed = &ctx_ecdh->MBEDTLS_PRIVATE(ctx).MBEDTLS_PRIVATE(mbed_ecdh);
 		mbedtls_mpi_init(&r);
@@ -1139,12 +1183,24 @@ error:
 		err = mbedtls_ecp_check_privkey(&mbed->MBEDTLS_PRIVATE(grp), &mbed->MBEDTLS_PRIVATE(d));
 		if (err) goto done;
 
+#ifdef MBEDTLS_ECDSA_DETERMINISTIC
+		// RFC 6979: the nonce is derived from the private key and the hash;
+		// the random generator is used only for side-channel blinding
+		err = mbedtls_ecdsa_sign_det_ext(
+			&mbed->MBEDTLS_PRIVATE(grp),
+			&r, &s,
+			&mbed->MBEDTLS_PRIVATE(d),
+			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
+			Ecdsa_Det_MD(VAL_LEN(val_hash)),
+			Crypt_Random, &ctr_drbg);
+#else
 		err = mbedtls_ecdsa_sign(
 			&mbed->MBEDTLS_PRIVATE(grp),
 			&r, &s,
 			&mbed->MBEDTLS_PRIVATE(d),
 			VAL_BIN_AT(val_hash), VAL_LEN(val_hash),
 			Crypt_Random, &ctr_drbg);
+#endif
 		if (err) goto done;
 
 		bin = Make_Binary(300);

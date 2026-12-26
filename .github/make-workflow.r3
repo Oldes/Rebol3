@@ -112,7 +112,7 @@ make-workflow: function/with [
 		manual: "github.event_name == 'workflow_dispatch' || github.run_attempt > 1"
 	]
 	commands:  [install cache lib build test upload sign run uses]
-	modifiers: [only skip shell if id]
+	modifiers: [only skip shell if id env]
 	command?:  func [value][
 		any [
 			all [word? :value find commands value]
@@ -228,6 +228,9 @@ make-workflow: function/with [
 			;; ids are written as 'name or @name, so they can't be mixed with keywords
 			if cmd = 'cache [check-id first args]
 			if mods/id [mods/id: form check-id mods/id]
+			if all [mods/env  not block? mods/env][
+				fail ajoin ["Step env must be a block of NAME: value pairs, not: " mold mods/env]
+			]
 			append/only result reduce [cmd refs args mods]
 		]
 		result
@@ -570,9 +573,9 @@ EOF}
 		/local pos prefix key value k v line
 	][
 		;; modifiers replace existing fields or are added after the step's name
-		;; (in reverse order, so the result is: name, id, if, shell)
+		;; (in reverse order, so the result is: name, id, if, shell, env)
 		if mods [
-			foreach [key value] [shell: (mods/shell) if: (mods/if) id: (mods/id)][
+			foreach [key value] [env: (mods/env) shell: (mods/shell) if: (mods/if) id: (mods/id)][
 				unless value: do value [continue]
 				either pos: find fields key [pos/2: value][
 					pos: any [find/tail fields quote name:  fields]

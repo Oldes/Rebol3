@@ -34,7 +34,9 @@
 #define AS_FILE(s) ((REBREQ*)VAL_BIN(s))
 #define READ_MAX ((REBCNT)(-1))
 #define HL64(v) (v##l + (v##h << 32))
-#define MAX_READ_MASK 0x7FFFFFFF // max size per chunk
+// The most bytes one read can return: the largest series Make_Series
+// allocates (MAX_I32 bytes), less the terminator added by Make_Binary.
+#define MAX_READ_SIZE ((REBI64)MAX_I32 - 1)
 
 
 /***********************************************************************
@@ -251,7 +253,10 @@ resize:
 	res = OS_Do_Device(file, RDC_READ);
 	if (res == -RFE_RESIZE_SERIES) {
 		// We are reading virtual file where the size was initialy reported as 0,
-		// but now we have the real size calculated, so allocate the buffer again.
+ 		// but now we have the real size calculated, so allocate the buffer again.
+		// When it is bigger than one read can return, the error stays in
+		// file->error, so the caller can close the file before reporting it.
+		if (file->file.size > MAX_READ_SIZE) return;
 		len = AS_REBLEN(file->file.size);
 		goto resize;
 	}
@@ -343,15 +348,18 @@ resize:
 
 /***********************************************************************
 **
-*/	static REBCNT Set_Length(const REBVAL *ds, REBREQ *file, const REBCNT arg)
+*/	static REBI64 Set_Length(const REBVAL *ds, REBREQ *file, const REBCNT arg)
 /*
 **		Computes the length of data based on the argument number
 **		provided for the ARG_*_PART stack value (which, when there,
 **		is always followed by the size).
 **
-**		Note: converts 64bit number to 32bit. The requested size
-**		can never be greater than 4GB.
-**
+**		Note: the result is not limited - the caller checks it against
+**		MAX_READ_SIZE (a file may be bigger than one read can return),
+**		so that a shortcut-opened file can be closed before the error.
+**		For the same reason, -1 is returned (and nothing is changed)
+**		when a negative size reaches before the start of the file.
+ **
 ***********************************************************************/
 {
 	REBI64 len = 0;  // maximum size
@@ -362,20 +370,16 @@ resize:
 	if (file->file.size > 0) {
 		len = file->file.size - file->file.index; // already read
 		if (len < 0) return 0;
-		len &= MAX_READ_MASK; // limit the size
 	}
 
 	// Return requested length:
-	if (!D_REF(arg)) return (REBCNT)len;
+	if (!D_REF(arg)) return len;
 
 	// Limit size of requested read:
 	cnt = VAL_INT64(D_ARG(arg+1));
 	if (cnt < 0) {
 		cnt = -cnt;
-		if (cnt > file->file.index) {
-			Trap1(RE_OUT_OF_RANGE, (REBVAL*)D_ARG(arg + 1));
-			//cnt = file->file.index;
-		}
+		if (cnt > file->file.index) return -1;
 		file->file.index -= cnt;
 		len += cnt;
 		SET_FLAG(file->modes, RFM_RESEEK);
@@ -384,16 +388,19 @@ resize:
 	// then the reported file size was used instead. But on Posix there are virtual files,
 	// where the size is reported as 0. In this case we keep the user's requested length.
 	// See: https://github.com/Oldes/Rebol-issues/issues/2303
-	if (cnt > len && len > 0) return (REBCNT)len;
-	return (REBCNT)cnt;
+	if (cnt > len && len > 0) return len;
+	return cnt;
 }
 
 
 /***********************************************************************
 **
-*/	static void Set_Seek(REBREQ *file, REBVAL *arg)
+*/	static void Set_Seek(REBREQ *file, REBVAL *arg, REBOOL limit)
 /*
 **		Computes the number of bytes that should be skipped.
+**
+**		With limit, the position is kept within the file (for reading).
+**		A write may start past the end; the gap is filled with zeros.
 **
 ***********************************************************************/
 {
@@ -401,13 +408,30 @@ resize:
 
 	cnt = Int64s(arg, 0);
 
-	if (cnt > file->file.size) cnt = file->file.size;
+	if (limit && cnt > file->file.size) cnt = file->file.size;
 
 	file->file.index = cnt;
 
 	SET_FLAG(file->modes, RFM_RESEEK); // force a seek
 }
 
+/***********************************************************************
+**
+*/	static REBI64 Get_Pos_Arg(REBVAL *val)
+/*
+**		Like Get_Num_Arg, but not limited to 32 bits, as file positions
+**		may be bigger.
+**
+***********************************************************************/
+{
+	if (IS_INTEGER(val)) return VAL_INT64(val);
+	if (IS_DECIMAL(val) || IS_PERCENT(val)) {
+		if (VAL_DECIMAL(val) >= (REBDEC)MAX_I64 || VAL_DECIMAL(val) <= (REBDEC)MIN_I64)
+			Trap_Range(val);
+		return (REBI64)VAL_DECIMAL(val);
+	}
+	return Get_Num_Arg(val);
+}
 
 /***********************************************************************
 **
@@ -423,7 +447,9 @@ resize:
 	REBREQ *file = 0;
 	REBCNT args = 0;
 	REBCNT len;
+	REBI64 size;
 	REBINT result, error;
+	REBI64 n;
 	REBOOL opened = FALSE;	// had to be opened (shortcut case)
 
 	//Debug_Fmt_("FILE ACTION: %r\n", Get_Action_Word(action));
@@ -459,16 +485,24 @@ resize:
 			opened = TRUE;
 		}
 
-		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX));
-		len = Set_Length(ds, file, ARG_READ_PART);
-		Read_File_Port(file, path, args, len);
+		if (args & AM_READ_SEEK) Set_Seek(file, D_ARG(ARG_READ_INDEX), TRUE);
+		size = Set_Length(ds, file, ARG_READ_PART);
+		if (size < 0 || size > MAX_READ_SIZE) {
+			if (opened) {
+				OS_Do_Device(file, RDC_CLOSE);
+				Release_Port_State(port);
+			}
+			if (size < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(ARG_READ_PART + 1));
+			Trap1(RE_SIZE_LIMIT, path);
+		}
+		Read_File_Port(file, path, args, (REBCNT)size);
 
 		error = (REBINT)file->error; // store error value, before closing the file!
 		if (opened) {
 			OS_Do_Device(file, RDC_CLOSE);
 			Release_Port_State(port);
 		}
-
+		if (error == -RFE_RESIZE_SERIES) Trap1(RE_SIZE_LIMIT, path);
 		if (error) Trap_Port(RE_READ_ERROR, port, error);
 		break;
 
@@ -508,7 +542,7 @@ resize:
 			file->file.index = -1; // append
 			SET_FLAG(file->modes, RFM_RESEEK);
 		}
-		if (args & AM_WRITE_SEEK) Set_Seek(file, D_ARG(ARG_WRITE_INDEX));
+		if (args & AM_WRITE_SEEK) Set_Seek(file, D_ARG(ARG_WRITE_INDEX), FALSE);
 
 		len = IS_CHAR(spec) ? 0 : VAL_LEN(spec);
 		// Determine length. Clip /PART to size of string if needed.
@@ -541,8 +575,12 @@ resize:
 
 	case A_COPY:
 		if (!IS_OPEN(file)) Trap1(RE_NOT_OPEN, path); //!!!! wrong msg
-		len = Set_Length(ds, file, 2);
-		Read_File_Port(file, path, args, len);
+		size = Set_Length(ds, file, 2);
+		if (size < 0) Trap1(RE_OUT_OF_RANGE, D_ARG(3));
+		if (size > MAX_READ_SIZE) Trap1(RE_SIZE_LIMIT, path);
+ 		Read_File_Port(file, path, args, (REBCNT)size);
+		if (file->error == -RFE_RESIZE_SERIES) Trap1(RE_SIZE_LIMIT, path);
+		if (file->error) Trap_Port(RE_READ_ERROR, port, file->error);
 		break;
 
 	case A_OPENQ:
@@ -643,14 +681,19 @@ resize:
 		goto seeked;
 
 	case A_SKIP:
-		file->file.index += Get_Num_Arg(D_ARG(2));
+		// limited here, so the sum cannot overflow
+		n = Get_Pos_Arg(D_ARG(2));
+		if (n > file->file.size - file->file.index) file->file.index = file->file.size;
+		else if (n < -file->file.index) file->file.index = 0;
+		else file->file.index += n;
 		goto seeked;
 
 	case A_AT:
-		file->file.index = Get_Num_Arg(D_ARG(2)) - 1;
+		n = Get_Pos_Arg(D_ARG(2));
+		file->file.index = (n > 0) ? n - 1 : 0;
 		goto seeked;
 	case A_ATZ:
-		file->file.index = Get_Num_Arg(D_ARG(2));
+		file->file.index = Get_Pos_Arg(D_ARG(2));
 		goto seeked;
 
     case A_HEADQ:
