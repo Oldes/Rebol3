@@ -430,6 +430,7 @@ ports: object [
 	system:         ; Port for system events
 	input:          ; Port for user input.
 	output:         ; Port for user output
+	error:          ; Port for error output (stderr)
 	echo:           ; Port for echoing output
 	mail:           ; Port for sending and receiving emails
 	callback: none	; Port for callback events

@@ -155,6 +155,23 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 
 /***********************************************************************
 **
+*/	REBOOL Is_Error_Port(REBSER *port)
+/*
+**		TRUE when a port of the console scheme writes to stderr, so when
+**		opened like: open [scheme: 'console error: #(true)]
+**
+***********************************************************************/
+{
+	REBVAL *spec = OFV(port, STD_PORT_SPEC);
+	REBCNT n;
+	if (!IS_OBJECT(spec)) return FALSE;
+	n = Find_Word_Index(VAL_OBJ_FRAME(spec), SYM_ERROR, FALSE);
+	return n > 0 && IS_TRUE(FRM_VALUE(VAL_OBJ_FRAME(spec), n));
+}
+
+
+/***********************************************************************
+**
 */	static REBCNT Console_Rest(REBSER *port)
 /*
 **		Number of bytes left in the port's buffer by a partial read.
@@ -290,7 +307,7 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 		// Always the console itself, not system/ports/output: writing to
 		// this port is how interactive output (the REPL, prompts) gets past
 		// a redirection of user output.
-		Out_Prin_Value(arg, 0, FALSE, FALSE);
+		Out_Prin_Value(arg, 0, FALSE, Is_Error_Port(port));
 		break;
 
 	case A_TAKE:

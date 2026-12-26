@@ -553,6 +553,7 @@ init-schemes: func [
 	system/ports/system:   open [scheme: 'system]
 	system/ports/input:
 	system/ports/output:   open [scheme: 'console]
+	system/ports/error:    open [scheme: 'console error: #(true)]
 	system/ports/callback: open [scheme: 'callback]
 
 	init-schemes: 'done ; only once

@@ -91,8 +91,7 @@ static REBREQ *Req_SIO;
 	Req_SIO->length = 1;
 	Req_SIO->actual = 0;
 
-	if (err)
-		SET_FLAG(Req_SIO->flags, RRF_ERROR);
+	ASSIGN_FLAG(Req_SIO->flags, RRF_ERROR, err); // stderr or stdout
 
 	OS_Do_Device(Req_SIO, RDC_WRITE);
 
@@ -114,8 +113,7 @@ static REBREQ *Req_SIO;
 	Req_SIO->actual = 0;
 	Req_SIO->cdata = bp;
 	Req_SIO->length = (len == UNKNOWN) ? LEN_BYTES(bp) : len; // byte size of buffer
-	if (err)
-		SET_FLAG(Req_SIO->flags, RRF_ERROR);
+	ASSIGN_FLAG(Req_SIO->flags, RRF_ERROR, err); // stderr or stdout
 	OS_Do_Device(Req_SIO, RDC_WRITE);
 	if (Req_SIO->error) Crash(RP_IO_ERROR);
 }
@@ -129,7 +127,8 @@ static REBREQ *Req_SIO;
 **		to go there instead of the console, else NULL.
 **
 **		A string! or binary! collects the output; a port other than
-**		the console port gets it with WRITE. Anything else (the console
+**		the console port (or its variant which writes to stderr, like
+**		system/ports/error) gets it with WRITE. Anything else (the console
 **		port, none, an unusable value) means the console. Error output
 **		(err) always goes to the console, so that a failing target
 **		cannot swallow error messages.
@@ -141,7 +140,7 @@ static REBREQ *Req_SIO;
 	if (err) return NULL;
 	out = Get_System(SYS_PORTS, PORTS_OUTPUT);
 	if ((IS_STRING(out) || IS_BINARY(out)) && BYTE_SIZE(VAL_SERIES(out))) return out;
-	if (IS_PORT(out) && Is_Port_Frame(VAL_PORT(out)) && !Is_Console_Port(out)) return out;
+	if (IS_PORT(out) && Is_Port_Frame(VAL_PORT(out)) && (!Is_Console_Port(out) || Is_Error_Port(VAL_PORT(out)))) return out;
 	return NULL;
 }
 

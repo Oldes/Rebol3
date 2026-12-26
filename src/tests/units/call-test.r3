@@ -496,4 +496,23 @@ unless all [
 	delete %tmp-input.r3
 ===end-group===
 
+===start-group=== "system/ports/error"
+	run-output: func [code /local out err][
+		write %tmp-error.r3 join {Rebol [] } code
+		out: copy "" err: copy ""
+		call/wait/output/error reduce [system/options/boot "-q" "-s" %tmp-error.r3] out err
+		reduce [out err]
+	]
+	--test-- "write"
+		--assert port? system/ports/error
+		--assert ["13" "2"] == run-output {prin 1 write system/ports/error "2" prin 3}
+		--assert ["13" "2"] == run-output {prin 1 write system/ports/error 2 write system/ports/output 3}
+		--assert ["" "č"]   == run-output {write system/ports/error #{C48D}}
+	--test-- "as the output of PRINT"
+		--assert ["13" "2"] == run-output {prin 1 system/ports/output: system/ports/error prin 2 system/ports/output: system/ports/input prin 3}
+	--test-- "with modified output"
+		--assert ["4" "123"] == run-output {modify system/ports/output 'error true prin 1 write system/ports/error 2 prin 3 modify system/ports/output 'error false prin 4}
+	delete %tmp-error.r3
+===end-group===
+
 ~~~end-file~~~
