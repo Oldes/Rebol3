@@ -37,7 +37,7 @@
 
 // In UTF8 C0, C1, F5, and FF are invalid.
 #ifdef USE_UNICODE
-#define LEX_UTFE LEX_DEFAULT
+#define LEX_UTFE (LEX_DELIMIT|LEX_DELIMIT_UTF8_ERROR)
 #else
 #define LEX_UTFE LEX_WORD
 #endif

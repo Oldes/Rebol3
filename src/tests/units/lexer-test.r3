@@ -1037,4 +1037,21 @@ Rebol [
 		--assert all [path? p: transcode/one "a/1.2.3/b"  p/2 == 1.2.3]
 ===end-group===
 
+===start-group=== "Bytes which are never used in UTF-8"
+	--test-- "these bytes are not a white space"
+		foreach byte [#{C0} #{C1} #{F5} #{FF}] [
+			--assert error? transcode/one/error byte
+			--assert error? try [transcode rejoin [#{} "a" byte "b"]]
+			--assert error? try [transcode rejoin [#{} "1 " byte " 2"]]
+			--assert error? try [transcode rejoin [#{} "[" byte "]"]]
+		]
+	--test-- "values before the error and the rest of the source"
+		b: transcode/error #{3120FF2032}
+		--assert 1 = first b
+		--assert error? second b
+		--assert #{2032} = third b
+	--test-- "in a comment"
+		--assert [1] == transcode #{31203BFFC0C1F5}
+===end-group===
+
 ~~~end-file~~~
