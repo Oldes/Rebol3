@@ -3736,4 +3736,27 @@ try/with [
 		--assert #{616263}   == append/part #{} b: ["abc" "def"] next b
 ===end-group===
 
+===start-group=== "Set functions with /SKIP"
+	--test-- "keys at any record are found"
+		;; key positions were computed with a wrong record size
+		--assert [7 1] == intersect/skip [7 1] [9 9 8 8 7 1] 2
+		--assert []    == exclude/skip   [7 1] [9 9 8 8 7 1] 2
+		--assert [9 9 8 8] == difference/skip [7 1] [9 9 8 8 7 1] 2
+		a: copy []
+		repeat i 40 [append append a i negate i]
+		--assert a  == intersect/skip a a 2
+		--assert [] == exclude/skip a a 2
+		--assert [] == difference/skip a a 2
+		--assert a  == union/skip a a 2
+	--test-- "only the first value of a record is a key"
+		--assert []    == intersect/skip [7 1] [1 7 9 7] 2
+		--assert [7 1] == exclude/skip [7 1] [1 7 9 7] 2
+	--test-- "blocks not at a multiple of the record size"
+		--assert []    == exclude/skip [7 1] next [0 9 9 7 1] 2
+		--assert [7 1] == intersect/skip next [0 7 1] next [0 9 9 7 1] 2
+	--test-- "incomplete last record"
+		--assert (reduce [1 2 3 none]) == unique/skip [1 2 3] 2
+		--assert (reduce [1 2 3 none 4 5]) == union/skip [1 2 3] [4 5] 2
+===end-group===
+
 ~~~end-file~~~

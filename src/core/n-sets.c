@@ -45,6 +45,28 @@ enum {
 
 /***********************************************************************
 **
+*/	static void Align_Records(REBVAL *val, REBCNT skip)
+/*
+**		Make sure that the block starts at a multiple of the record size
+**		(needed for hashing) and that its last record is complete (missing
+**		values are none). The block is replaced with a copy when needed.
+**
+***********************************************************************/
+{
+	REBCNT len = VAL_LEN(val);
+	REBSER *ser;
+
+	if (VAL_INDEX(val) % skip == 0 && len % skip == 0) return;
+
+	ser = Copy_Block_Len(VAL_SERIES(val), VAL_INDEX(val), len);
+	VAL_SERIES(val) = ser; // val is on the stack, so the copy is GC safe
+	VAL_INDEX(val) = 0;
+	for (; len % skip; len++) SET_NONE(Append_Value(ser));
+}
+
+
+/***********************************************************************
+**
 */	static REBINT Do_Set_Operation(REBVAL *ds, REBCNT flags)
 /*
 **		Do set operations on a series.
@@ -86,6 +108,10 @@ enum {
 		skip = 2; // key/value
 		// fall thru...
 	case REB_BLOCK:
+		if (skip > 1 && IS_BLOCK(val1)) {
+			Align_Records(val1, skip);
+			if (val2) Align_Records(val2, skip);
+		}
 		i = VAL_LEN(val1);
 		// Setup result block:
 		if (GET_FLAG(flags, SOP_BOTH)) i += VAL_LEN(val2);
@@ -99,7 +125,7 @@ enum {
 			if (GET_FLAG(flags, SOP_CHECK)) {
 				hser = IS_MAP(val1)
 					? VAL_SERIES(val2)->series // use existing map's hash table
-					: Hash_Block(val2, cased);
+					: Hash_Block(val2, skip, cased);
 			}
 			// Iterate over first series/map:
 			ser = VAL_SERIES(val1);

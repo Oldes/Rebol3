@@ -435,12 +435,15 @@ FORCE_INLINE
 
 /***********************************************************************
 **
-*/	REBSER* Hash_Block(REBVAL* block, REBCNT cased)
+*/	REBSER* Hash_Block(REBVAL* block, REBCNT wide, REBCNT cased)
 /*
-**		Hash ALL values of a block. Return hash array series.
+**		Hash all keys of a block. Return hash array series.
 **		Used for SET logic (unique, union, etc.)
 **
-**		Note: hash array contents (indexes) are 1-based!
+**		wide: width of a record (its first value is the key)
+**
+**		Note: hash array contents (record numbers from the series head)
+**		are 1-based! The block's index must be a multiple of the width.
 **
 ***********************************************************************/
 {
@@ -454,8 +457,8 @@ FORCE_INLINE
 	hser = Make_Hash_Array(VAL_LEN(block));
 	hashes = (REBCNT*)hser->data;
 
-	for (n = VAL_INDEX(block); n < series->tail; n++) {
-		key = Find_Key(series, hser, BLK_SKIP(series, n), 1, cased, 0);
+	for (n = VAL_INDEX(block) / wide; n * wide < series->tail; n++) {
+		key = Find_Key(series, hser, BLK_SKIP(series, n * wide), wide, cased, 0);
 		hashes[key] = n + 1;
 	}
 
