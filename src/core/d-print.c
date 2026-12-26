@@ -241,7 +241,13 @@ static REBREQ *Req_SIO;
 **
 ***********************************************************************/
 {
-	REBSER *out = Mold_Print_Value(value, limit, mold, FALSE);
+	REBSER *out;
+	if (IS_BINARY(value) && !mold && limit == 0) {
+		// Binary is written as it is (raw bytes).
+		if (VAL_LEN(value) > 0) Write_Console(VAL_BIN_DATA(value), VAL_LEN(value), err);
+		return;
+	}
+	out = Mold_Print_Value(value, limit, mold, FALSE);
 	Write_Console(out->data, out->tail, err);
 }
 

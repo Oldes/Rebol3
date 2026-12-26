@@ -25,7 +25,7 @@ rebol-cmd: func[cmd][
 ;; so they are skipped when this script is evaluated by another host (Siskin).
 unless all [
 	0 = rebol-cmd {--do "prin 42"}
-	out-buffer == "42"
+	(copy/part out-buffer 2) == "42"
 ][
 	--skip-- "CALL (system/options/boot does not take Rebol's command-line options)"
 	~~~end-file~~~
@@ -408,6 +408,33 @@ unless all [
 		--assert 0 = rebol-cmd code
 		--assert out-buffer = "1"
 		set-env 'NO_COLOR no-color
+===end-group===
+
+===start-group=== "Binary written to the standard output"
+	run-code: func [code /local out err][
+		;; using a file, because the code contains spaces and quotes
+		write %tmp-output.r3 join "Rebol [] " code
+		out: copy #{} err: copy #{}
+		call/wait/output/error reduce [system/options/boot "-q" "-s" %tmp-output.r3] out err
+		reduce [out err]
+	]
+	--test-- "raw bytes are written"
+		foreach [code result] [
+			{write system/ports/output #{4142}}        #{4142}
+			{write/binary system/ports/output #{4142}} #{4142}
+			{write system/ports/output #{00FFC0}}      #{00FFC0}
+			{write system/ports/output next #{414243}} #{4243}
+			{write system/ports/output #{}}            #{}
+			{write system/ports/output "AB"}           #{4142}
+			{prin #{4142}}                             #{34313432} ;; not changed
+		][
+			--assert result == first run-code code
+		]
+	--test-- "large binary"
+		--assert (append/dup copy #{} 255 100000) == first run-code {write system/ports/output append/dup copy #{} 255 100000}
+	--test-- "error output"
+		--assert [#{} #{C3BF}] == run-code {modify system/ports/output 'error true write system/ports/output #{C3BF}}
+	delete %tmp-output.r3
 ===end-group===
 
 ~~~end-file~~~
