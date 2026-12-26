@@ -1386,7 +1386,7 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 	FOREACH(n, SYSTEM_POOL) {
 #ifdef DEBUG
 		if (Mem_Pools[n].has != Mem_Pools[n].free) {
-			printf(cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
+		//	printf(cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
 		}
 #endif
 		seg = Mem_Pools[n].segs;
