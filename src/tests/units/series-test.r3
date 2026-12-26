@@ -3784,4 +3784,36 @@ try/with [
 		--assert a   == exclude/case a b
 ===end-group===
 
+===start-group=== "FIND with /LAST or /REVERSE and /SKIP"
+	;@@ https://github.com/Oldes/Rebol3/issues/1509
+	--test-- "find/last/skip"
+		--assert none?   find/last/skip #{00FF0000} #{FF} 2
+		--assert none?   find/last/skip [1 2 3 4] 2 2
+		--assert none?   find/last/skip "abcd" "b" 2
+		--assert none?   find/last/skip "čbčd" "b" 2
+		--assert [3 4]   == find/last/skip [3 1 3 4] 3 2
+		--assert [3 4 5] == find/last/skip [3 1 3 4 5] 3 2 ;; records are counted from the start
+		--assert "cd"    == find/last/skip "cbcd" "c" 2
+		--assert "čd"    == find/last/skip "čbčd" "č" 2
+		--assert "čde"   == find/last/skip "čbčde" #"č" 2
+		--assert "cd"    == find/last/skip "abcdcd" "cd" 2
+		--assert none?   find/last/skip "acd" "cd" 2
+		--assert none?   find/last/skip "ab" "abc" 2
+		--assert "<b>"   == find/last/skip "ab<b>" <b> 2
+	--test-- "find/reverse/skip"
+		--assert none?   find/reverse/skip tail [1 2 3 4] 2 2
+		--assert [3 4]   == find/reverse/skip tail [1 2 3 4] 3 2
+		--assert [1 2 3 4] == find/reverse/skip tail [1 2 3 4] 1 2
+		--assert none?   find/reverse/skip tail "abcd" "b" 2
+		--assert "čd"    == find/reverse/skip tail "čbčd" "č" 2
+		--assert none?   find/reverse/skip tail "abc" "a" 2
+		--assert none?   find/reverse/skip next "abc" "a" 2
+	--test-- "without /skip"
+		--assert [2 3] == find/last [2 1 2 3] 2
+		--assert "bd"  == find/last "abcbd" "b"
+		--assert none? find/last [1 2] [1 2 3]
+		--assert none? find/reverse "abc" "a"
+		--assert "čbč" == find/reverse tail "čbč" "čb"
+===end-group===
+
 ~~~end-file~~~

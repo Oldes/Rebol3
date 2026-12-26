@@ -111,15 +111,19 @@ static void No_Nones_Or_Logic(REBVAL *arg) {
 	REBCNT start = index;
 
 	if (flags & (AM_FIND_REVERSE | AM_FIND_LAST)) {
-		skip = -1;
+		if (!(flags & AM_FIND_SKIP)) skip = 1;
 		if (flags & AM_FIND_LAST) {
 			start = index;
+			if (end < start || end - start < len) return NOT_FOUND;
+			// the last record (counted from the start) where the target fits
 			index = end - len;
+			index -= (index - start) % skip;
 		}
 		else {
 			start = 0;
-			index--;
+			index -= skip; // wraps over the end, when there is no such a record
 		}
+		skip = -skip;
 	}
 
 	// Optimized find word in block:

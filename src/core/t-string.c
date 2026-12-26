@@ -130,15 +130,32 @@ static REBCNT find_string(REBVAL *value, REBCNT index, REBCNT end, REBVAL *targe
 	REBCNT start = index;
 
 	if (flags & (AM_FIND_REVERSE | AM_FIND_LAST)) {
-		skip = -1;
+		// (a negative skip has no meaning here and is ignored)
+		if (!(flags & AM_FIND_SKIP) || skip < 1) skip = 1;
 		if (flags & AM_FIND_LAST) {
 			start = index;
-			index = end - len;
+			if (skip > 1) {
+				// the last record (counted in chars from the start) where the target fits
+				REBCNT chars = end - start;
+				REBCNT size  = len;
+				if (IS_UTF8_SERIES(series)) {
+					chars = UTF8_Length(BIN_SKIP(series, start), end - start);
+					if (ANY_STR(target)) size = UTF8_Length(VAL_BIN_DATA(target), len);
+				}
+				if (IS_TAG(target)) size += 2;
+				if (chars < size) return NOT_FOUND;
+				chars -= size;
+				chars -= chars % skip;
+				index = IS_UTF8_SERIES(series) ? UTF8_Skip(series, start, chars) : start + chars;
+			}
+			else index = end - len;
 		}
 		else {
 			start = 0;
-			index--;
+			// it is over the end, when there is no such a record
+			index = IS_UTF8_SERIES(series) ? UTF8_Skip(series, index, -skip) : index - skip;
 		}
+		skip = -skip;
 	}
 
 	if (flags & AM_FIND_SAME) flags |= AM_FIND_CASE; // /SAME has same functionality as /CASE for any-string!
