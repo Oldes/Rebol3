@@ -1910,7 +1910,8 @@ extern REBSER *Scan_Full_Block(SCAN_STATE *scan_state, REBYTE mode_char);
 			break;
 
 		case TOKEN_TUPLE:
-			if (!Scan_Tuple(bp, len, value)) goto syntax_error;
+			// Do not allow 1.2.3/abc (but it is fine inside of a path: a/1.2.3/b)
+			if ((*ep == '/' && mode_char != '/') || !Scan_Tuple(bp, len, value)) goto syntax_error;
 			break;
 
 		case TOKEN_FILE:

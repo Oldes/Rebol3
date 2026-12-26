@@ -1026,4 +1026,15 @@ Rebol [
 		--assert error? try [transcode/one "a/1.2/"]
 ===end-group===
 
+===start-group=== "Tuple followed by a slash"
+	;@@ https://github.com/Oldes/Rebol3/issues/2078
+	--test-- "it is invalid like with other numbers"
+		--assert error? transcode/one/error "1.2.3/"
+		--assert error? transcode/one/error "1.2.3/a"
+		--assert error? try [transcode/one "a/1.2.3/"]
+	--test-- "valid tuples"
+		--assert 1.2.3 == transcode/one "1.2.3"
+		--assert all [path? p: transcode/one "a/1.2.3/b"  p/2 == 1.2.3]
+===end-group===
+
 ~~~end-file~~~
