@@ -1176,4 +1176,17 @@ Rebol [
 		--assert s == "čb"
 ===end-group===
 
+===start-group=== "Comparing chars outside of the case table"
+	;; values after the end of the case table were used
+	--test-- "sort strings"
+		--assert ["a" "b" "中" "🙂"] == sort ["🙂" "a" "中" "b"]
+		--assert ["🙂" "中" "b" "a"] == sort/reverse ["🙂" "a" "中" "b"]
+	--test-- "sort words"
+		--assert [a b 中 🙂] == sort [🙂 a 中 b]
+	--test-- "compare strings"
+		--assert "a"  < "中"
+		--assert "中" < "🙂"
+		--assert "🙂a" > "中"
+===end-group===
+
 ~~~end-file~~~
