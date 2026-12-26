@@ -361,4 +361,26 @@ if any [
 	===end-group===
 ]
 
+===start-group=== "debase 64 - input after the padding"
+	--test-- "garbage after the padding"
+		foreach str ["YQ==!!" "YQ==YQ==" "YQ===" "YQ==a" "abc=ZZ" "abc==" "YQ=!=" "YQ=a=" "YQ=" "YQ= " "=" "YQ==-"][
+			--assert error? try [debase str 64]
+			--assert error? try [debase/url str 64]
+		]
+		--assert error? try [transcode "64#{YQ==!!}"]
+		--assert error? try [transcode "64#{YQ==YQ==}"]
+	--test-- "white space is allowed"
+		--assert #{61}   == debase "YQ== ^-^M^/" 64
+		--assert #{61}   == debase "YQ=^/= " 64
+		--assert #{69B7} == debase "abc=^/" 64
+		--assert #{61}   == debase " Y Q = = " 64
+		--assert [#{61} #{69B7} x] == transcode "64#{YQ==} 64#{ abc= ^/} x"
+	--test-- "with /part"
+		--assert #{61} == debase/part "YQ==!!" 64 4
+		--assert error? try [debase/part "YQ==!!" 64 5]
+	--test-- "URL-safe input without the padding"
+		--assert #{FBEC} == debase "--x" 64
+		--assert #{F9}   == debase "-a" 64
+===end-group===
+
 ~~~end-file~~~

@@ -578,6 +578,18 @@ err:
 								
 /***********************************************************************
 **
+*/	static REBOOL Is_Base64_Space(REBYTE c)
+/*
+**		True for chars which are ignored in the Base64 encoded input.
+**
+***********************************************************************/
+{
+	return c == 0xA0 || (c <= 127 && Debase64[c] == BIN_SPACE);
+}
+
+
+/***********************************************************************
+**
 */	static REBSER *Decode_Base64(const REBYTE **src, REBCNT len, REBYTE delim, REBOOL urlSafe)
 /*
 ***********************************************************************/
@@ -640,12 +652,20 @@ start:
 					flip = 0;
 				}
 				else if (flip == 2) {
-					if (!Skip_To_Char(cp, cp + pos, '=')) goto err;
+					// The second "=" is required (there may be a white space before it).
+					while (pos > 0 && Is_Base64_Space(*cp)) cp++, pos--;
+					if (pos == 0 || *cp != '=') goto err;
 					cp++;
+					pos--;
 					*bp++ = (REBYTE)(accum >> 4);
 					flip = 0;
 				}
 				else goto err;
+				// Only a white space is allowed after the padding.
+				for (; pos > 0; cp++, pos--) {
+					if (delim && *cp == delim) break;
+					if (!Is_Base64_Space(*cp)) goto err;
+				}
 				break;
 			}
 		}
