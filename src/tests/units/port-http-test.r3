@@ -92,6 +92,7 @@ system/schemes/http/spec/timeout: 30
 		--assert ['ready #(none) "Wiki"] = chunked-feed ["4^M^/Wiki^M^/0^M^/X-T" ": 1^M^/^M^/"]
 ===end-group===
 
+if network-test? "HTTP scheme" [
 ===start-group=== "HTTP scheme"
 	--test-- "read HTTP"
 		--assert  string? try [read http://google.com]
@@ -809,6 +810,8 @@ system/schemes/http/spec/timeout: 30
 			res/1 = 511
 		]
 ===end-group===
+
+] ;; end of tests using a network
 
 ===start-group=== "HTTP cookies"
 	--test-- "cookie Domain must match host"

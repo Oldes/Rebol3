@@ -3,6 +3,10 @@ Rebol [
 	Author:  ["Peter W A Wood" "Oldes"]
 	File:    %run-tests.r3
 	Needs:   [quick-test %fuzz-module.r3]
+	Usage:   {
+		r3 -s run-tests.r3               ;; all tests
+		r3 -s run-tests.r3 --no-network  ;; without tests which need a network
+	}
 ]
 ? system/build
 

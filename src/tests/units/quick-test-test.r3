@@ -22,6 +22,8 @@ qt-run: func [
 	body [string!]
 	/modules "Load quick-test by name (Needs) from this modules dir"
 	dir [file!]
+	/args "Script's command-line arguments"
+	str [string!]
 	/local test
 ][
 	write test: join qt-dir %test.r3 either modules [
@@ -37,6 +39,7 @@ qt-run: func [
 		;; the modules dir must be set before the test script's header is processed
 		either modules [ajoin [{ --do "system/options/modules: } mold dir {"}]][""]
 		#" " to-local-file test
+		either args [join #" " str][""]
 	] qt-out qt-err none
 ]
 has?: func [text [string!]][did find qt-out text]
@@ -175,6 +178,24 @@ has?: func [text [string!]][did find qt-out text]
 	--test-- "no color codes with --no-color"
 		--assert 1 = qt-run {***start-run*** "r" --check-- "a" [false] --skip-- "s" ***end-run***/quit}
 		--assert not find qt-out "^[["
+===end-group===
+
+===start-group=== "Network"
+	--test-- "network-test?"
+		--assert 0 = qt-run {
+			***start-run*** "r" ~~~start-file~~~ "f"
+			if network-test? "remote" [--check-- "remote" [true]]
+			~~~end-file~~~ ***end-run***/quit
+		}
+		--assert has? "1 test: 1 passed, 0 failed"
+	--test-- "network-test? with --no-network"
+		--assert 0 = qt-run/args {
+			***start-run*** "r" ~~~start-file~~~ "f"
+			if network-test? "remote" [--check-- "remote" [false]]
+			~~~end-file~~~ ***end-run***/quit
+		} "--no-network"
+		--assert has? "[skip] remote (--no-network)"
+		--assert has? "0 tests: 0 passed, 0 failed, 1 skipped"
 ===end-group===
 
 ===start-group=== "Needs: [quick-test]"

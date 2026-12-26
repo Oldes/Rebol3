@@ -416,11 +416,13 @@ system/options/modules: clean-path %files/ ;; must be absolute, as modules are e
 			none? in m 'lib-local ; the local import library is not visible from outside
 		]
 
+	if network-test? "import needs url!" [
 	--test-- "import needs url!"
 		--assert not error? try [
 			import https://github.com/Oldes/Rebol3/raw/master/src/tests/units/files/test-needs-url.reb
 			--assert true? test-needs-url-result
 		]
+	]
 system/options/modules: modules-dir
 
 	--test-- "lib-local"

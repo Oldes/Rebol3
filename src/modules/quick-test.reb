@@ -14,7 +14,7 @@ Rebol [
 	Rights:  "Copyright (C) 2012-2026 Peter W A Wood, Oldes. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/master/BSD-3-License.txt"
 	History: [
-		0.4.1 @Oldes "Added `posix-host?`"
+		0.4.1 @Oldes "Added `posix-host?`, `network-test?` and the --no-network option"
 		0.4.0 "Oldes: moved to src/modules; --check--, --skip--, string details, ***end-run***/quit, new output"
 		0.3.0 "Oldes: modified to be as a Rebol3's module"
 		0.2.0 "Peter's version, which he was using in Red development with some modifications by Oldes fo use with R3"
@@ -34,6 +34,7 @@ Rebol [
 		~~~end-file~~~
 		***end-run***
 		posix-host?
+		network-test?
 	]
 ]
 
@@ -293,6 +294,17 @@ skip-test: func [
 	qt-close-test
 	print ajoin [qt-indent c-purple "[skip]" SP title]
 	qt-file-skipped: qt-file-skipped + 1
+]
+
+;; Scripts evaluated with the `--no-network` argument skip tests which need a network.
+no-network?: did find any [system/options/args []] "--no-network"
+
+network-test?: func [
+	"Returns TRUE when tests using a network are allowed, else reports them as skipped"
+	title [any-string!] "What is skipped"
+][
+	if no-network? [skip-test join title " (--no-network)"]
+	not no-network?
 ]
 
 assert-er: func[

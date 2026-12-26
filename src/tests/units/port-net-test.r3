@@ -246,10 +246,12 @@ Rebol [
 
 
 ===start-group=== "WHOIS scheme"
+if network-test? "read and write WHOIS" [
 	--test-- "read WHOIS"
 		--assert  string? probe try [read whois://google.com]
 	--test-- "write WHOIS"
 		--assert string? try [write whois://whois.nic.cz "seznam.cz"]
+]
 ===end-group===
 
 
@@ -278,10 +280,15 @@ Rebol [
 	;@@ https://github.com/Oldes/Rebol-issues/issues/826
 		--assert string? try [read 'dns]
 
+if network-test? "read dns:// of remote hosts" [
 	--test-- "read dns://8.8.8.8"
 		--assert "dns.google" = try [probe read dns://8.8.8.8]
 	--test-- "read dns://google.com"
 		--assert tuple? try [read dns://google.com]
+	--test-- "read dns://not-exists"
+	;@@ https://github.com/Oldes/Rebol-issues/issues/2498
+		--assert none? try [read dns://not-exists]
+]
 
 	;; QUERY is optional (include-net-interfaces), so detect it first:
 	net-interfaces?: not error? try [query dns:// none]
@@ -327,14 +334,11 @@ if net-interfaces? [
 			not find query dns:// 'local-ip lo/local-ip
 		]
 ]
-
-	--test-- "read dns://not-exists"
-	;@@ https://github.com/Oldes/Rebol-issues/issues/2498
-		--assert none? try [read dns://not-exists]
 ===end-group===
 
 
 ===start-group=== "TCP"
+if network-test? "query net info" [
 	--test-- "query net info"
 		;@@ https://github.com/Oldes/Rebol-issues/issues/1712
 		port: open tcp://8.8.8.8:80
@@ -350,6 +354,7 @@ if net-interfaces? [
 			[local-ip: 0.0.0.0 local-port: 0] = query port [local-ip local-port]
 		]
 		try [close port]
+]
 ===end-group===
 
 

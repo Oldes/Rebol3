@@ -9,7 +9,10 @@ Rebol [
 
 ~~~start-file~~~ "THRU-CACHE"
 
-if module? try [import 'thru-cache][
+if all [
+	network-test? "thru cache"
+	module? try [import 'thru-cache]
+][
 probe :read-thru
 probe :exists-thru?
 ;@@ https://github.com/Oldes/Rebol-issues/issues/2554
