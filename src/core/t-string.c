@@ -895,10 +895,7 @@ FORCE_INLINE
 		}
 	}
 	else if (ANY_BINSTR(val)) {
-		// for example: s: "abc" s/2: "xyz" s == "axc"
-		REBCNT vidx = Val_Str_Index(val);
-		if (vidx >= VAL_TAIL(val)) return PE_BAD_SET;
-		c = GET_UTF8_CHAR(VAL_SERIES(val), vidx);
+		Trap_Arg(val); // not a single char; same error as in POKE
 	}
 	else
 		return PE_BAD_SELECT;

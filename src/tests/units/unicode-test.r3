@@ -1116,7 +1116,7 @@ Rebol [
 		--assert 4 == s2/size
 		--assert all [
 			s3: "ab"
-			s3/1: s2
+			s3/1: s2/1
 			s3 == "🙂b"
 		]
 		--assert all [

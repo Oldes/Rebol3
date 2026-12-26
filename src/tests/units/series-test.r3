@@ -3685,4 +3685,22 @@ try/with [
 		--assert s == [1 2 3]
 ===end-group===
 
+===start-group=== "Set-path on string with a string value"
+	;@@ https://github.com/Oldes/Rebol3/issues/2834
+	--test-- "string value is an invalid argument"
+		s: "aaa"
+		--assert all [error? e: try [s/2: "XX"] e/id = 'invalid-arg]
+		--assert all [error? e: try [s/2: "X"]  e/id = 'invalid-arg]
+		--assert all [error? e: try [s/2: ""]   e/id = 'invalid-arg]
+		--assert s == "aaa"
+		b: #{010203}
+		--assert all [error? e: try [b/2: #{FFFF}] e/id = 'invalid-arg]
+		--assert all [error? e: try [b/2: "XX"]    e/id = 'invalid-arg]
+		--assert b == #{010203}
+	--test-- "char and integer values are valid"
+		s: "aaa"
+		--assert all [s/2: #"X" s == "aXa"]
+		--assert all [s/2: 98   s == "aba"]
+===end-group===
+
 ~~~end-file~~~
