@@ -498,8 +498,17 @@ Rebol [
 
 ===end-group===
 
-
-
+===start-group=== "EXCLUDE on a negated bitset"
+	;@@ https://github.com/Oldes/Rebol3/issues/2521
+	--test-- "result is still negated"
+		not-two: negate make bitset! [2]
+		--assert did find not-two 1
+		--assert not find not-two 2
+		b: exclude not-two make bitset! [1]
+		--assert not find b 1
+		--assert not find b 2
+		--assert did find b 3
+===end-group===
 
 ~~~end-file~~~
 

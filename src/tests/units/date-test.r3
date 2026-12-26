@@ -473,4 +473,15 @@ Rebol [
 		--assert error? try [to-date "2015-22-01 2:30"]
 ===end-group===
 
+===start-group=== "MAKE DATE! with a zone out of range"
+	;@@ https://github.com/Oldes/Rebol3/issues/1241
+	--test-- "the zone is not wrapped"
+		--assert all [error? e: try [make date! [1 2 2003 4:00 16:00]]  e/id = 'out-of-range]
+		--assert all [error? e: try [make date! [1 2 2003 4:00 -16:00]] e/id = 'out-of-range]
+		--assert all [error? e: try [make date! [1 2 2003 4:00 31:15]]  e/id = 'out-of-range]
+	--test-- "limits of MAKE DATE!"
+		--assert 1-Feb-2003/4:00+15:00 = make date! [1 2 2003 4:00 15:00]
+		--assert 1-Feb-2003/4:00-15:00 = make date! [1 2 2003 4:00 -15:00]
+===end-group===
+
 ~~~end-file~~~

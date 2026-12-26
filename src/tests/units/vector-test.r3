@@ -3597,4 +3597,13 @@ near?: func [a [vector!] b [vector!] /local i][
 
 ] ;end of matrix module text
 
+===start-group=== "Explicit vector size"
+	;@@ https://github.com/Oldes/Rebol3/issues/1266
+	--test-- "explicit size has precedence over the number of values"
+		--assert 1 = length? v: make vector! [integer! 32 1 [1 2]]
+		--assert v = #(int32! [1])
+		;; same as with image
+		--assert 1 = length? make image! [1x1 #{000000000000}]
+===end-group===
+
 ~~~end-file~~~

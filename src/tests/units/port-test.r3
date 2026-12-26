@@ -1393,4 +1393,18 @@ delete file
 
 ===end-group===
 
+===start-group=== "AT on a seekable port"
+	;@@ https://github.com/Oldes/Rebol3/issues/749
+	--test-- "at on a file port"
+		write %issue-749 "abcdef"
+		p: open %issue-749
+		--assert 3 = index? skip p 2
+		--assert port? at p 3
+		--assert 3 = index? at p 3 ;; 1-based, same position as with the SKIP above
+		--assert "ab" = to string! copy/part at p 1 2
+		--assert "cd" = to string! copy/part at p 3 2
+		close p
+		delete %issue-749
+===end-group===
+
 ~~~end-file~~~

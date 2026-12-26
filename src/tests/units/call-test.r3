@@ -394,4 +394,20 @@ unless all [
 		--assert 1 = rebol-cmd {--do "catch/quit [quit/return 3] quit/return 'x"}
 ===end-group===
 
+===start-group=== "ANSI colors"
+	;@@ https://github.com/Oldes/Rebol3/issues/108
+	--test-- "NO_COLOR and --no-color"
+		code: {--do "prin as-red 1"}
+		no-color: get-env 'NO_COLOR
+		set-env 'NO_COLOR none
+		--assert 0 = rebol-cmd code
+		--assert did find out-buffer "^["
+		--assert 0 = rebol-cmd join "--no-color " code
+		--assert out-buffer = "1"
+		set-env 'NO_COLOR "1"
+		--assert 0 = rebol-cmd code
+		--assert out-buffer = "1"
+		set-env 'NO_COLOR no-color
+===end-group===
+
 ~~~end-file~~~

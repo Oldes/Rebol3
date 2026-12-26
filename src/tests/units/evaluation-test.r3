@@ -1367,4 +1367,16 @@ Rebol [
 		--assert [1 2] == f 2
 ===end-group===
 
+===start-group=== "FOR with a modified loop variable"
+	;@@ https://github.com/Oldes/Rebol3/issues/2166
+	--test-- "same start and end values"
+		out: copy []
+		for i 1 1 1 [append out i  if 5 < length? out [break]  i: i + 1]
+		--assert out = [1] ;; it was an infinite loop
+	--test-- "different start and end values"
+		out: copy []
+		for i 1 2 1 [append out i  if 5 < length? out [break]  i: i + 1]
+		--assert out = [1]
+===end-group===
+
 ~~~end-file~~~

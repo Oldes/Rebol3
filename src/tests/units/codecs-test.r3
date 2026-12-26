@@ -1206,4 +1206,15 @@ foreach str [
 ;@@ SAFE codec test is in: codecs-test-safe.r3
 ;@@ PDF codec test is in: codecs-test-pdf.r3
 
+if find codecs 'BMP [
+	===start-group=== "BMP with alpha"
+	;@@ https://github.com/Oldes/Rebol3/issues/2680
+	--test-- "alpha is preserved"
+		img: decode 'bmp encode 'bmp make image! [2x2 255.0.0.120]
+		--assert image? img
+		--assert 255.0.0.120 = img/1
+		--assert #{78787878} = img/alpha
+	===end-group===
+]
+
 ~~~end-file~~~
