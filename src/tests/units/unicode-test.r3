@@ -1189,4 +1189,25 @@ Rebol [
 		--assert "🙂a" > "中"
 ===end-group===
 
+===start-group=== "Case-insensitive words"
+	--test-- "chars with a different first byte in UTF-8"
+		--assert equal? 'δ 'Δ ;; same first byte
+		--assert equal? 'σ 'Σ
+		--assert equal? 'ω 'Ω
+		--assert equal? 'я 'Я
+		--assert equal? 'ÿ 'Ÿ
+		--assert equal? 'ς 'Σ
+		--assert not strict-equal? 'σ 'Σ
+	--test-- "chars with a different length in UTF-8"
+		--assert equal? 'k to word! "^(212A)" ;; KELVIN SIGN
+	--test-- "binding"
+		--assert 2 == do [σ: 1 Σ: 2 σ]
+		--assert 1 == select [Σ 1] 'σ
+		--assert 2 == select/case [Σ 1 σ 2] 'σ
+	--test-- "all Greek and Cyrillic letters"
+		foreach [up lo] "ΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩωАаЯяРрПпЁё" [
+			--assert (to word! form up) = to word! form lo
+		]
+===end-group===
+
 ~~~end-file~~~
