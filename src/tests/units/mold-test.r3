@@ -908,4 +908,22 @@ Rebol [
 		--assert 4 == length? mold #"^(A0)"
 ===end-group===
 
+===start-group=== "MOLD/PART of a string with invalid UTF-8"
+	--test-- "invalid bytes are replaced"
+		;; it was an infinite loop (also when displayed in the console)
+		s: transcode/one #{2261FF6222}
+		--assert {"a^(FFFD)b"} == mold/part s 100
+		--assert {"a^(FFFD)} == mold/part s 3
+		s: transcode/one #{2261FFFF6222}
+		--assert {"a^(FFFD)^(FFFD)b"} == mold/part s 100
+		s: transcode/one #{2261FF22}
+		--assert {"a^(FFFD)"} == mold/part s 100
+		s: transcode/one #{2261CE22} ;; truncated
+		--assert {"a^(FFFD)"} == mold/part s 100
+		--assert {"č🙂"} == mold/part "č🙂" 100
+	--test-- "in a braced string"
+		s: join transcode/one #{2261FF6222} {"}
+		--assert "{a^(FFFD)b^"}" == mold/part s 100
+===end-group===
+
 ~~~end-file~~~
