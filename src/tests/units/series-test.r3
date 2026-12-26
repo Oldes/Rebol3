@@ -3703,4 +3703,37 @@ try/with [
 		--assert all [s/2: 98   s == "aba"]
 ===end-group===
 
+===start-group=== "APPEND/PART and INSERT/PART of formed values"
+	;@@ https://github.com/Oldes/Rebol3/issues/170
+	;@@ https://github.com/Oldes/Rebol3/issues/2267
+	;@@ https://github.com/Oldes/Rebol3/issues/2532
+	--test-- "append/part block to string"
+		;; the length is a number of chars of the formed block
+		--assert "abcd"  == append/part "" ["abcdefghijklm" 123] 4
+		--assert "abcde" == append/part "abc" ["defg"] 2
+		--assert "Iabc"  == append/part "I" ["abc" "123"] 3
+		--assert "Iabc1" == append/part "I" ["abc" "123"] 4
+		--assert "abcdefghijklm123" == append/part "" ["abcdefghijklm" 123] 100
+		--assert "I"     == append/part "I" ["abc" "123"] 0
+		--assert "Iabab" == append/part/dup "I" ["abc" "123"] 2 2
+	--test-- "insert/part block to string"
+		--assert "abcI"  == head insert/part "I" ["abc" "123"] 3
+		--assert "abc1I" == head insert/part "I" ["abc" "123"] 4
+	--test-- "append/part block to string using a position"
+		;; whole values up to the position
+		--assert "abcd" == append/part "" b: ["ab" "cd" 3] find b 3
+		--assert "cd3"  == append/part "" tail ["ab" "cd" 3] -2
+	--test-- "append/part with Unicode chars"
+		--assert "čř"  == append/part "" ["čř" "ž"] 2
+		--assert "č"   == append/part "" 'čau 1
+		--assert "č"   == append/part "" #"č" 1
+		--assert "<ač" == append/part "" <ačb> 3
+	--test-- "append/part block to binary"
+		;; the length is a number of bytes
+		--assert #{61}       == append/part #{} ["abc" "def"] 1
+		--assert #{61626364} == append/part #{} ["abc" "def"] 4
+		--assert #{0102}     == append/part #{} [1 2 3] 2
+		--assert #{616263}   == append/part #{} b: ["abc" "def"] next b
+===end-group===
+
 ~~~end-file~~~

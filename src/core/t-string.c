@@ -968,6 +968,21 @@ FORCE_INLINE
 
 /***********************************************************************
 **
+*/	static REBOOL Is_Formed_Series(REBVAL *value, REBVAL *arg)
+/*
+**		TRUE when a series argument must be formed (or joined) before it
+**		is inserted into the string (or binary) value. Its own length is
+**		then different from the length of the inserted data.
+**
+***********************************************************************/
+{
+	if (IS_BINARY(value)) return IS_BLOCK(arg);
+	return ANY_SERIES(arg) && (!ANY_STR(arg) || IS_TAG(arg));
+}
+
+
+/***********************************************************************
+**
 */	REBTYPE(String)
 /*
 ***********************************************************************/
@@ -1014,12 +1029,31 @@ FORCE_INLINE
 	case A_INSERT:
 	case A_CHANGE:
 		snap_index(arg);
-		// Length of target (may modify index): (arg can be anything)
-		len = Partial1((action == A_CHANGE) ? value : arg, DS_ARG(AN_LENGTH));
-		index = VAL_INDEX(value);
 		args = 0;
 		if (IS_BINARY(value)) SET_FLAG(args, AN_SERIES); // special purpose
 		if (DS_REF(AN_PART)) SET_FLAG(args, AN_PART);
+		if (action != A_CHANGE && DS_REF(AN_PART) && Is_Formed_Series(value, arg)) {
+			REBVAL *part = DS_ARG(AN_LENGTH);
+			if ((IS_INTEGER(part) || IS_DECIMAL(part)) && Int32(part) >= 0) {
+				// Number of chars (or bytes) of the formed value
+				len = Int32(part);
+			}
+			else {
+				// Position in the value (or number of values before it)
+				len = Partial1(arg, part);
+				if (ANY_BLOCK(arg)) {
+					// Use whole values
+					VAL_SERIES(arg) = Copy_Block_Len(VAL_SERIES(arg), VAL_INDEX(arg), len);
+					VAL_INDEX(arg) = 0;
+					CLR_FLAG(args, AN_PART);
+				}
+			}
+		}
+		else {
+			// Length of target (may modify index): (arg can be anything)
+			len = Partial1((action == A_CHANGE) ? value : arg, DS_ARG(AN_LENGTH));
+		}
+		index = VAL_INDEX(value);
 		index = Modify_String(action, VAL_SERIES(value), index, arg, args, len, DS_REF(AN_DUP) ? Int32(DS_ARG(AN_COUNT)) : 1);
 		VAL_INDEX(value) = index;
 		break;
