@@ -1240,4 +1240,29 @@ Rebol [
 		--assert empty? bad
 ===end-group===
 
+===start-group=== "Case conversion which changes size of a char"
+	--test-- "shorter result"
+		--assert #{CF89} == to binary! lowercase "^(2126)" ;; OHM SIGN
+		--assert #{6B}   == to binary! lowercase "^(212A)" ;; KELVIN SIGN
+		--assert #{C3A5} == to binary! lowercase "^(212B)" ;; ANGSTROM SIGN
+		--assert "10 kω!" == lowercase "10 ^(212A)^(2126)!"
+		--assert "S" == uppercase "^(017F)"
+		--assert 'ω = to word! lowercase "^(2126)"
+	--test-- "longer result"
+		--assert #{E2B1A241424344} == to binary! uppercase "^(026B)ABCD"
+		--assert #{E2B1A561626364} == to binary! lowercase "^(023A)ABCD"
+		--assert (append/dup copy "" "Ɫ" 100) == uppercase append/dup copy "" "ɫ" 100
+	--test-- "with /part and not at head"
+		s: "ab^(212A)CD^(212A)"
+		--assert "kcD^(212A)" == lowercase/part skip s 2 2
+		--assert s == "abkcD^(212A)"
+	--test-- "the string is modified"
+		s: "^(026B)x"
+		t: uppercase s
+		--assert same? s t
+		--assert s == "ⱢX"
+	--test-- "it works also with words and chars"
+		--assert #"k" == lowercase #"^(212A)"
+===end-group===
+
 ~~~end-file~~~

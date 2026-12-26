@@ -818,29 +818,53 @@ static REBYTE seed_str[SEED_LEN] = {
 
 	ASSERT1(VAL_BYTE_SIZE(val), RP_BAD_SIZE);
 
-	const REBYTE *bp = VAL_BIN_SKIP(val, VAL_INDEX(val));
+	REBSER *ser = VAL_SERIES(val);
+	REBCNT index = VAL_INDEX(val);
+	const REBYTE *bp = BIN_SKIP(ser, index);
 	const REBYTE *ep = bp + len;
-	REBYTE *np = (REBYTE*)bp;
-	REBINT c;
-	if (upper) {
-		while (bp < ep) {
-			c = UTF8_Decode_Codepoint(&bp, &len);
-			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
-				np += Encode_UTF8_Char(np, Case_Of_Char(c, TRUE));
-			}
-			else
-				np = (REBYTE *)bp;
+	const REBYTE *cp; // start of the current char
+	REBCNT c, n, size;
+
+	// Convert in place, while the size of chars is not changed:
+	while (bp < ep) {
+		cp = bp;
+		c = Case_Of_Char(UTF8_Decode_Codepoint(&bp, &len), upper);
+		if (c == UNI_ERROR) continue; // invalid bytes are not modified
+		if (UTF8_Codepoint_Size(c) != (REBCNT)(bp - cp)) {
+			bp = cp;
+			break;
 		}
+		Encode_UTF8_Char((REBYTE*)cp, c);
 	}
-	else {
-		while (bp < ep) {
-			c = UTF8_Decode_Codepoint(&bp, &len);
-			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
-				np += Encode_UTF8_Char(np, Case_Of_Char(c, FALSE));
-			}
-			else np = (REBYTE *)bp;
+	if (bp >= ep) return;
+
+	// Some char has a different size (like U+212A with lowercase "k"), so the rest
+	// must be converted in a separate buffer.
+	TRAP_FIXED_SIZE(ser);
+
+	index = AS_REBLEN(bp - BIN_HEAD(ser));
+	len   = AS_REBLEN(ep - bp);
+
+	// A two bytes char may need three bytes; single byte chars never grow.
+	REBSER *buf = Make_Binary(len + len / 2 + 4);
+	REBYTE *np = BIN_HEAD(buf);
+
+	n = len;
+	while (bp < ep) {
+		cp = bp;
+		c = Case_Of_Char(UTF8_Decode_Codepoint(&bp, &n), upper);
+		if (c == UNI_ERROR) {
+			memcpy(np, cp, bp - cp);
+			np += bp - cp;
 		}
+		else np += Encode_UTF8_Char(np, c);
 	}
+	size = AS_REBLEN(np - BIN_HEAD(buf));
+
+	if (size > len) Expand_Series(ser, index, size - len);
+	else if (size < len) Remove_Series(ser, index, len - size);
+	memcpy(BIN_SKIP(ser, index), BIN_HEAD(buf), size);
+	Free_Series(buf);
 }
 
 
