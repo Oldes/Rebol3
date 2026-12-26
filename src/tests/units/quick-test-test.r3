@@ -193,4 +193,10 @@ has?: func [text [string!]][did find qt-out text]
 
 try [delete-dir qt-dir]
 
+===start-group=== "Platform"
+	--test-- "posix-host?"
+		--assert logic? posix-host?
+		--assert posix-host? = did exists? %/bin/sh
+===end-group===
+
 ~~~end-file~~~

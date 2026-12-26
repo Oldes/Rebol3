@@ -3,7 +3,7 @@ Rebol [
 	Name:    quick-test
 	Type:    module
 	Options: [delay]
-	Version: 0.4.0
+	Version: 0.4.1
 	Author:  ["Peter W A Wood" "Oldes"]
 	File:    https://raw.githubusercontent.com/Oldes/Rebol3/master/src/modules/quick-test.reb
 	Purpose: {
@@ -14,6 +14,7 @@ Rebol [
 	Rights:  "Copyright (C) 2012-2026 Peter W A Wood, Oldes. All rights reserved."
 	License: "BSD-3 - https://github.com/red/red/blob/master/BSD-3-License.txt"
 	History: [
+		0.4.1 @Oldes "Added `posix-host?`"
 		0.4.0 "Oldes: moved to src/modules; --check--, --skip--, string details, ***end-run***/quit, new output"
 		0.3.0 "Oldes: modified to be as a Rebol3's module"
 		0.2.0 "Peter's version, which he was using in Red development with some modifications by Oldes fo use with R3"
@@ -32,8 +33,12 @@ Rebol [
 		===end-group===
 		~~~end-file~~~
 		***end-run***
+		posix-host?
 	]
 ]
+
+;; True on all platforms with a Posix shell and tools (Linux, macOS, BSDs, Haiku...)
+posix-host?: not find [Windows Wasm Amiga AmigaOS] system/platform
 
 ;- counters
 qt-run-files: 0

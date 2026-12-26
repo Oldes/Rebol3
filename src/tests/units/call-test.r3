@@ -47,7 +47,7 @@ unless all [
 		--assert out-buffer = {["a" "b"]^/["a" "b"]^/}
 		--assert 0 = rebol-cmd {files/print-args.r3 a "b c"}
 		--assert out-buffer = {["a" "b c"]^/["a" "b c"]^/}
-		either find [Macintosh Linux] system/platform [
+		either posix-host? [
 			; single quotes are not used in Windows' command line
 			--assert 0 = rebol-cmd {files/print-args.r3 a 'b " c'}
 			--assert out-buffer = {["a" {b " c}]^/["a" {b " c}]^/}
@@ -124,7 +124,7 @@ unless all [
 		repeat i 1000 [append append cmd #" " i]
 		--assert 0 = rebol-cmd cmd
 		--assert #{F41512F56B85D5805C62E6587C26A969DC3D41AE} = checksum out-buffer 'sha1
-		if find [Macintosh Linux] system/platform [
+		if posix-host? [
 			--assert 0 = rebol-cmd {--do "print system/options/args quit" `seq 1 1000`}
 			--assert #{17900469C3C78A614B60FEE4E3851EF6BAF9D876} =  checksum out-buffer 'sha1
 		]
@@ -166,21 +166,21 @@ unless all [
 	--test-- "default SECURE policy without HOME"
 		;; home is NONE, so it must not be used in the default policy
 		;; (REBOL_HOME is set, so there is still a valid data directory)
-		if find [Macintosh Linux] system/platform [
+		if posix-host? [
 			clear out-buffer
 			clear err-buffer
 			--assert 0 = call/shell/output/error/input rejoin [
-				{env -u HOME REBOL_HOME="} to-local-file first split-path system/options/boot {" }
+				{unset HOME; REBOL_HOME="} to-local-file first split-path system/options/boot {" }
 				to-local-file system/options/boot { --do "print 1"}
 			] out-buffer err-buffer none ;; no TTY, so it cannot wait on a security request
 			--assert out-buffer = "1^/"
 		]
 	--test-- "missing data folder is reported on stderr"
-		if find [Macintosh Linux] system/platform [
+		if posix-host? [
 			clear out-buffer
 			clear err-buffer
 			--assert 0 = call/shell/output/error/input rejoin [
-				{env -u HOME -u REBOL_HOME } to-local-file system/options/boot { -q --do "print 1"}
+				{unset HOME REBOL_HOME; } to-local-file system/options/boot { -q --do "print 1"}
 			] out-buffer err-buffer none
 			--assert out-buffer = "1^/"
 			--assert did find err-buffer "Could not locate a data folder"
@@ -199,7 +199,7 @@ unless all [
 		set-env "NO_COLOR" "1"
 		--assert 0 = rebol-cmd {--do "probe system/options/no-color"}
 		--assert out-buffer = "#(true)^/"
-		if find [Macintosh Linux] system/platform [
+		if posix-host? [
 			;; empty value must be ignored (not possible to set it on Windows)
 			set-env "NO_COLOR" ""
 			--assert 0 = rebol-cmd {--do "probe system/options/no-color"}

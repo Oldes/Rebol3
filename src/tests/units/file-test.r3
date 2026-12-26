@@ -110,7 +110,7 @@ secure [%/ allow]
 	--assert %/rodan/shareddocs    = to-rebol-file "\\rodan\shareddocs"
 	--assert %/rodan/shareddocs/   = to-rebol-file "\\rodan\shareddocs\"
 
-if find [Linux macOS] system/platform [
+if posix-host? [
 --test-- "issue-2538"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2538
 	cd (mkdir %issue-2538)
