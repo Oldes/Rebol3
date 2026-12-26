@@ -437,7 +437,7 @@ chk_neg:
 	val = OFV(port, STD_PORT_AWAKE);
 	if (ANY_FUNC(val)) {
 		// Calls the port's awake function with the event as an argument.
-		val = Apply_Func(0, val, D_ARG(2), 0);
+		val = Apply_Func(0, val, D_ARG(2), NULL);
 		if (!(IS_LOGIC(val) && VAL_LOGIC(val))) return R_FALSE;
 	}
 	return R_TRUE;  // wake it up
@@ -1448,7 +1448,7 @@ chk_neg:
 	SET_NONE(&none);
 	SET_LOGIC(&refine, all);
 	// take port /part range /deep /last /all
-	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, &none, &none, &none, &none, &refine, 0); // volatile result
+	key = *Apply_Func(0, Get_Action_Value(A_TAKE), &port, &none, &none, &none, &none, &refine, NULL); // volatile result
 	DS_RELOAD(ds); // the stack may have moved
 	if (all && !IS_BLOCK(&key)) {
 		blk = Make_Block(1);

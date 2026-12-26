@@ -52,7 +52,7 @@
 	REBVAL spec_value = *spec;
 
 	// The system function may move the data stack containing spec.
-	value = Do_Sys_Func(SYS_CTX_MAKE_PORT_P, &spec_value, 0); // volatile
+	value = Do_Sys_Func(SYS_CTX_MAKE_PORT_P, &spec_value, NULL); // volatile
 	if (IS_NONE(value)) Trap1(RE_INVALID_SPEC, &spec_value);
 
 	return value;
@@ -171,7 +171,7 @@
 	if (only) SET_TRUE(&ref_only);
 	else SET_NONE(&ref_only);
 	// Call the system awake function:
-	v = Apply_Func(0, awake, port, &tmp, &ref_only, 0); // ds is return value
+	v = Apply_Func(0, awake, port, &tmp, &ref_only, NULL); // ds is return value
 
 	// Awake function returns 1 for end of WAIT:
 	return IS_NONE(v) ? -1 : (IS_LOGIC(v) && VAL_LOGIC(v)) ? 1 : 0;

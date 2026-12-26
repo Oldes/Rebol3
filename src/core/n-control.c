@@ -627,7 +627,7 @@ callback:	// ...and the last result.
 					}
 				}
 				// Call the function
-				Apply_Func(0, &callback, last_result, &name, 0);
+				Apply_Func(0, &callback, last_result, &name, NULL);
 			}
 			// Return the result of the callback code evaluation.
 			return R_TOS1;
@@ -1069,7 +1069,7 @@ callback:	// ...and the last result.
 					// allow error! for its value1 argument."
 					Trap3(RE_EXPECT_ARG, Of_Type(&handler), args, Of_Type(error));
 				}
-				Apply_Func(0, &handler, error, 0);
+				Apply_Func(0, &handler, error, NULL);
 			}
 		}
 	}

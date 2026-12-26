@@ -582,7 +582,7 @@ static int Compare_Call(const void *p1, const void *p2) {
 		}
 	}
 
-	val = Apply_Func(0, func, v1, v2, 0);
+	val = Apply_Func(0, func, v1, v2, NULL);
 
 	// v1 and v2 no more needed...
 	DS_DROP;

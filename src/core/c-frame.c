@@ -669,7 +669,7 @@
 {
 	REBVAL *value;
 
-	value = Do_Sys_Func(SYS_CTX_MAKE_MODULE_P, spec, 0); // volatile
+	value = Do_Sys_Func(SYS_CTX_MAKE_MODULE_P, spec, NULL); // volatile
 	if (IS_NONE(value)) Trap1(RE_INVALID_SPEC, spec);
 
 	return value;

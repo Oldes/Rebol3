@@ -888,7 +888,7 @@ error:
 		Init_Word(&word, sym);
 		SET_INTEGER(&type, 1 + policy);
 		REBVAL* func = Get_System(SYS_STATE, STATE_CONFIRM_POLICY);
-		REBVAL* result = Apply_Func(NULL, func, &word, &type, value, 0);
+		REBVAL* result = Apply_Func(NULL, func, &word, &type, value, NULL);
 		if (IS_LOGIC(result) && VAL_LOGIC(result)) {
 			flag = SEC_ALLOW;
 		}

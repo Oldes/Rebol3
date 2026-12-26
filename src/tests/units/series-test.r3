@@ -3816,4 +3816,15 @@ try/with [
 		--assert "čbč" == find/reverse tail "čbč" "čb"
 ===end-group===
 
+===start-group=== "SORT/COMPARE with a function having locals"
+	;; unused args could be read from a random memory (Windows x64 build using MinGW GCC)
+	--test-- "function with locals and refinements"
+		cmp: func [a b /ref c d /local x y z][
+			unless all [none? ref none? c none? d none? x none? y none? z][return none]
+			a < b
+		]
+		--assert [1 2 3 4 5] == sort/compare [3 1 5 2 4] :cmp
+		--assert "abcde" == sort/compare "caebd" :cmp
+===end-group===
+
 ~~~end-file~~~

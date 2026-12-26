@@ -1691,7 +1691,9 @@ reapply:  // Go back here to start over with a new func
 **
 */	REBVAL *Apply_Func(REBSER *where, REBVAL *func, ...)
 /*
-**		Applies function from args provided by C call. Zero terminated.
+**		Applies function from args provided by C call. NULL terminated.
+**		Do not use 0 as the terminator! It is only 32 bits long, but the
+**		argument is read as a pointer (it crashed when built with MinGW GCC).
 **		Result is EXTREMELY VOLATILE - a stack value above the DSP.
 **
 ***********************************************************************/
@@ -2530,7 +2532,7 @@ xx*/	REBVAL *Do_Path(REBVAL **path_val, REBVAL *val)
 		// Saved_State is safe.
 		Saved_State = Halt_State;
 
-		val = Do_Sys_Func(SYS_CTX_START, 0); // what if script contains a HALT?
+		val = Do_Sys_Func(SYS_CTX_START, NULL); // what if script contains a HALT?
         UNUSED(val);
 		//if (IS_INTEGER(val)) result = VAL_INT32(val);
 		//if (Try_Block_Halt(VAL_SERIES(ROOT_SCRIPT), 0)) {

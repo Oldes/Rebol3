@@ -695,7 +695,7 @@ done:
 	if (BLK_LEN(args) > 2 && !TYPE_CHECK(BLK_SKIP(args, 2), VAL_TYPE(v2)))
 		Trap3(RE_EXPECT_ARG, Of_Type(func), BLK_SKIP(args, 2), Of_Type(v2));
 
-	val = Apply_Func(0, func, v1, v2, 0);
+	val = Apply_Func(0, func, v1, v2, NULL);
 
 	if (IS_LOGIC(val)) {
 		if (IS_TRUE(val))

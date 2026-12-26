@@ -169,7 +169,7 @@ static REBREQ *Req_SIO;
 		// console stays the output, so the error can be seen; whoever set
 		// the target is the one to restore it (as CAPTURE does).
 		SET_NONE(Get_System(SYS_PORTS, PORTS_OUTPUT));
-		Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, 0);
+		Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, NULL);
 		*Get_System(SYS_PORTS, PORTS_OUTPUT) = port;
 		return;
 	}
@@ -291,7 +291,7 @@ static REBREQ *Req_SIO;
 	Append_Byte(ser, '\n');
 	Set_String(&data, ser); // byte string (the notices are ASCII)
 	port = *in;
-	Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, 0);
+	Apply_Func(0, Get_Action_Value(A_WRITE), &port, &data, NULL);
 }
 
 
