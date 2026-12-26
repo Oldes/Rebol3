@@ -31,7 +31,7 @@
 #include "sys-core.h"
 
 
-#define OUT_BUF_SIZE 32*1024
+#define INP_BUF_SIZE (32*1024)
 
 #define MAX_PENDING_KEYS 4096 // limit of keys taken at once by TAKE/ALL
 
@@ -39,12 +39,7 @@
 #define DEFAULT_WINDOW_COLS 80 // used when reported console width is zero (not available)
 #endif
 
-// Does OS use wide chars or byte chars (UTF-8):
-#ifdef OS_WIDE_CHAR
-#define MAKE_OS_BUFFER Make_Unicode
-#else
-#define MAKE_OS_BUFFER Make_Binary
-#endif
+#define IS_UTF8_CONTINUATION(c) (((c) & 0xC0) == 0x80)
 
 
 /***********************************************************************
@@ -160,16 +155,117 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 
 /***********************************************************************
 **
+*/	static REBCNT Console_Rest(REBSER *port)
+/*
+**		Number of bytes left in the port's buffer by a partial read.
+**
+***********************************************************************/
+{
+	REBVAL *data = OFV(port, STD_PORT_DATA);
+	return (IS_BINARY(data) && VAL_INDEX(data) < VAL_TAIL(data)) ? VAL_LEN(data) : 0;
+}
+
+
+/***********************************************************************
+**
+*/	static int Read_Console(REBVAL *ds, REBSER *port, REBREQ *req)
+/*
+**		Read from the input. Without /part everything what is available
+**		is returned (in the line mode without a new-line at its tail).
+**
+**		With /part it is maximally the given number of bytes, including
+**		new-lines. The rest is kept in the port's data (from its index)
+**		and used by next reads, so the input device is asked again only
+**		when all these bytes are consumed.
+**
+***********************************************************************/
+{
+	REBVAL *data = OFV(port, STD_PORT_DATA);
+	REBCNT refs = Find_Refines(ds, ALL_READ_REFS);
+	REBINT part = 0;
+	REBSER *ser;
+	REBYTE *bp;
+	REBCNT len, n;
+
+	if (refs & AM_READ_PART) {
+		// a number of lines is not supported
+		if (refs & AM_READ_LINES) Trap0(RE_BAD_REFINES);
+		part = Int32s(D_ARG(ARG_READ_LENGTH), 0);
+	}
+
+	len = Console_Rest(port);
+
+	// If there is not a usable buffer, create it:
+	if (len == 0 && (!IS_BINARY(data) || SERIES_REST(VAL_SERIES(data)) < INP_BUF_SIZE))
+		Set_Binary(data, Make_Binary(INP_BUF_SIZE));
+
+	if (len == 0 && !((refs & AM_READ_PART) && part == 0)) {
+		ser = VAL_SERIES(data);
+		RESET_SERIES(ser);
+		VAL_INDEX(data) = 0;
+
+		req->data   = BIN_HEAD(ser);
+		req->length = SERIES_AVAIL(ser);
+		req->actual = 0;
+
+		if (OS_Do_Device(req, RDC_READ) < 0) Trap_Port(RE_READ_ERROR, port, req->error);
+
+		// CTRL-C (or a single ESC byte from a redirected input, which is important with /part)
+		if (req->actual == 1 && req->data[0] == '\x1B' && !(refs & AM_READ_PART)) return R_NONE;
+
+		SERIES_TAIL(ser) = req->actual;
+	}
+
+	len = Console_Rest(port);
+	bp  = VAL_BIN_DATA(data);
+	n   = len;
+
+	if (refs & AM_READ_PART) {
+		if ((REBCNT)part < len) {
+			n = (REBCNT)part;
+			if (refs & AM_READ_STRING) {
+				// Do not split a multi-byte char; it is left for the next read,
+				// but at least one char must be returned.
+				while (n > 0 && IS_UTF8_CONTINUATION(bp[n])) n--;
+				if (n == 0 && part > 0)
+					do n++; while (n < len && IS_UTF8_CONTINUATION(bp[n]));
+			}
+		}
+		VAL_INDEX(data) += n;
+	}
+	else {
+		VAL_INDEX(data) = VAL_TAIL(data);
+		if (GET_FLAG(req->modes, RDM_READ_LINE) && n > 0 && bp[n - 1] == '\n') {
+#ifdef TO_WINDOWS
+			if (n > 1 && bp[n - 2] == '\r') n -= 2; // remove CRLF from tail
+#else
+			n -= 1; // remove LF from tail
+#endif
+		}
+	}
+
+	// Convert to string or block of strings.
+	if (refs & (AM_READ_STRING | AM_READ_LINES)) {
+		ser = Decode_UTF_String(bp, n, -1, TRUE, &req->error);
+		if (!ser) return R_NONE;
+		Set_String(ds, ser);
+		if (refs & AM_READ_LINES) Set_Block(ds, Split_Lines(ds));
+	} else {
+		Set_Binary(ds, Copy_Bytes(bp, n));
+	}
+	return R_RET;
+}
+
+
+/***********************************************************************
+**
 */	static int Console_Actor(REBVAL *ds, REBVAL *port_value, REBCNT action)
 /*
 ***********************************************************************/
 {
 	REBSER *port;
 	REBREQ *req;
-	REBINT result;
-    REBVAL *arg;
-	REBSER *ser;
-	REBCNT args = 0;
+	REBVAL *arg;
 	REBVAL *spec;
 
 	port = Validate_Port_Value(port_value);
@@ -188,41 +284,7 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 			if (OS_Do_Device(req, RDC_OPEN)) Trap_Port(RE_CANNOT_OPEN, port, req->error);
 		}
 
-		// If no buffer, create a buffer:
-		arg = OFV(port, STD_PORT_DATA);
-		if (!IS_STRING(arg) && !IS_BINARY(arg)) {
-			Set_Binary(arg, MAKE_OS_BUFFER(OUT_BUF_SIZE));
-		}
-		ser = VAL_SERIES(arg);
-		RESET_SERIES(ser);
-
-		req->data = BIN_HEAD(ser);
-		req->length = SERIES_AVAIL(ser);
-
-		result = OS_Do_Device(req, RDC_READ);
-		if (result < 0) Trap_Port(RE_READ_ERROR, port, req->error);
-
-		if (req->actual == 1 && req->data[0] == '\x1B') return R_NONE; // CTRL-C
-
-		if (GET_FLAG(req->modes, RDM_READ_LINE) && req->actual > 0 && req->data[req->actual - 1] == '\n') {
-#ifdef TO_WINDOWS
-			if (req->actual > 1 && req->data[req->actual-2]== '\r') req->actual -= 2; // remove CRLF from tail
-#else
-			req->actual -= 1; // remove LF from tail
-#endif
-		}
-
-		// Convert to string or block of strings.
-		args = Find_Refines(ds, ALL_READ_REFS);
-		if (args & (AM_READ_STRING | AM_READ_LINES)) {
-			ser = Decode_UTF_String(req->data, req->actual, -1, TRUE, &req->error);
-			if (!ser) return R_NONE;
-			Set_String(ds, ser);
-			if (args & AM_READ_LINES) Set_Block(ds, Split_Lines(ds));
-		} else {
-			Set_Binary(ds, Copy_Bytes(req->data, req->actual));
-		}
-		return R_RET;
+		return Read_Console(ds, port, req);
 
 	case A_WRITE:
 		// Always the console itself, not system/ports/output: writing to
@@ -283,6 +345,7 @@ static REBOOL Query_Console_Field(REBVAL *port, REBVAL *word, REBVAL *ret, void 
 			SET_INTEGER(D_ARG(2), req->error);
 			Trap1(RE_PROTOCOL, D_ARG(2));
 		}
+		req->console.length += Console_Rest(port);
 		Query_Fields(port_value, arg, spec, Query_Console_Field, req, D_RET);
 		return R_RET;
 

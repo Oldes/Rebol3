@@ -455,4 +455,45 @@ unless all [
 	delete %tmp-output.r3
 ===end-group===
 
+===start-group=== "Partial read of the standard input"
+	run-input: func [code input /local out][
+		;; using a file, because the code contains spaces and quotes
+		write %tmp-input.r3 join {Rebol [] in: system/ports/input } code
+		out: copy #{}
+		call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-input.r3] input out
+		transcode/one out
+	]
+	--test-- "read/part"
+		code: {probe reduce [read/part in 2 read/part in 2 read/part in 2 read/part in 2]}
+		--assert [#{6162} #{6364} #{6566} #{}]   == run-input code "abcdef"
+		--assert [#{6162} #{6364} #{6566} #{0A}] == run-input code "abcdef^/"
+		--assert [#{6162} #{0A63} #{640A} #{}]   == run-input code "ab^/cd^/"
+	--test-- "empty line is not the end of input"
+		--assert [#{0A} #{}] == run-input {probe reduce [read/part in 2 read/part in 2]} "^/"
+	--test-- "all bytes are preserved"
+		--assert [#{1B} #{00FF} #{1B}] == run-input {probe reduce [read/part in 1 read/part in 2 read/part in 9]} #{1B00FF1B}
+	--test-- "read without /part continues"
+		;; new-line at tail is removed there as before
+		--assert [#{61} #{62} #{0A6364} #{}] == run-input
+			{probe reduce [read/part in 1 read/part in 1 read in read in]}
+			either posix-host? ["ab^/cd^/"]["ab^/cd^M^/"]
+	--test-- "read/part/string"
+		--assert ["ač" "🙂" "b" ""] == run-input {probe collect [loop 4 [keep read/part/string in 3]]} to binary! "ač🙂b"
+	--test-- "zero length"
+		--assert [#{} #{6162}] == run-input {probe reduce [read/part in 0 read/part in 9]} "ab"
+	--test-- "query length"
+		--assert [4 2] == run-input {read/part in 2 n: query in 'length read/part in 2 probe reduce [n query in 'length]} "abcdef"
+	--test-- "invalid use"
+		--assert [#(true) #(true)] == run-input {probe reduce [error? try [read/part in -1] error? try [read/part/lines in 1]]} "ab"
+	--test-- "large input"
+		bin: append/dup copy #{} #{0102030405060A0D} 10000 ;; 80kB
+		--assert (checksum bin 'sha1) == run-input {
+			bin: copy #{} while [not empty? b: read/part in 1000][if 1000 < length? b [quit] append bin b]
+			probe checksum bin 'sha1
+		} bin
+	--test-- "INPUT after a partial read"
+		--assert [#{61} "bc"] == run-input {probe reduce [read/part in 1 input]} either posix-host? ["abc^/"]["abc^M^/"]
+	delete %tmp-input.r3
+===end-group===
+
 ~~~end-file~~~
