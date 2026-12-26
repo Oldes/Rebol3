@@ -201,7 +201,9 @@ X*/	REBINT CRC_String(REBVAL *val)
 
 	if (len == UNKNOWN) len = LEN_BYTES(str);
 
-	hash = len + (REBYTE)LO_CASE(*str);
+	// Only folded chars may be used, because upper and lower case of a char may
+	// differ in its first byte or even in the number of bytes!
+	hash = 0;
 
 	for (; len > 0;) {
 		n = *str;

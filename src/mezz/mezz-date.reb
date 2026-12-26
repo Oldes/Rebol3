@@ -70,6 +70,18 @@ to-date: function/with [
 			 copy year:  1 4 numeric sp
 			 copy time: [1 2 numeric #":" 1 2 numeric opt [#":" 1 2 numeric]]
 			 to end
+			|
+			;; ISO-like date with a space before time (and optional zone)
+			 copy year:    4 numeric #"-"
+			 copy month: 1 2 numeric #"-"
+			 copy day:   1 2 numeric sp
+			 copy time: [1 2 numeric #":" 1 2 numeric opt [#":" 1 2 numeric opt [#"." some numeric]]]
+			 any sp
+			 opt [
+				  copy zone: [plus-minus 1 2 numeric opt #":" 2 numeric]
+				| #"Z" (zone: "+0")
+			 ]
+			 any sp end
 		]
 	][
 		value: to string! rejoin [day "-" month "-" year "/" time any [zone ""]]

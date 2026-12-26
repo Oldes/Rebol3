@@ -505,4 +505,18 @@ Rebol [
 		--assert not error? try [pp-o/x: 3]
 ===end-group===
 
+===start-group=== "Set-path on a protected binary"
+	--test-- "set-path on a protected binary is an error"
+		b: protect #{010203}
+		--assert all [error? e: try [b/1: 5]      e/id = 'protected]
+		--assert all [error? e: try [b/1: #"^(05)"] e/id = 'protected]
+		--assert b == #{010203}
+	--test-- "set-path with a char on binary"
+		;; same as POKE
+		b: #{010203}
+		--assert all [b/1: #"^(ff)"  b == #{FF0203}]
+		--assert all [error? e: try [b/1: #"č"] e/id = 'out-of-range]
+		--assert b == #{FF0203}
+===end-group===
+
 ~~~end-file~~~

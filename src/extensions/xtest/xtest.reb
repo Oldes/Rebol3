@@ -348,6 +348,10 @@ mezzanine: [
 			[i = echo i]
 			[loop 1 [i = echo i]]
 
+			;; https://github.com/Oldes/Rebol3/issues/2765
+			[map? echo make map! []]
+			[m: make map! [a 1]  same? m echo m]
+
 			;; https://github.com/Oldes/Rebol-issues/issues/2536
 			[same? s echo s]
 

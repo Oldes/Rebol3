@@ -398,9 +398,9 @@ static REBYTE arg_to_byte(REBVAL* val) {
 	Set_Block_Index(D_RET, blk, D_REF(3) ? 0 : VAL_INDEX(arg));
 
 	if (rel)
-		Bind_Stack_Block(frame, blk); //!! needs deep
+		Bind_Stack_Block(frame, blk, VAL_INDEX(D_RET)); //!! needs deep
 	else
-		Bind_Block(frame, BLK_HEAD(blk), flags);
+		Bind_Block(frame, BLK_SKIP(blk, VAL_INDEX(D_RET)), flags);
 
 	return R_RET;
 }

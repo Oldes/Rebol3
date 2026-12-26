@@ -172,6 +172,14 @@ gen: func [spec [block!]][make-workflow spec]
 		--assert did find yml {- id: up^/      uses: actions/upload-artifact@v6^/}
 		--assert did find yml {- name: R^/      id: r^/      if: always()^/      run: echo^/}
 		--assert did find yml {- name: Cache foo install^/      id: bar^/}
+	--test-- "env modifier"
+		yml: gen append copy base [steps: [
+			test %t.r3 env [A: "${{ secrets.A }}" B: "b"] only linux
+			run "R" "echo" if "always()" env [C: "c"] only linux
+		]]
+		--assert did find yml {- name: "[TEST] t.r3"^/      env:^/        A: ${{ secrets.A }}^/        B: b^/      run: ./siskin --script t.r3^/}
+		--assert did find yml {- name: R^/      if: always()^/      env:^/        C: c^/      run: echo^/}
+		--assert error? try [gen append copy base [steps: [run "R" "echo" env "x"]]]
 	--test-- "ids must be lit-words or refs"
 		--assert string? gen append copy base [steps: [cache 'foo run "R" "echo" id 'r]]
 		--assert error? try [gen append copy base [steps: [cache foo]]]

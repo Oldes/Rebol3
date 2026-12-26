@@ -1431,4 +1431,24 @@ if not error? try [str: to string! #{A032}][
 
 ===end-group===
 
+===start-group=== "REMOVE of an empty match"
+	;@@ https://github.com/Oldes/Rebol3/issues/2441
+	--test-- "any/some with remove at the end"
+		;; these were infinite loops
+		--assert parse [] [any [remove [end]]]
+		--assert parse "" [any [remove [end]]]
+		--assert parse "" [some [remove [any space]]]
+		--assert parse [1 2] [any [remove [end] | skip]]
+	--test-- "remove trailing spaces"
+		--assert all [
+			parse s: "a b  " [any [remove [any space end] | skip]]
+			s == "a b"
+		]
+	--test-- "remove of a real match still advances"
+		--assert all [
+			parse s: "aaa" [any [remove "a"]]
+			s == ""
+		]
+===end-group===
+
 ~~~end-file~~~

@@ -338,8 +338,8 @@ FORCE_INLINE
 		len = VAL_TAIL(val) - VAL_INDEX(val);
 		if (IS_UTF8_SERIES(VAL_SERIES(val))) {
 			REBLEN bytes = len;
-			for (count = 0; bytes > 0; bin++, count++) {
-				// UTF8_Decode_Codepoint modifies bin and bytes
+			for (count = 0; bytes > 0; count++) {
+				// UTF8_Decode_Codepoint moves bin after the char and updates bytes
 				Hash_Codepoint(UTF8_Decode_Codepoint(&bin, &bytes), &hash, &acc, &n);
 			}
 		}
@@ -400,7 +400,7 @@ FORCE_INLINE
 	if (len == UNKNOWN) len = LEN_BYTES(str);
 	bytes = len;
 
-	for (; bytes > 0; str++) {
+	while (bytes > 0) {
 		ch = UTF8_Decode_Codepoint(&str, &bytes); // mods str, ulen
 		if (!ch) Trap0(RE_INVALID_CHARS);
 		if (ch < UNICODE_CASES) ch = LO_CASE(ch);
@@ -435,12 +435,15 @@ FORCE_INLINE
 
 /***********************************************************************
 **
-*/	REBSER* Hash_Block(REBVAL* block, REBCNT cased)
+*/	REBSER* Hash_Block(REBVAL* block, REBCNT wide, REBCNT cased)
 /*
-**		Hash ALL values of a block. Return hash array series.
+**		Hash all keys of a block. Return hash array series.
 **		Used for SET logic (unique, union, etc.)
 **
-**		Note: hash array contents (indexes) are 1-based!
+**		wide: width of a record (its first value is the key)
+**
+**		Note: hash array contents (record numbers from the series head)
+**		are 1-based! The block's index must be a multiple of the width.
 **
 ***********************************************************************/
 {
@@ -454,8 +457,8 @@ FORCE_INLINE
 	hser = Make_Hash_Array(VAL_LEN(block));
 	hashes = (REBCNT*)hser->data;
 
-	for (n = VAL_INDEX(block); n < series->tail; n++) {
-		key = Find_Key(series, hser, BLK_SKIP(series, n), 1, cased, 0);
+	for (n = VAL_INDEX(block) / wide; n * wide < series->tail; n++) {
+		key = Find_Key(series, hser, BLK_SKIP(series, n * wide), wide, cased, 0);
 		hashes[key] = n + 1;
 	}
 

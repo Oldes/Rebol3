@@ -246,7 +246,7 @@ enum loop_each_mode {
 	REBINT idx;
 	REBINT inc = 1;
 	REBCNT type;
-	REBINT o_var;
+	REBVAL start;
 	REBVAL *res;
 
 	var = Get_Var(D_ARG(1));
@@ -254,7 +254,9 @@ enum loop_each_mode {
 	if (!ANY_SERIES(var)) Trap_Arg(var);
 
 	// Save the starting var value:
-	*D_ARG(1) = *var;
+	// (the word stays in its argument, because the body may move the data stack
+	// or the word's context, so var must be resolved again after each evaluation)
+	start = *var;
 
 	SET_NONE(D_RET);
 
@@ -263,6 +265,8 @@ enum loop_each_mode {
 	type = VAL_TYPE(var);
 	body = VAL_SERIES(D_ARG(mode+2));
 	bodi = VAL_INDEX(D_ARG(mode+2));
+
+	SAVE_SERIES(VAL_SERIES(&start)); // the body may assign a different series to the word
 
 	if (IS_UTF8_STRING(var)) {
 		// Starting location when past end with negative skip:
@@ -280,11 +284,11 @@ enum loop_each_mode {
 				VAL_INDEX(var) = idx;
 			}
 			//----------------------------------------------------
-			o_var = DS_OFFSET(var);
-			res = Do_Blk(body, bodi); // may move the data stack
-			DS_REBASE(var, o_var);
+			res = Do_Blk(body, bodi); // may move the data stack or the context
+			var = Get_Var(DS_ARG(1));
 			if (THROWN(res)) {	// Break, throw, continue, error.
 				if (Check_Error(res) >= 0) {
+					UNSAVE_SERIES(VAL_SERIES(&start));
 					*DS_RETURN = *DS_NEXT; // use thrown result as a return
 					return R_RET; // does not reset series position
 				}
@@ -294,7 +298,7 @@ enum loop_each_mode {
 			if (VAL_TYPE(var) != type) Trap_Arg(var);
 			//----------------------------------------------------
 cont_utf8:
-			VAL_INDEX(var) = UTF8_Skip(dat, VAL_INDEX(var), inc);
+			VAL_INDEX(var) = UTF8_Skip(VAL_SERIES(var), VAL_INDEX(var), inc);
 		}
 	} else {
 		// Starting location when past end with negative skip:
@@ -312,11 +316,11 @@ cont_utf8:
 				VAL_INDEX(var) = idx;
 			}
 			//----------------------------------------------------
-			o_var = DS_OFFSET(var);
-			res = Do_Blk(body, bodi); // may move the data stack
-			DS_REBASE(var, o_var);
+			res = Do_Blk(body, bodi); // may move the data stack or the context
+			var = Get_Var(DS_ARG(1));
 			if (THROWN(res)) {	// Break, throw, continue, error.
 				if (Check_Error(res) >= 0) {
+					UNSAVE_SERIES(VAL_SERIES(&start));
 					*DS_RETURN = *DS_NEXT; // use thrown result as a return
 					return R_RET; // does not reset series position
 				}
@@ -333,7 +337,8 @@ cont_utf8:
 		}
 	}
 
-	*var = *DS_ARG(1); // restores starting value position
+	UNSAVE_SERIES(VAL_SERIES(&start));
+	*var = start; // restores starting value position
 	return R_RET;
 }
 
@@ -581,7 +586,10 @@ skip_hidden: ;
 	// Finish up:
 	if (mode == LM_REMOVE) {
 		// Remove hole (updates tail):
-		if (windex < index) Remove_Series(series, windex, index - windex);
+		if (windex < index) {
+			Remove_Series(series, windex, index - windex);
+			if (IS_IMAGE(value)) Reset_Height(value);
+		}
 		if (err >= 2) return R_TOS1;  // BREAK/RETURN value, or RETURN/EXIT/THROW unwind
 		if (return_count) {
 			if (IS_UTF8_SERIES(series)) {

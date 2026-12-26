@@ -480,4 +480,19 @@ expand-once: does [if armed [armed: false expand-stack]]
 		--assert 8064 > stack/limit 0
 ===end-group===
 
+===start-group=== "STACK inside of a function called using DO"
+	;@@ https://github.com/Oldes/Rebol3/issues/1070
+	--test-- "stack/args"
+		f: func [a][stack/args 1]
+		--assert [1] = f 1
+		--assert [1] = do :f 1
+		--assert [1] = apply :f [1]
+	--test-- "stack/func"
+		f: func [a][stack/func 1]
+		g: f 1
+		--assert same? :f :g
+		g: do :f 1
+		--assert same? :f :g
+===end-group===
+
 ~~~end-file~~~

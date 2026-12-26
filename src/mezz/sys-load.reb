@@ -224,6 +224,50 @@ import-words: function [
 	]
 ]
 
+protect/deep in system/catalog 'public-keys
+
+verify-signature: function [
+	"Returns TRUE if data are signed by any of the trusted keys (ECDSA secp256r1, SHA-256)."
+
+	data [binary!]
+
+	signatures [block!]
+	"[key-id signature ...] (key-id is SHA-256 of the public key)"
+
+	/keys
+	"Use other keys than system/catalog/public-keys"
+
+	trusted [block!]
+	"[key-id public-key ...]"
+][
+	unless find system/catalog/elliptic-curves 'secp256r1 [
+		; An error, because FALSE would be confused with a wrong signature
+		fail "Signatures cannot be verified by this Rebol (no ECDSA)"
+	]
+
+	trusted: any [
+		trusted
+		system/catalog/public-keys
+	]
+
+	hash: checksum data 'sha256
+
+	foreach [id signature] signatures [
+		if all [
+			binary? :id
+			binary? :signature
+			key: find/skip trusted id 2
+			attempt [
+				ecdsa/verify/curve key/2 hash signature 'secp256r1
+			]
+		][
+			return true
+		]
+	]
+
+	false
+]
+
 load-header: function/with [
 	"Loads script header object and body binary (not loaded)."
 

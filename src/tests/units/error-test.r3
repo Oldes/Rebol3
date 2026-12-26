@@ -236,5 +236,16 @@ Rebol [
 
 ===end-group===
 
+===start-group=== "GC after an error"
+	--test-- "error in the MAKE ERROR! block does not disable GC"
+		;; the block is evaluated with disabled GC and the counter was not restored
+		--assert error? try [make error! [code: 1 / 0]]
+		recycle
+		count: stats
+		x: make string! 5000000
+		x: none
+		recycle
+		--assert 1000000 > (stats - count)
+===end-group===
 
 ~~~end-file~~~

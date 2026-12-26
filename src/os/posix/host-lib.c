@@ -753,6 +753,57 @@ RL_LIB *RL; // Link back to reb-lib from embedded extensions (like for now: host
 
 /***********************************************************************
 **
+*/	OS_API REBYTE* OS_Read_Link(const REBCHR *path)
+/*
+**		Returns UTF-8 encoded target of a symbolic link, as it is stored
+**		in the link (it may be relative to the link's directory).
+**		Returns NULL when the path is not a symbolic link.
+**
+**		The result must be released using OS_Free.
+**
+***********************************************************************/
+{
+	char    link[PATH_MAX];
+	REBYTE *result;
+	ssize_t size;
+	size_t  len = strlen(path);
+
+	if (len == 0 || len >= PATH_MAX) return NULL;
+
+	// With a slash at tail, the target would be used instead of the link:
+	memcpy(link, path, len + 1);
+	while (len > 1 && link[len - 1] == '/') link[--len] = 0;
+
+	if (!(result = OS_Make(PATH_MAX + 1))) return NULL;
+	size = readlink(link, (char*)result, PATH_MAX);
+	if (size <= 0) {
+		OS_Free(result);
+		return NULL;
+	}
+	result[size] = 0;
+	return result;
+}
+
+
+/***********************************************************************
+**
+*/	OS_API REBOOL OS_Get_File_Id(const REBCHR *path, u64 *device, u64 *inode)
+/*
+**		Get numbers which identify the file (or directory) on this system.
+**		Symbolic links are followed. Returns FALSE on error.
+**
+***********************************************************************/
+{
+	struct stat info;
+	if (stat(path, &info) != 0) return FALSE;
+	*device = (u64)info.st_dev;
+	*inode  = (u64)info.st_ino;
+	return TRUE;
+}
+
+
+/***********************************************************************
+**
 */	OS_API void OS_File_Time(I64 *time, REBOL_DAT *dat)
 /*
 **		Convert file time to REBOL date/time format.

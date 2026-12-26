@@ -287,7 +287,8 @@ create:
 		}
 		SET_NONE(data);
 		Init_Dir_Path(dir, path, -1, POL_READ);
-		if (OS_Do_Device(dir, RDC_QUERY) < 0) return R_NONE;
+		// (link is available also when its target does not exist)
+		if (!Is_Link_Field(D_ARG(ARG_QUERY_FIELD)) && OS_Do_Device(dir, RDC_QUERY) < 0) return R_NONE;
 		Ret_Query_File(port, dir, D_RET, D_ARG(ARG_QUERY_FIELD));
 		break;
 

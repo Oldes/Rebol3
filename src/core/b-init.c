@@ -1111,6 +1111,7 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 	Init_Main_Args(rargs);
 	Init_Ports();
    	Init_Bincode();
+   	Init_Host();
 	Init_Codecs();
 	Init_Errors(&Boot_Block->errors); // Needs system/standard/error object
 	PG_Boot_Phase = BOOT_ERRORS;
@@ -1200,7 +1201,7 @@ static void Set_Option_File(REBCNT field, REBYTE* src, REBOOL dir )
 #endif
 		Dispose_Compression();
 		Dispose_Handles();
-#ifdef INCLUDE_MBEDTLS
+#ifdef INCLUDE_CRYPTOGRAPHY
 		Dispose_Ciphers();
 #endif
 		Dispose_Checksums();

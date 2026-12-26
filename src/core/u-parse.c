@@ -1654,8 +1654,9 @@ do_remove:
 					if (count) {
 						if (IS_PROTECT_SERIES(series)) Trap0(RE_PROTECTED);
 						Remove_Series(series, begin, count);
+						// Nothing removed is not an advance (it would loop forever):
+						SET_FLAG(parse->flags, PF_ADVANCE);
 					}
-					SET_FLAG(parse->flags, PF_ADVANCE);
 					index = begin;
 				}
 				if (flags & (1<<PF_INSERT | 1<<PF_CHANGE)) {

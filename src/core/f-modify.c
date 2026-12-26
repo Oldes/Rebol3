@@ -115,7 +115,9 @@
 **		dst_idx:	position (in bytes)
 **		src_val:	source
 **		flags:		AN_PART
-**		dst_len:	length to remove (in bytes)
+**		dst_len:	length to remove (in bytes); for INSERT and APPEND with
+**					AN_PART it is the length of the source to insert (in bytes,
+**					or in chars when the source value must be formed)
 **		dups:		dup count
 **
 **		return: new dst_idx
@@ -183,6 +185,9 @@
 	// Use either new src or the one that was passed:
 	if (src_ser) {
 		src_len = SERIES_TAIL(src_ser);
+		// When the source was formed, /PART is still in chars (not in bytes):
+		if (action != A_CHANGE && GET_FLAG(flags, AN_PART) && !GET_FLAG(flags, AN_SERIES))
+			dst_len = UTF8_Bytes_For_Char_Count(BIN_HEAD(src_ser), src_len, dst_len);
 	}
 	else {
 		src_ser = VAL_SERIES(src_val);

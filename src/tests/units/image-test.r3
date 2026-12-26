@@ -926,6 +926,26 @@ if any-function? :remap [
 
 ===end-group===
 
+===start-group=== "REMOVE-EACH on image"
+	;@@ https://github.com/Oldes/Rebol3/issues/1194
+	--test-- "remove-each updates the image size"
+		img: make image! 3x4
+		x: 0
+		remove-each pixel img [zero? (++ x) % 2]
+		--assert 6 == length? img
+		--assert 3x2 == img/size
+	--test-- "keep-each updates the image size"
+		img: make image! 3x4
+		x: 0
+		keep-each pixel img [3 > ++ x]
+		--assert 3 == length? img
+		--assert 3x1 == img/size
+	--test-- "remove-each of all pixels"
+		img: make image! 3x4
+		remove-each pixel img [true]
+		--assert 0 == length? img
+		--assert 3x0 == img/size
+===end-group===
 
 ~~~end-file~~~
 

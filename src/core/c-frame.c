@@ -457,7 +457,11 @@
 			VAL_WORD_FRAME(val) = 0;
 			VAL_WORD_SYM(val) = VAL_WORD_SYM(block);
 		}
-		else if (ANY_EVAL_BLOCK(block) && (modes & BIND_DEEP))
+		else if ((modes & BIND_DEEP) && (
+			ANY_EVAL_BLOCK(block)
+			// set-words may be also in parens inside of a path, like: a/(b: 1)
+			|| (ANY_PATH(block) && !(modes & BIND_ALL))
+		))
 			Collect_Simple_Words(VAL_BLK_DATA(block), modes, type);
 	}
 }
@@ -1041,7 +1045,7 @@
 
 /***********************************************************************
 **
-*/  static void Bind_Relative_Words(REBSER *frame, REBSER *block)
+*/  static void Bind_Relative_Words(REBSER *frame, REBSER *block, REBCNT index)
 /*
 **      Recursive function for relative function word binding.
 **
@@ -1050,7 +1054,7 @@
 **
 ***********************************************************************/
 {
-	REBVAL *value = BLK_HEAD(block);
+	REBVAL *value = BLK_SKIP(block, index);
 	REBINT n;
 
 	for (; NOT_END(value); value++) {
@@ -1063,14 +1067,14 @@
 			}
 		}
 		else if (ANY_BLOCK_OR_MAP(value))
-			Bind_Relative_Words(frame, VAL_SERIES(value));
+			Bind_Relative_Words(frame, VAL_SERIES(value), 0);
 	}
 }
 
 
 /***********************************************************************
 **
-*/  void Bind_Relative(REBSER *words, REBSER *frame, REBSER *block)
+*/  void Bind_Relative(REBSER *words, REBSER *frame, REBSER *block, REBCNT start)
 /*
 **      Bind the words of a function block to a stack frame.
 **      To indicate the relative nature of the index, it is set to
@@ -1079,6 +1083,7 @@
 **		words: VAL_FUNC_ARGS(func)
 **		frame: VAL_FUNC_ARGS(func)
 **		block: block to bind
+**		start: position in the block where to start
 **
 ***********************************************************************/
 {
@@ -1096,7 +1101,7 @@
 	for (index = 1; NOT_END(args); args++, index++)
 		binds[VAL_BIND_CANON(args)] = -index;
 
-	Bind_Relative_Words(frame, block);
+	Bind_Relative_Words(frame, block, start);
 
 	// Reset binding table:
 	for (args = BLK_SKIP(words, 1); NOT_END(args); args++)
@@ -1108,11 +1113,11 @@
 
 /***********************************************************************
 **
-*/  void Bind_Stack_Block(REBSER *frame, REBSER *block)
+*/  void Bind_Stack_Block(REBSER *frame, REBSER *block, REBCNT index)
 /*
 ***********************************************************************/
 {
-	Bind_Relative(frame, frame, block);
+	Bind_Relative(frame, frame, block, index);
 }
 
 

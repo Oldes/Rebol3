@@ -314,10 +314,10 @@
 		c1 = UTF8_Decode_Codepoint(&s1, &l1);
 		c2 = UTF8_Decode_Codepoint(&s2, &l2);
 		if (c1 != c2) {
-			if (c1 >= UNICODE_CASES || c2 >= UNICODE_CASES ||
-				LO_CASE(c1) != LO_CASE(c2)) {
-				return (LO_CASE(c1) > LO_CASE(c2)) ? -1 : -3;
-			}
+			// (chars may be outside of the case table; invalid ones are negative)
+			REBCNT f1 = (REBCNT)LO_CASE_SAFE(c1);
+			REBCNT f2 = (REBCNT)LO_CASE_SAFE(c2);
+			if (f1 != f2) return (f1 > f2) ? -1 : -3;
 			if (!result) result = (c1 > c2) ? 3 : 1;
 		}
 	}

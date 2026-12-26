@@ -865,7 +865,12 @@ Rebol [
 			system/state/last-error/arg1 = 1
 			system/state/last-error/arg2 = 'foo
 		]
-
+	
+	--test-- "try/with when the stack is expanded in the block"
+		spec: copy [n /local]
+		repeat i 200 [append spec to word! ajoin ["v" i]]
+		f: func spec [if n > 0 [f n - 1] n]
+		--assert 1000 = try/with [f 1000] func [error][error]
 ===end-group===
 
 
@@ -1335,6 +1340,43 @@ Rebol [
 		    ]
 		]
 		dyn-ref-12-obj/bar
+===end-group===
+
+===start-group=== "BIND of a block with an index"
+	;@@ https://github.com/Oldes/Rebol3/issues/2257
+	--test-- "values before the index are not bound"
+		w1: 'a
+		w2: use [a]['a]
+		bind next block: [a a] w2
+		--assert same? w1 block/1
+		--assert same? w2 block/2
+	--test-- "bind/copy with an index"
+		block: [a a]
+		new: bind/copy next block w2
+		--assert 1 == length? head new
+		--assert same? w2 new/1
+		--assert same? w1 block/2
+	--test-- "bind to a function's context with an index"
+		f: func [a /local block][
+			block: copy [x x]
+			block/1: block/2: w1
+			bind next block 'a
+			reduce block
+		]
+		a: 1
+		--assert [1 2] == f 2
+===end-group===
+
+===start-group=== "FOR with a modified loop variable"
+	;@@ https://github.com/Oldes/Rebol3/issues/2166
+	--test-- "same start and end values"
+		out: copy []
+		for i 1 1 1 [append out i  if 5 < length? out [break]  i: i + 1]
+		--assert out = [1] ;; it was an infinite loop
+	--test-- "different start and end values"
+		out: copy []
+		for i 1 2 1 [append out i  if 5 < length? out [break]  i: i + 1]
+		--assert out = [1]
 ===end-group===
 
 ~~~end-file~~~

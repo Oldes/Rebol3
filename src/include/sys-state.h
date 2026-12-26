@@ -32,6 +32,7 @@ typedef struct {		// State variables to save
 	REBINT	dsp;
 	REBINT	dsf;
 	REBINT	hold_tail;	// Tail for GC_Protect
+	REBCNT	gc_disabled; // GC_Disabled counter
 	REBSER	*error;
 	jmp_buf cpu_state;
 } REBOL_STATE;
@@ -43,6 +44,7 @@ typedef struct {		// State variables to save
 		(s).dsp = DSP;\
 		(s).dsf = DSF;\
 		(s).hold_tail = GC_Protect->tail;\
+		(s).gc_disabled = GC_Disabled;\
 		(s).error = 0;\
 	} while(0)
 
@@ -51,6 +53,7 @@ typedef struct {		// State variables to save
 		DSP = (s).dsp;\
 		DSF = (s).dsf;\
 		GC_Protect->tail = (s).hold_tail;\
+		GC_Disabled = (s).gc_disabled;\
 	} while (0)
 
 // Do not restore prior state:

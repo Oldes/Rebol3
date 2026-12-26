@@ -370,4 +370,96 @@ if find [Linux macOS] system/platform [
 	delete f
 ===end-group===
 
+===start-group=== "DIR?/CHECK"
+	;@@ https://github.com/Oldes/Rebol3/issues/2790
+	--test-- "dir?/check on a not existing directory"
+		--assert not dir?/check %this-dir-does-not-exist/
+		--assert not dir?/check %this-dir-does-not-exist
+		--assert dir? %this-dir-does-not-exist/  ;; without the check
+	--test-- "dir?/check on an existing directory"
+		--assert dir?/check %files/
+		--assert dir?/check %files
+		--assert not dir?/check %file-test.r3
+	--test-- "make-dir still works"
+		--assert not error? try [make-dir %tmp-2790/]
+		--assert dir?/check %tmp-2790/
+		try [delete %tmp-2790/]
+		--assert not dir?/check %tmp-2790/
+===end-group===
+
+===start-group=== "File names starting with dots"
+	--test-- "to-local-file/full"
+		;; %..abc was converted to a.abc
+		dir: to-local-file/full %./
+		foreach file [%..abc %...abc %.abc %..a %... %.. %a..b %..č] [
+			unless file = %.. [
+				--assert (join dir to string! file) == to-local-file/full file
+			]
+		]
+	--test-- "write and read"
+		make-dir %tmp-dots/
+		write %tmp-dots/..abc "two dots"
+		--assert [%..abc] == read %tmp-dots/
+		--assert "two dots" == read/string %tmp-dots/..abc
+		--assert did exists? %tmp-dots/..abc
+		delete %tmp-dots/..abc
+		--assert [] == read %tmp-dots/
+		delete %tmp-dots/
+	--test-- "parent directory"
+		--assert (to-local-file/full %./) == to-local-file/full %files/../
+===end-group===
+
+===start-group=== "QUERY file identity and links"
+	--test-- "device and inode"
+		write %tmp-id-a "a"
+		write %tmp-id-b "b"
+		--assert integer? query %tmp-id-a 'device
+		--assert integer? query %tmp-id-a 'inode
+		--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-a [:device :inode]
+		--assert (query %tmp-id-a [:device :inode]) <> query %tmp-id-b [:device :inode]
+		--assert (query %tmp-id-a [:device :inode]) == query %./files/../tmp-id-a [:device :inode]
+		--assert (query %files [:device :inode]) == query %files/ [:device :inode]
+	--test-- "of an opened port"
+		p: open/read %tmp-id-a
+		--assert (query p 'inode) == query %tmp-id-a 'inode
+		--assert none? query p 'link
+		close p
+	--test-- "not a link"
+		--assert none? query %tmp-id-a 'link
+		--assert none? query %files/ 'link
+		--assert none? query %this-does-not-exist 'link
+		--assert none? query %this-does-not-exist/ 'link
+		--assert none? query %this-does-not-exist 'inode
+	--test-- "all fields"
+		o: query %tmp-id-a object!
+		--assert o/inode == query %tmp-id-a 'inode
+		--assert none? o/link
+	if system/platform <> 'Windows [
+		--test-- "hard link"
+			call/shell/wait "ln -f tmp-id-a tmp-id-hard"
+			--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-hard [:device :inode]
+			--assert none? query %tmp-id-hard 'link
+		--test-- "symbolic link to a file"
+			call/shell/wait "ln -sfn tmp-id-a tmp-id-sym"
+			--assert %tmp-id-a == query %tmp-id-sym 'link
+			--assert 'file == query %tmp-id-sym 'type
+			--assert [link: %tmp-id-a type: file] == query %tmp-id-sym [link type]
+			--assert (query %tmp-id-a [:device :inode]) == query %tmp-id-sym [:device :inode]
+		--test-- "symbolic link to a directory"
+			call/shell/wait "ln -sfn files tmp-id-sym-dir"
+			--assert %files == query %tmp-id-sym-dir 'link
+			--assert %files == query %tmp-id-sym-dir/ 'link
+			--assert 'dir == query %tmp-id-sym-dir 'type
+		--test-- "symbolic link without a target"
+			call/shell/wait "ln -sfn tmp-id-none-č tmp-id-broken"
+			--assert %tmp-id-none-č == query %tmp-id-broken 'link
+			--assert none? query %tmp-id-broken 'type
+			call/shell/wait "ln -sfn tmp-id-loop tmp-id-loop"
+			--assert %tmp-id-loop == query %tmp-id-loop 'link
+		call/shell/wait "rm -f tmp-id-*"
+	]
+	try [delete %tmp-id-a]
+	try [delete %tmp-id-b]
+===end-group===
+
 ~~~end-file~~~

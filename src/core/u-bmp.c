@@ -175,7 +175,7 @@ void Map_Bytes(void *dstp, REBYTE **srcp, char *map) {
 			break;
 
 		case 's':
-			*((short *)dst) = *((short *)src);
+			memcpy(dst, src, sizeof(short)); // may be unaligned
 			dst += sizeof(short);
 			src += 2;
 			break;
@@ -185,7 +185,7 @@ void Map_Bytes(void *dstp, REBYTE **srcp, char *map) {
 				while(((REBUPT)dst)&3)
 					dst++;
 			}
-			*((REBCNT *)dst) = *((REBCNT *)src);
+			memcpy(dst, src, sizeof(REBCNT)); // may be unaligned
 			dst += sizeof(REBCNT);
 			src += 4;
 			break;
@@ -232,7 +232,7 @@ void Unmap_Bytes(void *srcp, REBYTE **dstp, char *map) {
 			break;
 
 		case 's':
-			*((short *)dst) = *((short *)src);
+			memcpy(dst, src, sizeof(short)); // may be unaligned
 			src += sizeof(short);
 			dst += 2;
 			break;
@@ -242,7 +242,7 @@ void Unmap_Bytes(void *srcp, REBYTE **dstp, char *map) {
 				while(((REBUPT)src)&3)
 					src++;
 			}
-			*((REBCNT *)dst) = *((REBCNT *)src);
+			memcpy(dst, src, sizeof(REBCNT)); // may be unaligned
 			src += sizeof(REBCNT);
 			dst += 4;
 			break;

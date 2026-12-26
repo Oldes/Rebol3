@@ -287,7 +287,7 @@ segments:
 						for (; n > 0 && out[n] != OS_DIR_SEP; n--);
 						c = c ? 0 : OS_DIR_SEP; // add / if necessary
 					}
-					// fall through on invalid ..x combination:
+					else c = '.'; // name starting with .. (the second dot is copied below)
 				}
 				else {	// .a or . or ./
 					if (c == '/') {

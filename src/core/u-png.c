@@ -769,7 +769,7 @@ static void emitchunk(unsigned char **cpp,char *type,char *data,int length) {
 	}
 	currentidat->length=IDATLENGTH-zstream.avail_out;
 	deflateEnd(&zstream);
-	imgsize=8+(12+13)+(12+19)+(12+0);
+	imgsize=8+(12+13)+(12+14)+(12+0); // signature, IHDR, tEXt and IEND
 	currentidat=firstidat;
 	while(currentidat) {
 		imgsize+=12+currentidat->length;

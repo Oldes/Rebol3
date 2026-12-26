@@ -338,6 +338,9 @@ enum {
 #define LOOP(n) for (; n > 0; n--)
 #define	FOREACH(n, limit) for (n = 0; n < limit; n++)
 #define	FOR_BLK(b, v, t) for (v = VAL_BLK_DATA(b), t = VAL_BLK_TAIL(b); v != t; v++)
+// Used as the `cased` argument in Find_Key and Find_Block_Key:
+#define KEY_STRICT (1 << 6) // case sensitive and different word types are not equal
+
 #define	FOR_SER(b, v, i, s) for (; v = BLK_SKIP(b, i), i < SERIES_TAIL(b); i += skip)
 
 //#ifdef _DEBUG

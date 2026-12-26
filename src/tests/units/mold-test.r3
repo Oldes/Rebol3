@@ -895,4 +895,35 @@ Rebol [
 		--assert  "1.#NaN" == mold to percent! -1.#NaN
 ===end-group===
 
+===start-group=== "MOLD of a non-ASCII char"
+	--test-- "result is a valid Unicode string"
+		--assert 4 == length? mold #"Ψ"
+		--assert {#"Ψ"} == mold #"Ψ"
+		--assert {#"🙂"} == mold #"🙂"
+		--assert {[#"Ψ" #"a"]} == mold [#"Ψ" #"a"]
+		--assert did find mold #"Ψ" "Ψ"
+		--assert #{2322CEA822} == to binary! mold #"Ψ"
+	--test-- "escaped chars"
+		--assert {#"^^(80)"} == mold #"^(80)"
+		--assert 4 == length? mold #"^(A0)"
+===end-group===
+
+===start-group=== "MOLD/PART of a string with invalid UTF-8"
+	--test-- "invalid bytes are replaced"
+		;; it was an infinite loop (also when displayed in the console)
+		s: transcode/one #{2261FF6222}
+		--assert {"a^(FFFD)b"} == mold/part s 100
+		--assert {"a^(FFFD)} == mold/part s 3
+		s: transcode/one #{2261FFFF6222}
+		--assert {"a^(FFFD)^(FFFD)b"} == mold/part s 100
+		s: transcode/one #{2261FF22}
+		--assert {"a^(FFFD)"} == mold/part s 100
+		s: transcode/one #{2261CE22} ;; truncated
+		--assert {"a^(FFFD)"} == mold/part s 100
+		--assert {"č🙂"} == mold/part "č🙂" 100
+	--test-- "in a braced string"
+		s: join transcode/one #{2261FF6222} {"}
+		--assert "{a^(FFFD)b^"}" == mold/part s 100
+===end-group===
+
 ~~~end-file~~~

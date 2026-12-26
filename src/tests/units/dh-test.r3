@@ -168,10 +168,12 @@ foreach ecurve system/catalog/elliptic-curves [
 
 		;@@ https://github.com/Oldes/Rebol-issues/issues/2642
 		--assert all [
-			binary? sig: ecdsa k-Alice hash ;; /sign refine is mandatory...
-			signature != sig                ;; signatures are unique!
+			binary? sig: ecdsa k-Alice hash ;; /sign is the default action
+			signature = sig                 ;; deterministic (RFC 6979): same key and hash, same signature
 			ecdsa/verify k-Alice hash sig
 		]
+		;- a different hash must give a different signature
+		--assert signature != ecdsa/sign k-Alice checksum "other" 'sha256
 
 ]
 
@@ -179,9 +181,36 @@ foreach ecurve system/catalog/elliptic-curves [
 	--assert error? try [ecdh/init none 'foo]
 	--assert error? try [ecdh/init none 'sha256]
 
+===end-group===
 
 
+===start-group=== "ECDSA digest length"
+
+--test-- "ECDSA with a digest longer than the curve size"
+	k-Alice: ecdh/init none 'secp256r1
+	pub-Alice: ecdh/public k-Alice
+	foreach method [sha384 sha512] [
+		hash: checksum "message" method
+		--assert binary? signature: ecdsa/sign k-Alice hash
+		--assert ecdsa/verify k-Alice hash signature
+		--assert ecdsa/verify/curve pub-Alice hash signature 'secp256r1
+		;- only the leftmost 32 bytes are used with this curve
+		--assert ecdsa/verify k-Alice copy/part hash 32 signature
+		--assert false = ecdsa/verify k-Alice checksum "other" method signature
+	]
+
+--test-- "ECDSA with an invalid digest length"
+	hash: checksum "message" 'sha256
+	signature: ecdsa/sign k-Alice hash
+	long: append/dup copy #{} 0 65
+	--assert error? try [ecdsa/sign k-Alice long]
+	--assert error? try [ecdsa/sign k-Alice #{}]
+	--assert error? try [ecdsa/verify k-Alice long signature]
+	--assert error? try [ecdsa/verify k-Alice #{} signature]
+	--assert error? try [ecdsa/verify/curve pub-Alice long signature 'secp256r1]
+	--assert true? release k-Alice
 
 ===end-group===
+
 
 ~~~end-file~~~

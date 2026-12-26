@@ -742,4 +742,10 @@ foreach test sha1-tests [
 		--assert error? try [open checksum:no-such-sum]
 ===end-group===
 
+===start-group=== "CRC32 is not negative"
+	;@@ https://github.com/Oldes/Rebol3/issues/2524
+	--test-- "crc32 with the highest bit set"
+		--assert 0#E36C6162 = checksum #{AE} 'crc32
+===end-group===
+
 ~~~end-file~~~

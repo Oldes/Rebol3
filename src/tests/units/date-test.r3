@@ -457,4 +457,31 @@ Rebol [
 
 ===end-group===
 
+===start-group=== "TO-DATE with a space before time"
+	;@@ https://github.com/Oldes/Rebol3/issues/2906
+	--test-- "to-date yyyy-mm-dd hh:mm"
+		--assert 1-Feb-2015/2:30         == to-date "2015-02-01 2:30"
+		--assert 1-Feb-2015/2:30:15      == to-date "2015-02-01 02:30:15"
+		--assert 1-Feb-2015/2:30:15.5    == to-date "2015-02-01 02:30:15.5"
+		--assert 1-Feb-2015/2:30         == to-date #{323031352D30322D303120323A3330}
+	--test-- "to-date yyyy-mm-dd hh:mm with a zone"
+		--assert 1-Feb-2015/2:30:15+2:00 == to-date "2015-02-01 02:30:15+02:00"
+		--assert 1-Feb-2015/2:30:15-5:30 == to-date "2015-02-01 02:30:15 -0530"
+		--assert 1-Feb-2015/2:30:15+0:00 == to-date "2015-02-01 02:30:15Z"
+	--test-- "invalid input is still an error"
+		--assert error? try [to-date "2015-02-01 2:30 xx"]
+		--assert error? try [to-date "2015-22-01 2:30"]
+===end-group===
+
+===start-group=== "MAKE DATE! with a zone out of range"
+	;@@ https://github.com/Oldes/Rebol3/issues/1241
+	--test-- "the zone is not wrapped"
+		--assert all [error? e: try [make date! [1 2 2003 4:00 16:00]]  e/id = 'out-of-range]
+		--assert all [error? e: try [make date! [1 2 2003 4:00 -16:00]] e/id = 'out-of-range]
+		--assert all [error? e: try [make date! [1 2 2003 4:00 31:15]]  e/id = 'out-of-range]
+	--test-- "limits of MAKE DATE!"
+		--assert 1-Feb-2003/4:00+15:00 = make date! [1 2 2003 4:00 15:00]
+		--assert 1-Feb-2003/4:00-15:00 = make date! [1 2 2003 4:00 -15:00]
+===end-group===
+
 ~~~end-file~~~

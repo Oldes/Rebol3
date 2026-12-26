@@ -258,7 +258,7 @@
 	}
 
 	if ((type == REB_FUNCTION || type == REB_CLOSURE || type == REB_OP) && !IS_ACTION(def))
-		Bind_Relative(VAL_FUNC_ARGS(value), VAL_FUNC_ARGS(value), VAL_FUNC_BODY(value));
+		Bind_Relative(VAL_FUNC_ARGS(value), VAL_FUNC_ARGS(value), VAL_FUNC_BODY(value), 0);
 
 	return TRUE;
 }
@@ -302,7 +302,7 @@
 
 	// Rebind function words:
 	if (IS_FUNCTION(value) || IS_CLOSURE(value))
-		Bind_Relative(VAL_FUNC_ARGS(value), VAL_FUNC_ARGS(value), VAL_FUNC_BODY(value));
+		Bind_Relative(VAL_FUNC_ARGS(value), VAL_FUNC_ARGS(value), VAL_FUNC_BODY(value), 0);
 
 	return TRUE;
 }
