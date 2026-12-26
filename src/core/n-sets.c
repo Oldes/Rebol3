@@ -112,6 +112,8 @@ enum {
 			Align_Records(val1, skip);
 			if (val2) Align_Records(val2, skip);
 		}
+		// In a block, /case distinguishes also types of words:
+		if (cased && IS_BLOCK(val1)) cased = KEY_STRICT;
 		i = VAL_LEN(val1);
 		// Setup result block:
 		if (GET_FLAG(flags, SOP_BOTH)) i += VAL_LEN(val2);

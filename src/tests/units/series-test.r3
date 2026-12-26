@@ -3759,4 +3759,29 @@ try/with [
 		--assert (reduce [1 2 3 none 4 5]) == union/skip [1 2 3] [4 5] 2
 ===end-group===
 
+===start-group=== "Set functions with /CASE and word types"
+	;@@ https://github.com/Oldes/Rebol3/issues/2005
+	;@@ https://github.com/Oldes/Rebol3/issues/2545
+	--test-- "word types are different with /case"
+		--assert [:a a:]      == difference/case [:a] [a:]
+		--assert [a: a :a]    == unique/case [a: a :a a a:]
+		--assert [a :a]       == union/case [a] [:a]
+		--assert []           == intersect/case [a] [:a]
+		--assert [a]          == exclude/case [a] [:a]
+		--assert [a b 'a 'b]  == union/case [a b] ['a 'b]
+		--assert ['a 'b a b]  == difference/case ['a 'b] [a b]
+	--test-- "word types are the same without /case"
+		--assert []    == difference [:a] [a:]
+		--assert [a:]  == unique [a: a :a]
+		--assert [a b] == union [a b] ['a 'b]
+	--test-- "with hashed results"
+		a: copy []
+		repeat i 40 [append a to word! join "w" i]
+		b: collect [foreach w a [keep to set-word! w]]
+		--assert 80 == length? union/case a b
+		--assert 40 == length? union a b
+		--assert []  == intersect/case a b
+		--assert a   == exclude/case a b
+===end-group===
+
 ~~~end-file~~~

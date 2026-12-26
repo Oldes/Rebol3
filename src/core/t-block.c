@@ -233,6 +233,7 @@ static void No_Nones_Or_Logic(REBVAL *arg) {
 					VAL_WORD_SYM(key) == VAL_BIND_SYM(val) ||
 					(!cased && VAL_WORD_CANON(key) == VAL_BIND_CANON(val))
 				)
+				&& (!(cased & KEY_STRICT) || VAL_TYPE(key) == VAL_TYPE(val))
 			) {
 				return n;
 			}
