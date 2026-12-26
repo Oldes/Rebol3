@@ -25,7 +25,7 @@ rebol-cmd: func[cmd][
 ;; so they are skipped when this script is evaluated by another host (Siskin).
 unless all [
 	0 = rebol-cmd {--do "prin 42"}
-	(copy/part out-buffer 2) == "42"
+	out-buffer == "42"
 ][
 	--skip-- "CALL (system/options/boot does not take Rebol's command-line options)"
 	~~~end-file~~~
@@ -174,6 +174,24 @@ unless all [
 				to-local-file system/options/boot { --do "print 1"}
 			] out-buffer err-buffer none ;; no TTY, so it cannot wait on a security request
 			--assert out-buffer = "1^/"
+		]
+	--test-- "missing data folder is reported on stderr"
+		if find [Macintosh Linux] system/platform [
+			clear out-buffer
+			clear err-buffer
+			--assert 0 = call/shell/output/error/input rejoin [
+				{env -u HOME -u REBOL_HOME } to-local-file system/options/boot { -q --do "print 1"}
+			] out-buffer err-buffer none
+			--assert out-buffer = "1^/"
+			--assert did find err-buffer "Could not locate a data folder"
+			;; not possible to create the folder
+			clear out-buffer
+			clear err-buffer
+			--assert 0 = call/shell/output/error/input rejoin [
+				{env REBOL_HOME=/dev/null/x } to-local-file system/options/boot { -q --do "print 1"}
+			] out-buffer err-buffer none
+			--assert out-buffer = "1^/"
+			--assert did find err-buffer "Could not establish a data folder"
 		]
 	--test-- "NO_COLOR env variable"
 		;@@ https://no-color.org/

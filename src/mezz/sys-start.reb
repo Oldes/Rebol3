@@ -41,6 +41,15 @@ find-in-path: func [
     result
 ]
 
+log-start-error: func [
+	"INIT: Outputs an error message to stderr (stdout may be processed by a parent process)."
+	message [string! block!]
+][
+	modify system/ports/output 'error true
+	try [sys/log/error 'REBOL message]
+	modify system/ports/output 'error false
+]
+
 start: func [
 	"INIT: Completes the boot sequence. Loads extras, handles args, security, scripts."
 	/local tmp script-path script-args code ver name module options exports
@@ -144,11 +153,11 @@ start: func [
 			;; make-dir does own test if path already exists!
 			make-dir/deep data
 		][
-			sys/log/error 'REBOL ["Could not establish a data folder:" to-local-file data]
+			log-start-error ["Could not establish a data folder:" to-local-file data]
 		]
 	][
 		;; Log error if no valid data directory could be resolved
-		sys/log/error 'REBOL "Could not locate a data folder"
+		log-start-error "Could not locate a data folder"
 	]
 
 	;- 5. /modules - directory of extension module files
