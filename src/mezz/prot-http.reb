@@ -894,7 +894,7 @@ sys/make-scheme [
 				either binary [
 					if result/1 <> 206 [ ;= Partial
 						case/all [
-							seek  [result/3: at result/3 index  if part [length: length - index]]
+							seek  [result/3: skip result/3 index  if part [length: length - index]]
 							part  [clear skip result/3 length]
 						]
 					]

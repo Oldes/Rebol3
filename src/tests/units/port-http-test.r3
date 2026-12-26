@@ -63,11 +63,12 @@ httpbin: func [
 			foreach [key value] args [out/header/:key: value]
 			out/content: "{}"
 		)
-		| "/example" end (
+		| ["/example" | "/no-range"] end (
 			out/header/Content-Type: "text/html"
 			out/content: to binary! example-text
 			;; httpd does not support range requests
 			if all [
+				path = "/example"
 				range: select inp/header 'Range
 				parse range ["bytes=" copy first-byte to #"-" skip copy last-byte to end]
 			][
@@ -262,6 +263,14 @@ if network-test? "reading from remote servers" [
 		; when used /seek without /string, than result is always binary!
 		--assert #{3C21646F63747970652068746D6C3E} = read/seek/part url 0 15
 		--assert     #{646F63747970652068746D6C3E} = read/seek/part url 2 13
+	--test-- "read/seek/part when the server ignores ranges"
+		;; whole content is received, so it must be cut on the client's side
+		url: local "/no-range"
+		--assert "<!doctype html>" = read/part url 15
+		--assert   "doctype html>" = read/seek/part/string url 2 13
+		--assert #{3C21646F63747970652068746D6C3E} = read/seek/part url 0 15
+		--assert     #{646F63747970652068746D6C3E} = read/seek/part url 2 13
+		--assert (skip to binary! example-text 60) == read/seek url 60
 	--test-- "partial read is using a range request"
 		--assert all [
 			block? res: try [write/all local "/example" [GET [Range: "bytes=2-14"]]]
