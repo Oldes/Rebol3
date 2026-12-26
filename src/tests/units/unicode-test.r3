@@ -1210,4 +1210,34 @@ Rebol [
 		]
 ===end-group===
 
+===start-group=== "Case mapping of chars"
+	--test-- "Greek"
+		--assert "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ" == uppercase "αβγδεζηθικλμνξοπρστυφχψω"
+		--assert "αβγδεζηθικλμνξοπρστυφχψω" == lowercase "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"
+		--assert "^(0399)" == uppercase "^(03B9)" ;; it was U+0345
+		--assert "^(039C)" == uppercase "^(03BC)" ;; it was U+00B5
+	--test-- "chars which are not in a pair"
+		--assert "^(03A3)^(039C)" == uppercase "^(03C2)^(00B5)"
+		--assert "ΒΘΦΠΚΡΕ" == uppercase "ϐϑϕϖϰϱϵ"
+		--assert #"^(03A3)" == uppercase #"^(03C2)"
+		--assert #"ß" == lowercase #"ẞ"
+		--assert "ß" == uppercase "ß"
+	--test-- "lowercase does not change lowercase chars"
+		--assert "ςµϐſ" == lowercase "ςµϐſ"
+	--test-- "comparison is not affected"
+		--assert "ς" = "Σ"
+		--assert "ς" = "σ"
+		--assert "µ" = "μ"
+	--test-- "uppercase of all lowercase chars is reversible"
+		;; except the chars mentioned above
+		bad: copy []
+		for i 0#61 0#2DFF 1 [
+			c: to char! i
+			u: uppercase c
+			if all [c <> u  c == lowercase c  not find/case "ςµϐϑϕϖϰϱϵſẛι^(0345)^(1FBE)" c] [append bad c]
+			if all [c !== u  c !== lowercase u  not find/case "ςµϐϑϕϖϰϱϵſẛ^(0345)^(1FBE)" c  not all [i >= 0#1C80 i <= 0#1C87]] [append bad c]
+		]
+		--assert empty? bad
+===end-group===
+
 ~~~end-file~~~

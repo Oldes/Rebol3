@@ -779,6 +779,22 @@ static REBYTE seed_str[SEED_LEN] = {
 
 /***********************************************************************
 **
+*/	static REBCNT Case_Of_Char(REBCNT c, REBOOL upper)
+/*
+**		Uppercase or lowercase of the char. The table for lowercase is used
+**		also for comparisons, where for example U+03C2 (final sigma) is the
+**		same as U+03C3. Such a char is already a lowercase, so keep it.
+**
+***********************************************************************/
+{
+	if (c >= UNICODE_CASES) return c; // also when invalid
+	if (upper) return UP_CASE(c);
+	return (UP_CASE(c) == c) ? LO_CASE(c) : c;
+}
+
+
+/***********************************************************************
+**
 */  void Change_Case(REBVAL *ds, REBVAL *val, REBVAL *part, REBOOL upper)
 /*
 **      Common code for string case handling.
@@ -790,11 +806,7 @@ static REBYTE seed_str[SEED_LEN] = {
 	*D_RET = *val;
 
 	if (IS_CHAR(val)) {
-		REBINT c = VAL_CHAR(val);
-		if (c < UNICODE_CASES) {
-			c = upper ? UP_CASE(c) : LO_CASE(c);
-		}
-		VAL_CHAR(D_RET) = c;
+		VAL_CHAR(D_RET) = Case_Of_Char(VAL_CHAR(val), upper);
 		return;
 	}
 
@@ -814,7 +826,7 @@ static REBYTE seed_str[SEED_LEN] = {
 		while (bp < ep) {
 			c = UTF8_Decode_Codepoint(&bp, &len);
 			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
-				np += Encode_UTF8_Char(np, UP_CASE(c));
+				np += Encode_UTF8_Char(np, Case_Of_Char(c, TRUE));
 			}
 			else
 				np = (REBYTE *)bp;
@@ -824,7 +836,7 @@ static REBYTE seed_str[SEED_LEN] = {
 		while (bp < ep) {
 			c = UTF8_Decode_Codepoint(&bp, &len);
 			if ((REBCNT)c < UNICODE_CASES) { // negative when invalid
-				np += Encode_UTF8_Char(np, LO_CASE(c));
+				np += Encode_UTF8_Char(np, Case_Of_Char(c, FALSE));
 			}
 			else np = (REBYTE *)bp;
 		}
