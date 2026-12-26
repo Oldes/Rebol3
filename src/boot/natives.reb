@@ -920,9 +920,10 @@ call: native [
 	{Execute an external process.}
 	{Returns the process ID by default, or the exit code with /wait.}
 	command [any-string! block! file!] {
-		Command to execute. Use a string for shell-style commands (e.g. "ls -la"),
+		Command to execute. Use a string with /shell for shell-style commands (e.g. "ls -la"),
 		a block for pre-split argument lists (e.g. ["ffmpeg" "-i" %in.mp4 %out.mp4]),
-		or a file! for direct executable paths without shell interpretation.}
+		or a file! for direct executable paths without shell interpretation.
+		Without /shell, a string is only a name of the program on Posix (no arguments).}
 	/wait    "Block until the process exits and return its exit code"
 	/console "Attach the process to the current console for interactive I/O"
 	/shell   "Run the command through the system shell (e.g. cmd.exe or /bin/sh)"
