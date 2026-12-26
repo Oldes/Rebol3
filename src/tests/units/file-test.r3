@@ -387,4 +387,26 @@ if find [Linux macOS] system/platform [
 		--assert not dir?/check %tmp-2790/
 ===end-group===
 
+===start-group=== "File names starting with dots"
+	--test-- "to-local-file/full"
+		;; %..abc was converted to a.abc
+		dir: to-local-file/full %./
+		foreach file [%..abc %...abc %.abc %..a %... %.. %a..b %..č] [
+			unless file = %.. [
+				--assert (join dir to string! file) == to-local-file/full file
+			]
+		]
+	--test-- "write and read"
+		make-dir %tmp-dots/
+		write %tmp-dots/..abc "two dots"
+		--assert [%..abc] == read %tmp-dots/
+		--assert "two dots" == read/string %tmp-dots/..abc
+		--assert did exists? %tmp-dots/..abc
+		delete %tmp-dots/..abc
+		--assert [] == read %tmp-dots/
+		delete %tmp-dots/
+	--test-- "parent directory"
+		--assert (to-local-file/full %./) == to-local-file/full %files/../
+===end-group===
+
 ~~~end-file~~~
