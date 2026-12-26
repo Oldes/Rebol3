@@ -1008,4 +1008,22 @@ Rebol [
 		error? try [ delete dir/tmp.data ]
 ;]
 ===end-group===
+
+===start-group=== "Decimal, percent and money inside of a path"
+	;@@ https://github.com/Oldes/Rebol3/issues/2077
+	--test-- "not only as the last value"
+		--assert all [path? p: transcode/one "a/1.2/b"    3 == length? p  p/2 == 1.2]
+		--assert all [path? p: transcode/one "a/10%/b"    3 == length? p  p/2 == 10%]
+		--assert all [path? p: transcode/one "a/$1.5/b"   3 == length? p  p/2 == $1.5]
+		--assert all [path? p: transcode/one "a/1.2/3.4"  3 == length? p  p/3 == 3.4]
+		--assert set-path? transcode/one "a/1.2/b:"
+		--assert "a/1.2/b" == mold transcode/one "a/1.2/b"
+	--test-- "as the last value"
+		--assert all [path? p: transcode/one "a/1.2"      2 == length? p  p/2 == 1.2]
+	--test-- "still invalid"
+		--assert error? transcode/one/error "1.2/a"
+		--assert error? transcode/one/error "$1/a"
+		--assert error? try [transcode/one "a/1.2/"]
+===end-group===
+
 ~~~end-file~~~

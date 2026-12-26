@@ -1847,8 +1847,8 @@ extern REBSER *Scan_Full_Block(SCAN_STATE *scan_state, REBYTE mode_char);
 
 		case TOKEN_DECIMAL:
 		case TOKEN_PERCENT:
-			// Do not allow 1.2/abc:
-			if (*ep == '/' || !Scan_Decimal(bp, len, value, 0)) goto syntax_error;
+			// Do not allow 1.2/abc (but it is fine inside of a path: a/1.2/b)
+			if ((*ep == '/' && mode_char != '/') || !Scan_Decimal(bp, len, value, 0)) goto syntax_error;
 			if (bp[len-1] == '%') {
 				VAL_SET(value, REB_PERCENT);
 				VAL_DECIMAL(value) /= 100.0;
@@ -1856,8 +1856,8 @@ extern REBSER *Scan_Full_Block(SCAN_STATE *scan_state, REBYTE mode_char);
 			break;
 
 		case TOKEN_MONEY:
-			// Do not allow $1/$2:
-			if (*ep == '/') {ep++; goto syntax_error;}
+			// Do not allow $1/$2 (but it is fine inside of a path: a/$1/b)
+			if (*ep == '/' && mode_char != '/') {ep++; goto syntax_error;}
 			if (!Scan_Money(bp, len, value)) goto syntax_error;
 			break;
 
