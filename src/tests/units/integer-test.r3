@@ -353,6 +353,33 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "Integer division with decimals out of the integer range"
+	--test-- "out of range"
+		;; it was returning a wrong value
+		foreach code [
+			[1e30 // 2]
+			[-1e30 // 2]
+			[1e30 // -1]
+			[1e30% // 2]
+			[2 // 1e30]
+			[9223372036854775807.0 // 1] ;; it is 2 ** 63 as a decimal
+			[1.#INF // 1]
+			[1 // -1.#INF]
+			[1.#NaN // 1]
+			[integer-divide 1e30 2]
+		][
+			--assert all [error? e: try code  e/id = 'overflow]
+		]
+	--test-- "in range"
+		--assert  2 == (23.9 // 10.9)
+		--assert -2 == (-23.9 // 10)
+		--assert  2 == (250% // 1)
+		--assert 9223372036854774784 == (9223372036854774784.0 // 1)
+		--assert -9223372036854775808 == (-9223372036854775808.0 // 1)
+		--assert all [error? e: try [10 // 0.5] e/id = 'zero-divide]
+===end-group===
+
+
 ===start-group=== "integer-divide"
 	--test-- "integer-divide"
 		--assert 2 == integer-divide 23 10

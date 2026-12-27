@@ -1147,6 +1147,23 @@ static REBDEC lerp_decimal(REBDEC s, REBDEC e, REBDEC t) {
 
 /***********************************************************************
 **
+*/	static REBI64 Number_To_Int64(REBVAL *val)
+/*
+**		Convert a number! to an integer (decimals are truncated).
+**		Trap when a decimal does not fit into 64 bits, as TO INTEGER! does.
+**
+***********************************************************************/
+{
+	REBDEC dec;
+
+	if (IS_INTEGER(val)) return VAL_INT64(val);
+	dec = VAL_DECIMAL(val); // decimal! or percent!
+	if (dec < MIN_D64 || dec >= MAX_D64 || isnan(dec)) Trap0(RE_OVERFLOW);
+	return (REBI64)dec;
+}
+
+/***********************************************************************
+**
 */	REBNATIVE(integer_divide)
 /*
 //	integer-divide: native [
@@ -1156,8 +1173,8 @@ static REBDEC lerp_decimal(REBDEC s, REBDEC e, REBDEC t) {
 //	]
 ***********************************************************************/
 {
-	REBI64 a = IS_INTEGER(D_ARG(1)) ? VAL_INT64(D_ARG(1)) : (REBI64)VAL_DECIMAL(D_ARG(1));
-	REBI64 b = IS_INTEGER(D_ARG(2)) ? VAL_INT64(D_ARG(2)) : (REBI64)VAL_DECIMAL(D_ARG(2));
+	REBI64 a = Number_To_Int64(D_ARG(1));
+	REBI64 b = Number_To_Int64(D_ARG(2));
 	if (b == 0) Trap0(RE_ZERO_DIVIDE);
 	if (b == -1 && a == MIN_I64) Trap0(RE_OVERFLOW); // the division would crash
 	SET_INTEGER(D_RET, a / b);
