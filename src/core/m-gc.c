@@ -648,6 +648,7 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 	// Mark the last MAX_SAFE "infant" series that were created.
 	// We must assume that infant blocks are valid - that they contain
 	// no partially valid datatypes (that are under construction).
+	// There may be empty slots anywhere in the list (Free_Series makes them).
 	if (!all) {
 		for (n = 0; n < MAX_SAFE_SERIES; n++) {
 			REBSER *ser;
@@ -655,7 +656,6 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 				//Dump_Series(ser, "Safe Series");
 				Mark_Series(ser, 0);
 			}
-			else break;
 		}
 	}
 
