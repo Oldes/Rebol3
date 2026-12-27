@@ -277,6 +277,26 @@ Rebol [
 	--assert all [error? e: try [change/part slc 'x 2] e/id = 'fixed-sized-series]
 	--assert all [error? e: try [change blk [1 2 3 4 5 6] e/id = 'fixed-sized-series]]
 
+--test-- "make block! from a slice"
+	;; content behind the end of the slice must not be used
+	str: "1 2 3 4"
+	bin: to binary! str
+	--assert [1 2] == make block! slice str 3
+	--assert [1 2] == make block! slice bin 3
+	--assert [2 3] == make block! slice skip str 2 3
+	--assert [3 4] == make block! slice skip bin 4 3
+	--assert [12]  == make block! slice "1234" 2
+	--assert (make paren! [1 2]) == make paren! slice str 3
+	--assert (make path!  [1 2]) == make path!  slice bin 3
+	--assert (make hash!  [1 2]) == make hash!  slice str 3
+	--assert all [error? e: try [make block! slice {"a" "b"} 2] e/id = 'invalid]
+	--assert all [error? e: try [make block! slice "[1] 2" 2]   e/id = 'missing]
+	;; the source is not changed and the slice is still valid
+	slc: slice str 3
+	make block! slc
+	--assert slc == "1 2"
+	--assert string? slc
+	--assert str == "1 2 3 4"
 ===end-group===
 
 

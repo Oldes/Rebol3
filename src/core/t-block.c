@@ -567,7 +567,9 @@ static void No_Nones_Or_Logic(REBVAL *arg) {
 
 	// make from string! or binary! with tokenization
 	if (IS_STRING(arg) || IS_BINARY(arg)) {
-		ser = Scan_Source(VAL_BIN_DATA(arg), VAL_LEN(arg));
+		len = VAL_LEN(arg);
+		// A slice must be scanned as a terminated copy, which replaces the arg.
+		ser = Scan_Source(Terminated_Bytes(arg, len, arg), len);
 		goto done;
 	}
 
