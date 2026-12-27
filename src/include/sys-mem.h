@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2023 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -104,6 +104,11 @@ typedef void *REBNOD;			// Just used for linking free nodes
 
 #define	MEM_MIN_SIZE (REBLEN)sizeof(REBVAL)
 #define MEM_BIG_SIZE 1024
+
+// Units of the big pools have also a space for a terminator (up to one REBVAL),
+// so 1024 bytes long binary (or 32 values long block on 64bit) fits the 1K pool.
+#define MEM_BIG_POOL(n) ((n) * MEM_BIG_SIZE + MEM_MIN_SIZE)
+#define MEM_POOLED_MAX  MEM_BIG_POOL(4) // larger series are not pooled
 
 #if defined(__LP64__) || defined(__LLP64__)
 // on 64bit system the value 32 would result in size 1024 bytes, which is already first BIG pool

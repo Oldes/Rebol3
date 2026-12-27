@@ -66,7 +66,7 @@
 //#define GC_TRIGGER (GC_Active && (GC_Ballast <= 0 || (GC_Pending && !GC_Disabled)))
 
 #ifdef POOL_MAP
-#define FIND_POOL(n) ((n <= 4 * MEM_BIG_SIZE) ? (REBCNT)(PG_Pool_Map[n]) : SYSTEM_POOL)
+#define FIND_POOL(n) ((n <= MEM_POOLED_MAX) ? (REBCNT)(PG_Pool_Map[n]) : SYSTEM_POOL)
 #else
 #define FIND_POOL(n) Find_Pool(n);
 #endif
@@ -105,10 +105,10 @@ const REBPOOLSPEC Mem_Pool_Spec[MAX_POOLS] =
 	MOD_POOL(28,  16),	// 449 / 896
 	MOD_POOL(LAST_SMALL_SIZE,  16),	// 513
 
-	DEF_POOL(MEM_BIG_SIZE,   16),	// 1K - Large series (x 1024)
-	DEF_POOL(MEM_BIG_SIZE*2, 64),	// 2K
-	DEF_POOL(MEM_BIG_SIZE*3,  4),	// 3K
-	DEF_POOL(MEM_BIG_SIZE*4,  8),	// 4K
+	DEF_POOL(MEM_BIG_POOL(1), 16),	// 1K - Large series (x 1024) + terminator
+	DEF_POOL(MEM_BIG_POOL(2), 64),	// 2K
+	DEF_POOL(MEM_BIG_POOL(3),  4),	// 3K
+	DEF_POOL(MEM_BIG_POOL(4),  8),	// 4K
 
 	DEF_POOL(sizeof(REBSER), 4096),	// Series headers
 	DEF_POOL(sizeof(REBHOB), 256),	// Handle objects
@@ -311,11 +311,11 @@ FORCE_INLINE
 	}
 
 	// For pool lookup. Maps size to pool index. (See Find_Pool below)
-	PG_Pool_Map = Make_CMem((4 * MEM_BIG_SIZE) + 4); // extra
+	PG_Pool_Map = Make_CMem(MEM_POOLED_MAX + 4); // extra
 	n = 9;  // sizes 0 - 8 are pool 0
 	for (; n <= 16 * MEM_MIN_SIZE; n++) PG_Pool_Map[n] = MEM_TINY_POOL     + ((n-1) / MEM_MIN_SIZE);
 	for (; n <= LAST_SMALL_SIZE * MEM_MIN_SIZE; n++) PG_Pool_Map[n] = MEM_SMALL_POOLS-4 + ((n-1) / (MEM_MIN_SIZE * 4));
-	for (; n <=  4 * MEM_BIG_SIZE; n++) PG_Pool_Map[n] = MEM_MID_POOLS     + ((n-1) / MEM_BIG_SIZE);
+	for (; n <= MEM_POOLED_MAX; n++) PG_Pool_Map[n] = MEM_MID_POOLS        + ((n-1 - MEM_MIN_SIZE) / MEM_BIG_SIZE);
 }
 
 
@@ -331,8 +331,8 @@ FORCE_INLINE
 	if (size <= 8) return 0;  // Note: 0 - 8 (and size change for proper modulus)
 	size--;
 	if (size < 16 * MEM_MIN_SIZE) return MEM_TINY_POOL   + (size / MEM_MIN_SIZE);
-	if (size < 32 * MEM_MIN_SIZE) return MEM_SMALL_POOLS-4 + (size / (MEM_MIN_SIZE * 4));
-	if (size <  4 * MEM_BIG_SIZE) return MEM_MID_POOLS   + (size / MEM_BIG_SIZE);
+	if (size < LAST_SMALL_SIZE * MEM_MIN_SIZE) return MEM_SMALL_POOLS-4 + (size / (MEM_MIN_SIZE * 4));
+	if (size < MEM_POOLED_MAX) return MEM_MID_POOLS + ((size - MEM_MIN_SIZE) / MEM_BIG_SIZE);
 	return SYSTEM_POOL;
 }
 
@@ -345,7 +345,7 @@ FORCE_INLINE
 {
 	int n;
 
-	for (n = 0; n <= 4 * MEM_BIG_SIZE + 1; n++)
+	for (n = 0; n <= MEM_POOLED_MAX + 1; n++)
 		if (FIND_POOL(n) != Find_Pool(n))
 			Debug_Fmt("%d: %d %d", n, FIND_POOL(n), Find_Pool(n));
 }
@@ -1330,7 +1330,7 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 		hob = (REBHOB *) (seg + 1);
 		for (n = Mem_Pools[HOB_POOL].units; n > 0; n--) {
 			SKIP_WALL_TYPE(hob, REBHOB);
-			if (IS_ALLOCATED_HOB(hob)) Free_Hob(hob);
+			if (IS_USED_HOB(hob)) Free_Hob(hob);
 			hob++;
 			SKIP_WALL_TYPE(hob, REBHOB);
 		}
@@ -1386,7 +1386,7 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 	FOREACH(n, SYSTEM_POOL) {
 #ifdef DEBUG
 		if (Mem_Pools[n].has != Mem_Pools[n].free) {
-			fprintf(stderr, cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
+			printf(cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
 		}
 #endif
 		seg = Mem_Pools[n].segs;
@@ -1399,5 +1399,5 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 	// SYSTEM_POOL contains not system series sizes (big series), at this state it should be empty!
 	ASSERT1(Mem_Pools[SYSTEM_POOL].has == 0, RP_CORRUPT_MEMORY);
 	Free_Mem(Mem_Pools, sizeof(REBPOL) * MAX_POOLS);
-	Free_Mem(PG_Pool_Map, (4 * MEM_BIG_SIZE) + 4);
+	Free_Mem(PG_Pool_Map, MEM_POOLED_MAX + 4);
 }

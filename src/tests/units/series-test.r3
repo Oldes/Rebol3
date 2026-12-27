@@ -3850,4 +3850,41 @@ try/with [
 		--assert "abcde" == sort/compare "caebd" :cmp
 ===end-group===
 
+
+===start-group=== "Memory pools"
+	--test-- "series with a power of two length"
+		;; terminator must not move these series to a pool of a bigger size
+		foreach [length limit] [
+			1024 1200000 ;; 1000 series need about 1.0MB (it was 2.0MB)
+			2048 2300000 ;; about 2.0MB (it was 3.0MB)
+			4096 4500000 ;; about 4.0MB (it was 5.0MB)
+		][
+			keep: make block! 1000
+			count: stats
+			loop 1000 [append keep make binary! length]
+			--assert limit > (stats - count)
+			keep: none
+			recycle
+		]
+	--test-- "series fully using its memory"
+		;; lengths around limits of all pools
+		all-ok: true
+		foreach base [8 16 32 64 128 256 512 896 960 1024 1056 2048 2080 3072 3104 4096 4128 5120] [
+			for length base - 2 base + 2 1 [
+				list: make block! 10
+				loop 10 [append list append/dup make binary! length #{AA} length]
+				;; expand every second one, others must stay untouched
+				foreach [a b] list [append a #{BB}]
+				expected: append/dup copy #{} #{AA} length
+				foreach [a b] list [
+					unless all [
+						b == expected
+						a == join expected #{BB}
+					][ all-ok: false ]
+				]
+			]
+		]
+		--assert all-ok
+===end-group===
+
 ~~~end-file~~~
