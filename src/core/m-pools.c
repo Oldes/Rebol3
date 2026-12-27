@@ -515,6 +515,7 @@ FORCE_INLINE
 	SERIES_REST(series) = length / SERIES_WIDE(series);
 	series->data = (REBYTE *)node;
 	if ((GC_Ballast -= length) <= 0) SET_SIGNAL(SIG_RECYCLE);
+	PG_Reb_Stats->Series_Memory += SERIES_TOTAL(series); // see Free_Series_Data
 	return series;
 }
 
@@ -613,7 +614,7 @@ FORCE_INLINE
 	CHECK_MEMORY(2);
 
 	PG_Reb_Stats->Series_Made++;
-	PG_Reb_Stats->Series_Memory += length;
+	PG_Reb_Stats->Series_Memory += SERIES_TOTAL(series); // see Free_Series_Data
 
 	return series;
 }
@@ -673,6 +674,9 @@ FORCE_INLINE
 		return;
 	}
 
+	// Only owned data are counted (not of slices and other external series).
+	PG_Reb_Stats->Series_Memory -= size;
+
 	// Verify that size matches pool size:
 	if (pool_num < SERIES_POOL) {
 		/* size < wide when "wide" is not a multiple of element size */
@@ -685,7 +689,6 @@ FORCE_INLINE
 		*node = pool->first;
 		pool->first = node;
 		pool->free++;
-		PG_Reb_Stats->Series_Memory -= size;
 #ifdef WATCH_SERIES_POOL
 		if(pool_num == SERIES_POOL) printf(cs_cast("*** SERIES_POOL Free_Series_Data=> has: %u free: %u (size: %u)\n"), Mem_Pools[SERIES_POOL].has, Mem_Pools[SERIES_POOL].free, size);
 #endif
@@ -728,7 +731,6 @@ clear_header:
 	}
 #endif
 	PG_Reb_Stats->Series_Freed++;
-	PG_Reb_Stats->Series_Memory -= SERIES_TOTAL(series);
 
 	// Remove series from expansion list, if found:
 	for (n = 1; n < MAX_EXPAND_LIST; n++) {

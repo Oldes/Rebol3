@@ -1274,6 +1274,39 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "stats/profile series-bytes"
+	;; released data were subtracted twice, slices and expanded series were counted wrongly
+	bytes?: does [recycle select stats/profile 'series-bytes]
+	--test-- "series-bytes after released series"
+		count: bytes?
+		loop 10000 [copy "abc"]
+		--assert 5000 > abs (bytes?) - count
+		loop 10000 [reduce [1 2]]
+		--assert 5000 > abs (bytes?) - count
+		loop 100 [make binary! 100000]
+		--assert 5000 > abs (bytes?) - count
+	--test-- "series-bytes after expanded series"
+		count: bytes?
+		loop 100 [tmp: copy [] loop 1000 [append tmp 1]]
+		tmp: none
+		--assert 5000 > abs (bytes?) - count
+	--test-- "series-bytes after released slices"
+		count: bytes?
+		bin: make binary! 10000
+		insert/dup bin 0 10000
+		loop 1000 [slice bin 5000]
+		bin: none
+		--assert 5000 > abs (bytes?) - count
+	--test-- "series-bytes of used series"
+		count: bytes?
+		bin: make binary! 5000000
+		--assert 5000000 <= ((bytes?) - count)
+		--assert 5010000 >  ((bytes?) - count)
+		bin: none
+		--assert 5000 > abs (bytes?) - count
+===end-group===
+
+
 ===start-group=== "Dynamic refinements"
 	;@@ https://github.com/red/red/blob/c69d4763173/tests/source/units/evaluation-test.red#L1210
 	dyn-ref-fun: func [i [integer!] b /ref c1 /ref2 /ref3 c3 c4][
