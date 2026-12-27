@@ -3051,6 +3051,29 @@ try/with [
 ===end-group===
 
 
+===start-group=== "Bitwise operations with an empty binary"
+	--test-- "AND, OR and XOR with an empty binary"
+		;; the empty operand is used as zeros
+		bin: append/dup make binary! 64 #{A5} 64
+		;; cleared buffer still holds the old bytes behind its tail
+		empty-bin: clear append/dup make binary! 64 #{FF} 64
+		--assert bin == (bin  or empty-bin)
+		--assert bin == (bin xor empty-bin)
+		--assert bin == (empty-bin  or bin)
+		--assert bin == (empty-bin xor bin)
+		--assert (append/dup make binary! 64 #{00} 64) == (bin and empty-bin)
+		--assert (append/dup make binary! 64 #{00} 64) == (empty-bin and bin)
+	--test-- "bitwise operations with both binaries empty"
+		--assert #{} == (#{} and #{})
+		--assert #{} == (#{}  or #{})
+		--assert #{} == (#{} xor #{})
+	--test-- "bitwise operations with a binary at its tail"
+		--assert #{0102} == (#{0102}  or tail #{FF})
+		--assert #{0102} == (#{0102} xor tail #{FF})
+		--assert #{0000} == (#{0102} and tail #{FF})
+===end-group===
+
+
 ===start-group=== "BLOCK"
 
 --test-- "path in block"

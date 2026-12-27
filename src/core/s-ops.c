@@ -246,6 +246,8 @@ X*/	REBSER *Prep_Bin_Str(REBVAL *val, REBCNT *index, REBCNT *length)
 */  REBSER *Xandor_Binary(REBCNT action, REBVAL *value, REBVAL *arg)
 /*
 **		Only valid for BINARY data.
+**		The shorter operand is used repeatedly.
+**		An empty operand is used as zeros.
 **
 ***********************************************************************/
 {
@@ -268,25 +270,31 @@ X*/	REBSER *Prep_Bin_Str(REBVAL *val, REBCNT *index, REBCNT *length)
 		p1 = VAL_BIN_DATA(value);
 		p0 = VAL_BIN_DATA(arg);
 	}
-	series = Make_Binary(t2);
+	series = Make_Binary(t2); // cleared and so also terminated
 	SERIES_TAIL(series) = t2;
 	p2 = BIN_HEAD(series);
 
+	if (mt == 0) {
+		// There is nothing to repeat. The result of AND is already zeroed.
+		if (action != A_AND) COPY_MEM(p2, p0, t2);
+		return series;
+	}
+
 	switch (action) {
 	case A_AND:
-		for (i = 0, j = 0; j <= t2; i++, j++) {
+		for (i = 0, j = 0; j < t2; i++, j++) {
 			if (i == mt) i = 0;
 			p2[j] = p0[j] & p1[i];
 		}
 		break;
 	case A_OR:
-		for (i = 0, j = 0; j <= t2; i++, j++) {
+		for (i = 0, j = 0; j < t2; i++, j++) {
 			if (i == mt) i = 0;
 			p2[j] = p0[j] | p1[i];
 		}
 		break;
 	case A_XOR:
-		for (i = 0, j = 0; j <= t2; i++, j++) {
+		for (i = 0, j = 0; j < t2; i++, j++) {
 			if (i == mt) i = 0;
 			p2[j] = p0[j] ^ p1[i];
 		}
