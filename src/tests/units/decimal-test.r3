@@ -514,5 +514,43 @@ Rebol [
 
 ===end-group===
 
-	
+
+===start-group=== "modulo with a divisor bigger than the dividend"
+	--test-- "big divisor"
+		;; it was returning zero
+		--assert    5 == (5 %% 1e30)
+		--assert  5.5 == (5.5 %% 1e30)
+		--assert   $5 == ($5 %% 1e30)
+		--assert #"a" == (#"a" %% 1e30)
+		--assert 0:0:5 == (0:0:5 %% 1e30)
+		--assert   -5 == modulo/floor -5 -1e30
+		--assert 9223372036854775807 == mod 9223372036854775807 1e19
+	--test-- "no loss of precision"
+		;; it was 0.10000038146972656
+		--assert 0.1 == (0.1 %% 1e10)
+		--assert 1e-20 == (1e-20 %% 1)
+	--test-- "negative dividend"
+		--assert 7.5 == (-2.5 %% 10)
+		--assert   7 == (-3 %% 10.0)
+		;; the exact result would be rounded to the divisor
+		--assert   0 == (-5 %% 1e30)
+		--assert 0.0 == (-1e-20 %% 1)
+	--test-- "infinite divisor"
+		--assert   5 == (5 %% 1.#INF)
+		--assert 5.0 == (5.0 %% 1.#INF)
+		--assert  -5 == mod -5 1.#INF
+		--assert   0 == (-5 %% 1.#INF)
+	--test-- "not a number"
+		--assert "1.#NaN" = mold 1.#INF %% 5
+		--assert "1.#NaN" = mold 1.#NaN %% 5
+		--assert all [error? e: try [5 %% 1.#NaN]   e/id = 'overflow]
+		--assert all [error? e: try [mod 5 1.#NaN]  e/id = 'overflow]
+		--assert all [error? e: try [$5 %% 1.#NaN]  e/id = 'overflow]
+	--test-- "result out of range"
+		--assert all [error? e: try [-5000 %% 1e19]  e/id = 'overflow]
+		--assert all [error? e: try [-0:0:5 %% 1e15] e/id = 'type-limit]
+		--assert all [error? e: try [modulo/floor #"a" -200] e/id = 'type-limit]
+===end-group===
+
+
 ~~~end-file~~~

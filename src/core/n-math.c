@@ -395,29 +395,50 @@ enum {SINE, COSINE, TANGENT};
 	b = Number_To_Dec(val2);
 
 	if (b == 0.0) Trap0(RE_ZERO_DIVIDE);
+	if (mode == MODULO_E) b = fabs(b);
 
-	switch (mode) {
-	case MODULO_T:
-		m = fmod(a, b);
-		break;
-	case MODULO_E:
-		if (b < 0.0) b = fabs(b);
-		// fall-thru
-	case MODULO_F:
-		m = fmod(fmod(a, b) + b, b);
-		if (almost_equal(a, a - m, 10) || almost_equal(b, b + m, 10)) m = 0.0;
-		break;
-	default:
-		m = 0; // just to silent warnings
+	// A dividend smaller than the divisor is already the result (if its sign
+	// is right). It must not be computed, as adding a big divisor would lose it.
+	if (fabs(a) < fabs(b) && (mode == MODULO_T || a == 0.0 || (a < 0.0) == (b < 0.0))) {
+		*ret = *val1;
+		VAL_CLR_LINE(ret);
+		return;
+	}
+
+	m = fmod(a, b);
+
+	if (mode != MODULO_T && !isnan(m)) {
+		// Ignore a remainder which is just a rounding error.
+		if (almost_equal(a, a - m, 10)) m = 0.0;
+		// Correct the sign.
+		if (m != 0.0 && (m < 0.0) != (b < 0.0)) {
+			m += b;
+			// The result must be always smaller than the divisor.
+			if (m == b || almost_equal(a, a - m, 10) || almost_equal(b, b + m, 10)) m = 0.0;
+		}
 	}
 
 	switch (VAL_TYPE(val1)) {
 	case REB_DECIMAL:
-	case REB_PERCENT: SET_DECIMAL(ret, m); break;
-	case REB_INTEGER: SET_INTEGER(ret, (REBI64)m); break;
-	case REB_TIME:    VAL_TIME(ret) = DEC_TO_SECS(m); break;
-	case REB_MONEY:   VAL_DECI(ret) = decimal_to_deci(m); break;
-	case REB_CHAR:    SET_CHAR(ret, (REBINT)m); break;
+	case REB_PERCENT:
+		SET_DECIMAL(ret, m);
+		break;
+	case REB_INTEGER:
+		if (m < MIN_D64 || m >= MAX_D64 || isnan(m)) Trap0(RE_OVERFLOW);
+		SET_INTEGER(ret, (REBI64)m);
+		break;
+	case REB_TIME:
+		if (!(fabs(m) <= (REBDEC)MAX_SECONDS)) Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
+		VAL_TIME(ret) = DEC_TO_SECS(m);
+		break;
+	case REB_MONEY:
+		if (isnan(m)) Trap0(RE_OVERFLOW);
+		VAL_DECI(ret) = decimal_to_deci(m);
+		break;
+	case REB_CHAR:
+		if (!(m >= 0.0 && m <= (REBDEC)MAX_UNI)) Trap1(RE_TYPE_LIMIT, Get_Type(REB_CHAR));
+		SET_CHAR(ret, (REBINT)m);
+		break;
 	}
 	SET_TYPE(ret, VAL_TYPE(val1));
 }
