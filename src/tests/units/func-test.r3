@@ -371,6 +371,63 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "Infix operators with integers"
+	;; common operators with two integers are evaluated without a function frame
+	--test-- "literals and variables"
+		a: 7 b: 3
+		--assert 10 = (a + b)
+		--assert 4  = (a - b)
+		--assert 21 = (a * b)
+		--assert 1  = (a % b)
+		--assert all [a > b  a >= b  b < a  b <= a  a = 7  a == 7  a != b  a <> b  a !== b]
+		--assert not any [a < b  a <= b  b > a  b >= a  a = b  a == b  a != 7  a <> 7  a !== 7]
+		--assert -1 = (-7 % 3)
+		--assert 1  = (7 % -3)
+		--assert 0  = (7 % -1)
+	--test-- "evaluation order"
+		a: 2
+		--assert 20 = (a + 3 * 4)
+		--assert 14 = (a + (3 * 4))
+		--assert -3 = (a + negate a - -3) ;; negate (a - -3)
+		--assert [5 #(true) 3] = reduce [a + 3 a < 3 a + 1]
+	--test-- "arguments are not modified"
+		a: 1  b: a + 1  a + 5
+		--assert all [a = 1  b = 2]
+		blk: [1 + 2]
+		--assert 3 = do blk
+		--assert [1 + 2] = blk
+	--test-- "function arguments and recursion"
+		f: func [n][either n < 1 [0][n + f n - 1]]
+		--assert 55 = f 10
+		c: closure [n][n * n + n]
+		--assert 12 = c 3
+	--test-- "mixed types"
+		--assert 1.5  = (1 + 0.5)
+		--assert #"b" = (#"a" + 1)
+		--assert 1.0  = 1
+		--assert not 1.0 == 1
+		--assert 0:0:3 = (1 + 0:0:2)
+	--test-- "math errors"
+		x: 9223372036854775807
+		y: -9223372036854775808
+		foreach code [[x + 1] [y - 1] [x * 2] [y * -1]] [
+			--assert all [error? e: try code  e/id = 'overflow]
+		]
+		--assert all [error? e: try [1 % 0]  e/id = 'zero-divide]
+		--assert 0 = (y % -1)
+		--assert all [x = 9223372036854775807  y = -9223372036854775808]
+	--test-- "argument errors"
+		unset 'x
+		--assert all [error? e: try [1 + x]   e/id = 'no-value]
+		--assert all [error? e: try [1 +]     e/id = 'no-arg]
+		--assert all [error? e: try [1 + "a"] e/id = 'expect-arg]
+	--test-- "redefined operator"
+		ctx: context [+: :-  r: 5 + 3]
+		--assert 2 = ctx/r
+		--assert 8 = (5 + 3)
+===end-group===
+
+
 ===start-group=== "ZERO?"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/772
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1102

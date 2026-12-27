@@ -33,6 +33,7 @@
 ***********************************************************************/
 
 #include "sys-core.h"
+#include "sys-int-funcs.h" // REB_I64_ADD_OF...
 #include <stdio.h>
 
 REBNATIVE(do);  // Forward declaration for detection and special cases
@@ -962,6 +963,76 @@ more_get_path:
 }
 
 
+REBNATIVE(equalq);
+REBNATIVE(not_equalq);
+REBNATIVE(strict_equalq);
+REBNATIVE(strict_not_equalq);
+REBNATIVE(lesserq);
+REBNATIVE(lesser_or_equalq);
+REBNATIVE(greaterq);
+REBNATIVE(greater_or_equalq);
+
+/***********************************************************************
+**
+*/	static REBFLG Do_Integer_Op(REBVAL *op, REBVAL *arg1, REBVAL *arg2)
+/*
+**		Evaluate the most common infix operators on two integers
+**		without making a function frame. The result replaces arg1.
+**
+**		Returns FALSE (and keeps arg1 unchanged) when the operator must
+**		be evaluated the usual way, which includes all possible errors
+**		(math overflow, zero divide...).
+**
+***********************************************************************/
+{
+	REBI64 a = VAL_INT64(arg1);
+	REBI64 b = VAL_INT64(arg2);
+	REBI64 num;
+
+	if (VAL_GET_EXT(op) == REB_ACTION) {
+		switch (VAL_FUNC_ACT(op)) {
+		case A_ADD:
+			if (REB_I64_ADD_OF(a, b, &num)) return FALSE;
+			break;
+		case A_SUBTRACT:
+			if (REB_I64_SUB_OF(a, b, &num)) return FALSE;
+			break;
+		case A_MULTIPLY:
+			if (REB_I64_MUL_OF(a, b, &num)) return FALSE;
+			break;
+		case A_REMAINDER:
+			if (b == 0 || b == -1) return FALSE; // see REM2
+			num = a % b;
+			break;
+		default:
+			return FALSE;
+		}
+		SET_INTEGER(arg1, num);
+	}
+	else if (VAL_GET_EXT(op) == REB_NATIVE) {
+		REBFUN func = VAL_FUNC_CODE(op);
+		REBFLG result;
+
+		if      (func == N_lesserq)           result = (a <  b);
+		else if (func == N_equalq)            result = (a == b);
+		else if (func == N_greaterq)          result = (a >  b);
+		else if (func == N_lesser_or_equalq)  result = (a <= b);
+		else if (func == N_greater_or_equalq) result = (a >= b);
+		else if (func == N_not_equalq)        result = (a != b);
+		else if (func == N_strict_equalq)     result = (a == b);
+		else if (func == N_strict_not_equalq) result = (a != b);
+		else return FALSE;
+		SET_LOGIC(arg1, result);
+	}
+	else return FALSE;
+
+	// Same statistics as with the usual evaluation:
+	Eval_Natives++;
+	Eval_Count--; // checked in Do_Next
+	return TRUE;
+}
+
+
 /***********************************************************************
 **
 */	REBCNT Do_Next(REBSER *block, REBCNT index, REBFLG op)
@@ -1076,6 +1147,18 @@ eval_func2:
 		// datatype is stored in the extended flags part of the value.
 		if (!word) word = ROOT_NONAME;
 		if (DSP <= 0 || index == 0) Trap1(RE_NO_OP_ARG, word);
+
+		// Fast path when both arguments are integers and the second one is
+		// a literal or a variable (so there is nothing to evaluate):
+		if (IS_INTEGER(DS_TOP) && !Trace_Flags) {
+			REBVAL *arg = BLK_SKIP(block, index + 1);
+			if (IS_WORD(arg)) arg = Get_Var_No_Trap(arg);
+			if (arg && IS_INTEGER(arg) && Do_Integer_Op(value, DS_TOP, arg)) {
+				index += 2;
+				break;
+			}
+		}
+
 		ftype = VAL_GET_EXT(value) - REB_NATIVE;
 		dsf = Push_Func(TRUE, block, start, VAL_WORD_SYM(word), value); // TOS has first arg
 		DS_PUSH(DS_VALUE(dsf)); // Copy prior to first argument
