@@ -247,7 +247,7 @@ recycle: native [
 	{Recycles unused memory.}
 	/off {Disable auto-recycling}
 	/on {Enable auto-recycling}
-	/ballast {Trigger for auto-recycle (memory used)}
+	/ballast {Trigger for auto-recycle (minimum of memory used, more with a lot of live data)}
 	size [integer!]
 	/torture {Constant recycle (for internal debugging)}
 	/pools {Release empty memory pool segments}

@@ -342,7 +342,10 @@ char *evoke_help = "Evoke values:\n"
 	if (sym == SYM_EVAL) {
 		if (Eval_Limit == 0) Eval_Limit = Int64(D_ARG(2));
 	} else if (sym == SYM_MEMORY) {
-		if (PG_Mem_Limit == 0) PG_Mem_Limit = Int64(D_ARG(2));
+		if (PG_Mem_Limit == 0) {
+			PG_Mem_Limit = Int64(D_ARG(2));
+			SET_SIGNAL(SIG_RECYCLE); // so GC knows about the limit (see Reset_Ballast)
+		}
 	}
 	return R_UNSET;
 }

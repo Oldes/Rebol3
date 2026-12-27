@@ -3,7 +3,7 @@
 **  REBOL [R3] Language Interpreter and Run-time Environment
 **
 **  Copyright 2012 REBOL Technologies
-**  Copyright 2012-2025 Rebol Open Source Contributors
+**  Copyright 2012-2026 Rebol Open Source Contributors
 **  REBOL is a trademark of REBOL Technologies
 **
 **  Licensed under the Apache License, Version 2.0 (the "License");
@@ -88,7 +88,8 @@ TVAR REBSER *Task_Series;	// Series that holds Task_Context
 //-- Memory and GC:
 TVAR REBPOL *Mem_Pools;		// Memory pool array
 TVAR REBCNT	GC_Disabled;	// GC disabled counter for critical sections.
-TVAR REBINT	GC_Ballast;		// Bytes allocated to force automatic GC
+TVAR REBI64	GC_Ballast;		// Bytes which may be allocated before the next automatic GC
+TVAR REBI64	GC_Limit;		// Maximum of GC_Ballast (depends on size of the live data)
 TVAR REBOOL	GC_Active;		// TRUE when recycle is enabled (set by RECYCLE func)
 TVAR REBSER	*GC_Protect;	// A stack of protected series (removed by pop)
 TVAR REBSER	*GC_Series;		// An array of protected series (removed by address)

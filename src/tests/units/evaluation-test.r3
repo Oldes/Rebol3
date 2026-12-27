@@ -1412,4 +1412,43 @@ Rebol [
 		--assert out = [1]
 ===end-group===
 
+===start-group=== "Automatic GC with a lot of live data"
+	;; bytes allocated between automatic GCs depend on size of the live data
+	recycles: func ["Number of automatic GCs" code [block!] /local n][
+		recycle
+		n: select stats/profile 'recycles
+		do code
+		(select stats/profile 'recycles) - n
+	]
+	churn: [loop 300000 [copy [1 2 3 4]]] ;; allocates more than 30 MB
+	--test-- "with a small amount of live data"
+		small: recycles churn
+		--assert small >= 5
+	--test-- "with a lot of live data"
+		data: make block! 500000
+		loop 500000 [append/only data copy [1]]
+		big: recycles churn
+		--assert big < (small / 2)
+	--test-- "big binaries are not counted as live data"
+		data: none
+		bin: make binary! 100000000
+		--assert (recycles churn) >= (small / 2)
+		bin: none
+	--test-- "number of GCs is back when data are released"
+		--assert (recycles churn) >= (small / 2)
+	--test-- "recycle/ballast is a minimum"
+		recycle/ballast 30000000
+		--assert (recycles churn) < small
+		recycle/ballast 3000000
+		--assert (recycles churn) >= (small / 2)
+	--test-- "recycle/torture ignores size of the live data"
+		data: make block! 1000
+		loop 1000 [append/only data copy [1]]
+		recycle/torture
+		n: recycles [loop 100 [copy [1 2 3 4]]]
+		recycle/on
+		data: none
+		--assert n >= 100
+===end-group===
+
 ~~~end-file~~~

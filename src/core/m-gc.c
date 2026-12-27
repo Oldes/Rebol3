@@ -514,12 +514,17 @@ static void Queue_Mark_Series(REBSER *series);
 
 /***********************************************************************
 **
-*/	static REBCNT Sweep_Series(void)
+*/	static REBCNT Sweep_Series(REBU64 *live)
 /*
 **		Free all unmarked series.
 **
 **		Scans all series in all segments that are part of the
 **		SERIES_POOL. Free series that have not been marked.
+**
+**		Live is set to bytes of the survivors, which GC must visit: all
+**		series headers and values in blocks. Content of other series
+**		(strings, binaries, images...) is not counted, because it does
+**		not make GC slower.
 **
 ***********************************************************************/
 {
@@ -527,6 +532,7 @@ static void Queue_Mark_Series(REBSER *series);
 	REBSER	*series;
 	REBCNT  n;
 	REBCNT	count = 0;
+	REBU64	bytes = 0;
 
 	for (seg = Mem_Pools[SERIES_POOL].segs; seg; seg = seg->next) {
 		series = (REBSER *) (seg + 1);
@@ -538,14 +544,19 @@ static void Queue_Mark_Series(REBSER *series);
 					//printf("free: %0xh %s\n", (int)series, series->label);
 					Free_Series(series);
 					count++;
-				} else
+				} else {
+					bytes += sizeof(REBSER);
+					if (SERIES_WIDE(series) == sizeof(REBVAL) && !IS_BARE_SERIES(series))
+						bytes += (REBU64)SERIES_TAIL(series) * sizeof(REBVAL);
 					UNMARK_SERIES(series);
+				}
 			}
 			series++;
 			SKIP_WALL(series);
 		}
 	}
 
+	*live = bytes;
 	return count;
 }
 
@@ -591,6 +602,33 @@ static void Queue_Mark_Series(REBSER *series);
 
 /***********************************************************************
 **
+*/	static void Reset_Ballast(REBU64 live)
+/*
+**		Set how many bytes may be allocated before the next automatic GC.
+**
+**		Time of GC grows with the live data (see Sweep_Series), so with
+**		a constant value a program with a lot of data would spend most of
+**		its time in GC. TASK_BALLAST is the minimum; zero is used to
+**		recycle constantly (recycle/torture).
+**
+***********************************************************************/
+{
+	REBU64 limit = live / GC_LIVE_RATIO;
+
+	// Don't wait too long when the memory is limited using SECURE.
+	if (PG_Mem_Limit != 0) {
+		REBU64 rest = PG_Mem_Limit > PG_Mem_Usage ? (PG_Mem_Limit - PG_Mem_Usage) / 2 : 0;
+		if (limit > rest) limit = rest;
+	}
+
+	GC_Limit = VAL_INT32(TASK_BALLAST);
+	if (GC_Limit > 0 && limit > (REBU64)GC_Limit) GC_Limit = (REBI64)limit;
+	GC_Ballast = GC_Limit;
+}
+
+
+/***********************************************************************
+**
 */	REBI64 Recycle(REBFLG all, REBFLG pools)
 /*
 **		Recycle memory no longer needed.
@@ -599,6 +637,7 @@ static void Queue_Mark_Series(REBSER *series);
 **
 ***********************************************************************/
 {
+	REBU64 live;
 	REBINT n;
 	REBSER **sp;
 	REBCNT count;
@@ -678,7 +717,7 @@ static void Queue_Mark_Series(REBSER *series);
 	// Disarm timers of ports which are going to be released (weak references):
 	Sweep_Timers();
 	
-	count = Sweep_Series();
+	count = Sweep_Series(&live);
 	count += Sweep_Handles();
 
 	// Check memory pool segments.
@@ -696,7 +735,7 @@ static void Queue_Mark_Series(REBSER *series);
 	// Reset stack to prevent invalid MOLD access:
 	RESET_TAIL(DS_Series);
 
-	GC_Ballast = VAL_INT32(TASK_BALLAST);
+	Reset_Ballast(live);
 	GC_Disabled = 0;
 #ifdef DEBUG
 	if (Reb_Opts->watch_recycle) Debug_Fmt(BOOT_STR(RS_WATCH, 1), count);
@@ -769,7 +808,7 @@ static void Queue_Mark_Series(REBSER *series);
 {
 	GC_Active = 0;			// TRUE when recycle is enabled (set by RECYCLE func)
 	GC_Disabled = 0;		// GC disabled counter for critical sections.
-	GC_Ballast = MEM_BALLAST;
+	GC_Ballast = GC_Limit = MEM_BALLAST;
 	GC_Last_Infant = 0;		// Keep the last N series safe from GC.
 	GC_Infants = Make_Clear_Mem(sizeof(REBSER*), (MAX_SAFE_SERIES + 2)); // extra
 
@@ -800,6 +839,7 @@ static void Queue_Mark_Series(REBSER *series);
 ***********************************************************************/
 {
 	REBCNT n;
+	REBU64 live;
 	GC_Disabled = 0;
 	// Dispose context handles first, because they may depend on other series!
 	Dispose_Hobs();
@@ -809,7 +849,7 @@ static void Queue_Mark_Series(REBSER *series);
 	}
 	Free_Series(GC_Protect);
 	Free_Series(GC_Series);
-	Sweep_Series();
+	Sweep_Series(&live);
 	Free_Mem(GC_Infants, sizeof(REBSER*) * (MAX_SAFE_SERIES + 2));
 	Free_Mem(Prior_Expand, sizeof(REBSER*) * MAX_EXPAND_LIST);
 }

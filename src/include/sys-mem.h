@@ -117,7 +117,8 @@ typedef void *REBNOD;			// Just used for linking free nodes
 #define LAST_SMALL_SIZE 32
 #endif
 
-#define MEM_BALLAST 3000000
+#define MEM_BALLAST 3000000	// default minimum of bytes allocated between automatic GCs
+#define GC_LIVE_RATIO 2		// GC may wait until 1/2 of live (marked) data size is allocated
 
 // Disable GC - Only necessary if DO_NEXT with non-referenced series.
 #define DISABLE_GC		GC_Disabled++

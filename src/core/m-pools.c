@@ -659,8 +659,8 @@ FORCE_INLINE
 	if (IS_EXT_SERIES(series)) goto clear_header;  // Must be library related
 
 	size = SERIES_TOTAL(series);
-	if ((GC_Ballast += size) > VAL_INT32(TASK_BALLAST))
-		GC_Ballast = VAL_INT32(TASK_BALLAST);
+	if ((GC_Ballast += size) > GC_Limit)
+		GC_Ballast = GC_Limit;
 
 	// GC may no longer be necessary:
 	if (GC_Ballast > 0) CLR_SIGNAL(SIG_RECYCLE);
