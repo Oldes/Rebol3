@@ -130,6 +130,7 @@ secure: function/with [
 	pol-obj: _                   ;; shared policy object, valid only during `secure` evaluation
 	acts: [allow ask throw quit] ;; policy levels, index-based (0=allow 1=ask 2=throw 3=quit)
 	check: true ;; used to detect, if secure must be checked
+	limit-usage: :lib/limit-usage ;; private reference, because it is removed from lib (see protect-system)
 
 	assert-policy: func [tst kind arg] [unless tst [cause-error 'access 'security-error reduce [kind arg]]]
 

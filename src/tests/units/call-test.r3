@@ -157,6 +157,20 @@ unless all [
 			--assert 0 = rebol-cmd {-s --do "secure [extension throw] probe all [error? e: try [import %test-x64.rebx] e/id]"}
 			--assert out-buffer == "security^/"
 		]
+	--test-- "SECURE eval limit"
+		;; it was failing with: limit-usage has no value
+		--assert 0 = rebol-cmd {-s --do "secure [eval 5000000] print {in limit}"}
+		--assert out-buffer == "in limit^/"
+		--assert 101 = rebol-cmd {-s --do "secure [eval 1000000] print {before} loop 10000000 [1] print {unexpected}"}
+		--assert out-buffer == "before^/"
+	--test-- "SECURE memory limit"
+		--assert 0 = rebol-cmd {-s --do "secure [memory 100000000] loop 200 [make binary! 1000000] print {in limit}"}
+		--assert out-buffer == "in limit^/"
+		--assert 101 = rebol-cmd {-s --do "secure [memory 100000000] print {before} make binary! 200000000 print {unexpected}"}
+		--assert out-buffer == "before^/"
+	--test-- "SECURE limits cannot be set directly"
+		--assert 0 = rebol-cmd {-s --do "probe value? 'limit-usage"}
+		--assert out-buffer == "#(false)^/"
 	--test-- "SECURE startup policies"
 		;; default policy protects startup script and modules from silent modification
 		if all [system/options/data system/options/modules] [
