@@ -1072,7 +1072,6 @@ done:
 	HANDLE hInputWrite = 0, hInputRead = 0;
 	HANDLE hErrorWrite = 0, hErrorRead = 0;
 	REBCHR *cmd = NULL;
-	char *oem_input = NULL;
 	void *tmp;
 
 	SECURITY_ATTRIBUTES sa;
@@ -1302,22 +1301,7 @@ done:
 #define BUF_SIZE_CHUNK 4096
 
 		if (hInputWrite != NULL && input_len > 0) {
-			if (input_type == STRING_TYPE) {
-				DWORD dest_len = 0;
-				/* convert input encoding from UNICODE to OEM */
-				dest_len = WideCharToMultiByte(CP_OEMCP, 0, input, input_len, oem_input, dest_len, NULL, NULL);
-				if (dest_len > 0) {
-					oem_input = OS_Make(dest_len);
-					if (oem_input != NULL) {
-						WideCharToMultiByte(CP_OEMCP, 0, input, input_len, oem_input, dest_len, NULL, NULL);
-						input_len = dest_len;
-						input = oem_input;
-						handles[count ++] = hInputWrite;
-					}
-				}
-			} else { /* BINARY_TYPE */
-				handles[count ++] = hInputWrite;
-			}
+			handles[count ++] = hInputWrite;
 		}
 		if (hOutputRead != NULL) {
 			output_size = BUF_SIZE_CHUNK;
@@ -1351,8 +1335,6 @@ done:
 							/* done with input */
 							CloseHandle(hInputWrite);
 							hInputWrite = NULL;
-							OS_Free(oem_input);
-							oem_input = NULL;
 							if (i < count - 1) {
 								memmove(&handles[i], &handles[i + 1], (count - i - 1) * sizeof(HANDLE));
 							}
@@ -1438,10 +1420,6 @@ kill:
 	CloseHandle(pi.hProcess);
 
 cleanup:
-	if (oem_input != NULL) {
-		OS_Free(oem_input);
-	}
-
 	if (output != NULL && *output != NULL && *output_len == 0) {
 		OS_Free(*output);
 	}

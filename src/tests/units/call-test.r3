@@ -515,4 +515,27 @@ unless all [
 	delete %tmp-error.r3
 ===end-group===
 
+===start-group=== "Input data"
+	echo-input: func [input /local out][
+		write %tmp-echo.r3 {
+			Rebol [] in: system/ports/input data: copy #{}
+			while [not empty? bin: read/part in 1000][append data bin]
+			write system/ports/output data
+		}
+		out: copy #{}
+		call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-echo.r3] input out
+		out
+	]
+	--test-- "string input is UTF-8 encoded"
+		foreach str reduce ["abc" "ač🙂b" next "čž" "a^/b" append/dup copy "" "č" 10000][
+			--assert (to binary! str) == echo-input str
+		]
+	--test-- "binary input is not modified"
+		--assert #{00FFC0} == echo-input #{00FFC0}
+	--test-- "string output is UTF-8 decoded"
+		call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-echo.r3] "ač🙂b" out: copy ""
+		--assert out == "ač🙂b"
+	delete %tmp-echo.r3
+===end-group===
+
 ~~~end-file~~~

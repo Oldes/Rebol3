@@ -714,7 +714,7 @@ chk_neg:
 		input = D_ARG(7);
 		if (IS_STRING(input)) {
 			input_type = STRING_TYPE;
-			os_input = Val_Str_To_OS(input);
+			os_input = VAL_BIN_DATA(input); // UTF-8 on all platforms
 			input_len = VAL_LEN(input);
 		} else if (IS_BINARY(input)) {
 			input_type = BINARY_TYPE;
