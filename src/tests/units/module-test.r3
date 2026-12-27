@@ -331,21 +331,24 @@ probe all [
 	;- using external script again!
 	write modules-dir/m1.reb {Rebol [name: m1 type: module] export m1a: 1}
 	write modules-dir/m2.reb {Rebol [name: m2 type: module] export m2b: 2}
-	write %block-import-1.reb {
+	;; the child process does not inherit system/options/modules
+	write %block-import-1.reb ajoin [{
 Rebol []
+system/options/modules: } mold modules-dir {
 probe all [
 	block? b: import [m1 m2]
 	module? b/1
 	module? b/2
 	m1a = 1
 	m2b = 2
-]}
+]}]
 	o: copy ""
 	call/wait/shell/output reform [to-local-file system/options/boot %block-import-1.reb] o
 	--assert "#(true)^/" = o
 	--test-- "import/no-lib block"
-	write %block-import-2.reb {
+	write %block-import-2.reb ajoin [{
 Rebol []
+system/options/modules: } mold modules-dir {
 probe all [
 	block? b: import/no-lib [m1 m2]
 	module? b/1
@@ -353,8 +356,8 @@ probe all [
 	m1a = 1
 	m2b = 2
 	none? get in system/contexts/lib 'm1a
-	none? get in system/contexts/lib 'm1a
-]}
+	none? get in system/contexts/lib 'm2b
+]}]
 	o: copy ""
 	call/wait/shell/output reform [to-local-file system/options/boot %block-import-2.reb] o
 	--assert "#(true)^/" = o
