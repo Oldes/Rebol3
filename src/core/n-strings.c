@@ -525,7 +525,8 @@ x*/	void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, RE
 		Set_Block(D_RET, frame);	// Keep safe
 
 		// !issue! Is this what we really want here?
-		Scan_Net_Header(frame, VAL_DATA(value));
+		// A slice must be scanned as a terminated copy, which replaces the arg.
+		Scan_Net_Header(frame, Terminated_Bytes(value, VAL_LEN(value), value));
 		value = D_RET;
 	}
 

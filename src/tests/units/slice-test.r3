@@ -297,6 +297,34 @@ Rebol [
 	--assert slc == "1 2"
 	--assert string? slc
 	--assert str == "1 2 3 4"
+
+--test-- "construct from a slice"
+	;; content behind the end of the slice must not be used
+	str: "ab: 1^/cd: 23^/ef: 4^/"
+	bin: to binary! str
+	foreach src reduce [str bin][
+		obj: construct slice src 6
+		--assert [ab] == words-of obj
+		--assert "1"  == obj/ab
+		;; the slice ends inside of a value
+		obj: construct slice src 11
+		--assert [ab cd] == words-of obj
+		--assert "2"     == obj/cd
+		;; not at the head
+		obj: construct slice skip src 6 7
+		--assert [cd] == words-of obj
+		--assert "23" == obj/cd
+		;; the slice ends inside of a name
+		--assert [ab] == words-of construct slice src 7
+		;; and also with a parent object
+		obj: construct/with slice src 6 object [ab: cd: none]
+		--assert "1"  == obj/ab
+		--assert none? obj/cd
+	]
+	;; continuation line is behind the end of the slice
+	--assert "1" == select construct slice "ab: 1^/ 2^/" 6 'ab
+	--assert str == "ab: 1^/cd: 23^/ef: 4^/"
+	--assert bin == to binary! str
 ===end-group===
 
 
