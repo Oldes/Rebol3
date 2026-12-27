@@ -530,11 +530,31 @@ unless all [
 		foreach str reduce ["abc" "ač🙂b" next "čž" "a^/b" append/dup copy "" "č" 10000][
 			--assert (to binary! str) == echo-input str
 		]
+	--test-- "empty input"
+		;; error on Posix, never ended on Windows
+		--assert #{} == echo-input ""
+		--assert #{} == echo-input #{}
 	--test-- "binary input is not modified"
 		--assert #{00FFC0} == echo-input #{00FFC0}
 	--test-- "string output is UTF-8 decoded"
 		call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-echo.r3] "ač🙂b" out: copy ""
 		--assert out == "ač🙂b"
+	--test-- "large input while the output is not consumed yet"
+		;; both processes were waiting for each other
+		write %tmp-echo.r3 {
+			Rebol [] in: system/ports/input
+			while [not empty? bin: read/part in 1000][write system/ports/output bin]
+		}
+		bin: make binary! 1000000
+		repeat i 250000 [append bin skip to binary! i 4]
+		call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-echo.r3] bin out: copy #{}
+		--assert bin == out
+	--test-- "input which is not completely read"
+		write %tmp-echo.r3 {Rebol [] write system/ports/output read/part system/ports/input 5}
+		--assert 0 = call/wait/input/output reduce [system/options/boot "-q" "-s" %tmp-echo.r3] bin out: copy #{}
+		--assert (copy/part bin 5) == out
+		write %tmp-echo.r3 {Rebol [] quit/return 3}
+		--assert 3 = call/wait/input reduce [system/options/boot "-q" "-s" %tmp-echo.r3] bin
 	delete %tmp-echo.r3
 ===end-group===
 

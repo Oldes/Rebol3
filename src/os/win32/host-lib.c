@@ -1029,6 +1029,36 @@ done:
 }
 
 
+typedef struct {
+	HANDLE pipe;
+	const char *data;
+	DWORD  size;
+} PIPE_INPUT;
+
+/***********************************************************************
+**
+*/	static DWORD WINAPI Write_Pipe_Input(LPVOID arg)
+/*
+**		Thread used to send input to a child process. Writing blocks when
+**		the pipe is full, so it cannot be done from the main thread, which
+**		must read the child's output at the same time.
+**
+***********************************************************************/
+{
+	PIPE_INPUT *in = (PIPE_INPUT*)arg;
+	DWORD n;
+
+	while (in->size > 0) {
+		// fails when the child does not read all the input
+		if (!WriteFile(in->pipe, in->data, in->size, &n, NULL)) break;
+		in->data += n;
+		in->size -= n;
+	}
+	CloseHandle(in->pipe); // the end of input
+	return 0;
+}
+
+
 /***********************************************************************
 **
 */	OS_API int OS_Create_Process(REBCHR *call, int argc, REBCHR* argv[], u32 flags, u64 *pid, int *exit_code, u32 input_type, void *input, u32 input_len, u32 output_type, void **output, u32 *output_len, u32 err_type, void **err, u32 *err_len)
@@ -1072,6 +1102,8 @@ done:
 	HANDLE hInputWrite = 0, hInputRead = 0;
 	HANDLE hErrorWrite = 0, hErrorRead = 0;
 	REBCHR *cmd = NULL;
+	HANDLE hInputThread = NULL;
+	PIPE_INPUT pipe_input;
 	void *tmp;
 
 	SECURITY_ATTRIBUTES sa;
@@ -1296,12 +1328,19 @@ done:
 		DWORD wait_result = 0;
 		DWORD output_size = 0;
 		DWORD err_size = 0;
-		DWORD input_pos = 0; // must survive loop iterations (partial writes)
 
 #define BUF_SIZE_CHUNK 4096
 
-		if (hInputWrite != NULL && input_len > 0) {
-			handles[count ++] = hInputWrite;
+		if (hInputWrite != NULL) {
+			pipe_input.pipe = hInputWrite;
+			pipe_input.data = (const char*)input;
+			pipe_input.size = input_len;
+			hInputThread = CreateThread(NULL, 0, Write_Pipe_Input, &pipe_input, 0, NULL);
+			if (!hInputThread) {
+				ret = GetLastError();
+				goto kill;
+			}
+			hInputWrite = NULL; // closed by the thread
 		}
 		if (hOutputRead != NULL) {
 			output_size = BUF_SIZE_CHUNK;
@@ -1323,25 +1362,7 @@ done:
 				int i = wait_result - WAIT_OBJECT_0;
 				DWORD n = 0;
 
-				if (handles[i] == hInputWrite) {
-					if (!WriteFile(hInputWrite, (char*)input + input_pos, input_len - input_pos, &n, NULL)) {
-						if (i < count - 1) {
-							memmove(&handles[i], &handles[i + 1], (count - i - 1) * sizeof(HANDLE));
-						}
-						count--;
-					} else {
-						input_pos += n;
-						if (input_pos >= input_len) {
-							/* done with input */
-							CloseHandle(hInputWrite);
-							hInputWrite = NULL;
-							if (i < count - 1) {
-								memmove(&handles[i], &handles[i + 1], (count - i - 1) * sizeof(HANDLE));
-							}
-							count--;
-						}
-					}
-				} else if (handles[i] == hOutputRead) {
+				if (handles[i] == hOutputRead) {
 					if (!ReadFile(hOutputRead, *(char**)output + *output_len, output_size - *output_len, &n, NULL)) {
 						if (i < count - 1) {
 							memmove(&handles[i], &handles[i + 1], (count - i - 1) * sizeof(HANDLE));
@@ -1420,6 +1441,12 @@ kill:
 	CloseHandle(pi.hProcess);
 
 cleanup:
+	if (hInputThread != NULL) {
+		// The child has ended, so there is nobody to read the rest of the input.
+		WaitForSingleObject(hInputThread, INFINITE);
+		CloseHandle(hInputThread);
+	}
+
 	if (output != NULL && *output != NULL && *output_len == 0) {
 		OS_Free(*output);
 	}

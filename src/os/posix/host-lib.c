@@ -923,7 +923,11 @@ RL_LIB *RL; // Link back to reb-lib from embedded extensions (like for now: host
 	//SetEvent(Task_Ready);
 }
 
-//Helper function for OS_Create_Process:
+//Helper functions for OS_Create_Process:
+static inline void Set_Non_Blocking(int fd) {
+	fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+}
+
 //see: https://stackoverflow.com/questions/41976446/pipe2-vs-pipe-fcntl-why-different
 static inline REBOOL Open_Pipe_Fails(int pipefd[2]) {
 #ifdef USE_OLD_PIPE
@@ -1000,6 +1004,7 @@ static inline REBOOL Open_Pipe_Fails(int pipefd[2]) {
 	unsigned char flag_shell = FALSE;
 	unsigned char flag_info = FALSE;
 	int stdin_pipe[] = {-1, -1};
+	void (*old_sigpipe)(int) = SIG_ERR;
 	int stdout_pipe[] = {-1, -1};
 	int stderr_pipe[] = {-1, -1};
 	int info_pipe[] = {-1, -1};
@@ -1181,9 +1186,16 @@ child_error:
 			//printf("stdin_pipe[W]: %d\n", stdin_pipe[W]);
 			input_size = input_len;
 			input_len = 0;
-			pfds[nfds++] = (struct pollfd){.fd = stdin_pipe[W], .events = POLLOUT};
 			close(stdin_pipe[R]);
 			stdin_pipe[R] = -1;
+			if (input_size > 0) {
+				pfds[nfds++] = (struct pollfd){.fd = stdin_pipe[W], .events = POLLOUT};
+			}
+			else {
+				// nothing to send, so just let the child know that it is the end
+				close(stdin_pipe[W]);
+				stdin_pipe[W] = -1;
+			}
 		}
 		if (stdout_pipe[R] > 0) {
 			//printf("stdout_pipe[R]: %d\n", stdout_pipe[R]);
@@ -1209,6 +1221,13 @@ child_error:
 			close(info_pipe[W]);
 			info_pipe[W] = -1;
 		}
+
+		// Reading and writing must not block! The child may wait until its output
+		// is consumed, before it reads the rest of the input (and vice versa).
+		for (i = 0; i < nfds; ++i) Set_Non_Blocking(pfds[i].fd);
+
+		// The child does not have to read all the input (EPIPE is handled below).
+		old_sigpipe = signal(SIGPIPE, SIG_IGN);
 
 		int valid_nfds = nfds;
 		while (valid_nfds > 0) {
@@ -1249,6 +1268,7 @@ child_error:
 			printf(" / %d\n", nfds);
 			*/
 			if (poll(pfds, nfds, -1) < 0) {
+				if (errno == EINTR) continue;
 				ret = errno;
 				goto kill;
 			}
@@ -1262,8 +1282,16 @@ child_error:
 					valid_nfds --;
 				} else if (pfds[i].revents & POLLOUT) {
 					//printf("POLLOUT: %d [%d/%d]\n", pfds[i].fd, i, nfds);
-					nbytes = write(pfds[i].fd, input, input_size - input_len);
+					nbytes = write(pfds[i].fd, (char*)input + input_len, input_size - input_len);
 					if (nbytes <= 0) {
+						if (errno == EAGAIN || errno == EINTR) continue;
+						if (errno == EPIPE) {
+							// not interested in the rest
+							close(pfds[i].fd);
+							pfds[i].fd = -1;
+							valid_nfds --;
+							continue;
+						}
 						ret = errno;
 						goto kill;
 					}
@@ -1364,6 +1392,7 @@ kill:
 error:
 	if (!ret) ret = -1;
 cleanup:
+	if (old_sigpipe != SIG_ERR) signal(SIGPIPE, old_sigpipe);
 	if (output != NULL && *output != NULL && *output_len <= 0) {
 		OS_Free(*output);
 	}
