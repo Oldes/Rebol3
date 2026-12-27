@@ -320,6 +320,51 @@ Rebol [
 		--assert not error? pc 2
 ===end-group===
 
+===start-group=== "Deep copied objects (shared word list)"
+	;@@ https://github.com/Oldes/Rebol3/issues/1333
+	--test-- "protect in deep copied object (nested in a block)"
+		po: make object! [a: 1 b: 2]
+		pb: copy/deep/types reduce [po] object!
+		protect in pb/1 'b
+		--assert all [error? e: try [pb/1/b: 3] e/id = 'locked-word]
+		--assert not protected? in po 'b
+		--assert not error? try [po/b: 3]
+		--assert po/b = 3
+	--test-- "protect in deep copied object (nested in an object)"
+		po: make object! [n: make object! [a: 1]]
+		po1: copy/deep/types po object!
+		protect in po1/n 'a
+		--assert all [error? e: try [po1/n/a: 3] e/id = 'locked-word]
+		--assert not error? try [po/n/a: 3]
+	--test-- "protect in the source of a deep copy"
+		po: make object! [a: 1]
+		pb: copy/deep/types reduce [po] object!
+		protect in po 'a
+		--assert all [error? e: try [po/a: 3] e/id = 'locked-word]
+		--assert not error? try [pb/1/a: 3]
+	--test-- "protect/hide in deep copied object"
+		po: make object! [a: 1 b: 2]
+		pb: copy/deep/types reduce [po] object!
+		protect/hide in pb/1 'a
+		--assert [b]   = words-of pb/1
+		--assert [a b] = words-of po
+		--assert 1 = select po 'a
+	--test-- "extend deep copied object"
+		po: make object! [a: 1]
+		pb: copy/deep/types reduce [po] object!
+		put pb/1 'x 5
+		append pb/1 [y: 6]
+		--assert [a x y] = words-of pb/1
+		--assert [a] = words-of po
+	--test-- "deep copied error and module"
+		pb: reduce [make error! "test" make module! [[] [a: 1]]]
+		--assert block? pb: try [copy/deep/types pb any-type!]
+		--assert error? pb/1
+		--assert module? pb/2
+		recycle
+		--assert "test" = pb/1/arg1
+===end-group===
+
 ===start-group=== "PROTECT/words/values"
 	--test-- "protect/words/values"
 	;@@ https://github.com/Oldes/Rebol3/issues/2474

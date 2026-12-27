@@ -147,6 +147,12 @@
 			// Replace just the series field of the value
 			// Note that this should work for objects too (the frame).
 			src = VAL_SERIES(val);
+			if (ANY_OBJECT(val)) {
+				// The copied frame uses the same word list, which must not be
+				// modified for both (new words, protection flags).
+				// See Unshare_Frame_Words.
+				SHARE_SERIES(FRM_WORD_SERIES(src));
+			}
 			VAL_SERIES(val) = Copy_Series(src);
 			if ((types & TYPESET(VAL_TYPE(val)) & TS_BLOCKS_OBJ) != 0) {
 				PG_Reb_Stats->Blocks++;
