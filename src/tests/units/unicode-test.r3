@@ -1265,4 +1265,24 @@ Rebol [
 		--assert #"k" == lowercase #"^(212A)"
 ===end-group===
 
+
+===start-group=== "CONSTRUCT from an Internet-style header"
+--test-- "construct with non-ASCII values"
+	;; these strings were not marked as UTF-8 encoded
+	str: "a: šáh^/b: x^/c: x^/ šáh^/a: ž^/"
+	foreach src reduce [str to binary! str][
+		obj: construct src
+		--assert ["šáh" "ž"] == obj/a
+		--assert 3     == length? obj/a/1
+		--assert #"á"  == obj/a/1/2
+		--assert "háš" == reverse copy obj/a/1
+		--assert "ŠÁH" == uppercase copy obj/a/1
+		--assert 1     == length? obj/a/2
+		--assert "x"   == obj/b
+		;; value continued on the next line
+		--assert "x šáh" == obj/c
+		--assert 5       == length? obj/c
+	]
+===end-group===
+
 ~~~end-file~~~

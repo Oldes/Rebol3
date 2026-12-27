@@ -1131,6 +1131,7 @@ base16:
 			else break;
 		}
 		*str = 0;
+		if (!Is_ASCII(BIN_HEAD(ser), len)) UTF8_SERIES(ser);
 		Set_String(val, ser);
 	}
 
