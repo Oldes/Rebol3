@@ -431,6 +431,18 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 			bin: compress data 'crush
 			--assert  #{74657374} = decompress/size bin 'crush 4
 
+		--test-- "CRUSH decompression with size inside of a match"
+			bin: compress "1 1 1 1 1 1 1 1" 'crush
+			--assert  #{3120312031} = decompress/size bin 'crush 5
+			;; there must be a terminator, not the rest of the match
+			--assert  [1 1 1] = transcode decompress/size bin 'crush 5
+			;; long match used to overwrite following series
+			bin: compress append/dup copy #{} #{41} 9000 'crush
+			parts: make block! 100
+			loop 100 [append parts decompress/size bin 'crush 8]
+			--assert 100 = length? parts
+			--assert [] = remove-each part parts [part == #{4141414141414141}]
+			
 		--test-- "CRUSH compression when input is limited"
 			--assert  #{74657374} = decompress compress/part      data   'crush  4 'crush
 			--assert  #{74657374} = decompress compress/part skip data 5 'crush  4 'crush

@@ -388,9 +388,9 @@ static inline int get_penalty(int a, int b) {
 				return FALSE;
 			}
 
-			buf[p++] = buf[s++];
-			buf[p++] = buf[s++];
-			buf[p++] = buf[s++];
+			// The match may continue behind the end of a limited output!
+			len += CRUSH_MIN_MATCH;
+			if ((REBCNT)len > size - p) len = (REBINT)(size - p);
 			while (len-- != 0)
 				buf[p++] = buf[s++];
 		}
