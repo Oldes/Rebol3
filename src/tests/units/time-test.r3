@@ -311,4 +311,28 @@ Rebol [
 		--assert error? e: try [o/o/t/hour: 0]
 ===end-group===
 
+
+===start-group=== "Time remainder with a big integer"
+	;; the divisor in nanoseconds does not fit into 64 bits
+	--test-- "minimal integer"
+		;; it was crashing with a floating point exception
+		imin: -9223372036854775808
+		--assert  0:00:02 = ( 0:00:02 % imin)
+		--assert -0:00:02 = (-0:00:02 % imin)
+		--assert  0:00:00 = ( 0:00:00 % imin)
+	--test-- "other big integers"
+		;; the result was wrong
+		--assert  0:00:10 = ( 0:00:10 % 18446744074)
+		--assert  0:00:10 = ( 0:00:10 % -18446744074)
+		--assert -0:00:10 = (-0:00:10 % 9223372036854775807)
+		--assert  0:00:10 = ( 0:00:10 % 9223372036)
+		--assert  0:00:10 = ( 0:00:10 % 9223372037)
+	--test-- "common divisors"
+		--assert 0:00:01 = (0:00:10 % 3)
+		--assert 0:00:01 = (0:00:10 % -3)
+		--assert 0:00:00 = (0:00:10 % -1)
+		--assert 0:00:00.5 = (0:00:10.5 % 1)
+		--assert all [error? e: try [0:00:10 % 0] e/id = 'zero-divide]
+===end-group===
+
 ~~~end-file~~~
