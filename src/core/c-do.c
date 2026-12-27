@@ -758,8 +758,11 @@ x*/	static REBINT Do_Args_Light(REBVAL *func, REBVAL *path, REBSER *block, REBCN
 
 	// If func is operator, first arg is already on stack:
 	if (IS_OP(func)) {
-		//if (!TYPE_CHECK(args, VAL_TYPE(DS_VALUE(DSP))))
-		//	Trap3(RE_EXPECT_ARG, Func_Word(dsf), args, Of_Type(DS_VALUE(ds)));
+		// Actions are not checked, because they report unsupported types themselves.
+		if (VAL_GET_EXT(func) != REB_ACTION
+			&& !TYPE_CHECK(args, VAL_TYPE(DS_TOP))
+			&& !THROWN(DS_TOP)
+		) Trap3(RE_EXPECT_ARG, Func_Word(dsf), args, Of_Type(DS_TOP));
 		args++;	 	// skip evaluation, but continue with type check
 		ds--;		// shorten stack fill below
 	}

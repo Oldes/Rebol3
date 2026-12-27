@@ -428,6 +428,36 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "Type check of the left argument of infix operators"
+	--test-- "integer-divide"
+		;; it was returning zero
+		foreach value [$10 0:00:10 #"a" "a" #(none) 1x1 1.2.3 [1]][
+			--assert all [
+				error? e: try [value // 3]
+				e/id = 'expect-arg
+				e/arg1 = '//
+			]
+		]
+		--assert 3 = (10 // 3)
+		--assert 3 = (10.5 // 3)
+	--test-- "modulo"
+		;; it was returning the left argument
+		--assert all [error? e: try ["a" %% 3] e/id = 'expect-arg]
+		--assert 2 = (5 %% 3)
+	--test-- "operator made from a function"
+		plus: make op! func [a [integer!] b [integer!]][a + b]
+		--assert 3 = (1 plus 2)
+		--assert all [error? e: try ["a" plus 2] e/id = 'expect-arg]
+		--assert all [error? e: try [1 plus "a"] e/id = 'expect-arg]
+	--test-- "actions report an unsupported type themselves"
+		--assert all [error? e: try ["a" + 1] e/id = 'cannot-use]
+		--assert all [error? e: try [#(none) and 1] e/id = 'cannot-use]
+	--test-- "values accepted as any type"
+		--assert #(false) = (#(none) = 1)
+		--assert #(true)  = ((try [1 / 0]) != 1)
+===end-group===
+
+
 ===start-group=== "ZERO?"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/772
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1102
