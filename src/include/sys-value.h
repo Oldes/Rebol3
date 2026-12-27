@@ -237,7 +237,8 @@ typedef struct Reb_Time {
 #define SECS_IN(n) ((n) / SEC_SEC)
 #define VAL_SECS(n) (VAL_TIME(n) / SEC_SEC)
 
-#define DEC_TO_SECS(n) (i64)(((n) + 5.0e-10) * SEC_SEC)
+// Decimal seconds to nanoseconds, rounded (also when negative). It must be in the time! range!
+#define DEC_TO_SECS(n) ((i64)llround((n) * (REBDEC)SEC_SEC))
 
 #define SECS_IN_DAY 86400
 #define MICROSECONDS_IN_DAY 86400000000

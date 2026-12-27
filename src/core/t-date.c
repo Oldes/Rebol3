@@ -939,7 +939,7 @@ set_time:
 			else {
 				//if (f < 0.0) Trap_Range(val);
 				time.s = (REBINT)VAL_DECIMAL(val);
-				time.n = (REBINT)((VAL_DECIMAL(val) - time.s) * SEC_SEC);
+				time.n = (REBINT)DEC_TO_SECS(VAL_DECIMAL(val) - time.s);
 			}
 			secs = Join_Time(&time);
 			break;

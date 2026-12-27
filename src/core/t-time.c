@@ -353,7 +353,7 @@ deci decimal_to_deci(REBDEC a);
 				f = VAL_DECIMAL(val);
 				if (f < 0.0) Trap_Range(val);
 				tf.s = (REBINT)f;
-				tf.n = (REBINT)((f - tf.s) * SEC_SEC);
+				tf.n = (REBINT)DEC_TO_SECS(f - tf.s);
 			}
 			else {
 				tf.s = n;
@@ -394,6 +394,20 @@ deci decimal_to_deci(REBDEC a);
 	if (!(nsec >= -(REBDEC)MAX_TIME && nsec <= (REBDEC)MAX_TIME))
 		Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
 	return (REBI64)nsec;
+}
+
+/***********************************************************************
+**
+*/	static REBI64 Decimal_Seconds_To_Time(REBDEC dec)
+/*
+**		Convert decimal seconds to a time value. Trap when it does not
+**		fit into a time! (also when it is not a number).
+**
+***********************************************************************/
+{
+	if (!(fabs(dec) <= (REBDEC)MAX_SECONDS))
+		Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
+	return DEC_TO_SECS(dec);
 }
 
 
@@ -487,11 +501,11 @@ deci decimal_to_deci(REBDEC a);
 
 			switch(action) {
 			case A_ADD:
-				secs = Add_Max(REB_TIME, secs, (i64)(dec * SEC_SEC), MAX_TIME);
+				secs = Add_Max(REB_TIME, secs, Decimal_Seconds_To_Time(dec), MAX_TIME);
 				goto fixTime;
 
 			case A_SUBTRACT:
-				secs = Add_Max(REB_TIME, secs, (i64)(dec * -SEC_SEC), MAX_TIME);
+				secs = Add_Max(REB_TIME, secs, -Decimal_Seconds_To_Time(dec), MAX_TIME);
 				goto fixTime;
 
 			case A_MULTIPLY:

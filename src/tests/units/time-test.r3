@@ -377,4 +377,40 @@ Rebol [
 		--assert all [error? e: try [0:00:01 * 9223369201]  e/id = 'type-limit]
 ===end-group===
 
+
+===start-group=== "Rounding of decimal seconds"
+	--test-- "to time! from a negative decimal"
+		;; it was one nanosecond off
+		--assert -0:00:05    == to time! -5.0
+		--assert -0:00:00.5  == to time! -0.5
+		--assert -0:00:05.1  == to time! -5.1
+		--assert -0:00:00.000000001 == to time! -1e-9
+		--assert  0:00:00    == to time! -4e-10
+		--assert  0:00:05.1  == to time! 5.1
+		--assert -5000000000 == to integer! 1e9 * to decimal! to time! -5.0
+	--test-- "time and decimal"
+		--assert  0:00:01.001 == (0:00:00 + 1.001)
+		--assert -0:00:01.001 == (0:00:00 - 1.001)
+		--assert -0:00:06     == mod -0:00:20 7.0
+		--assert all [error? e: try [0:00:01 + 1.#NaN] e/id = 'type-limit]
+		--assert all [error? e: try [0:00:01 - 1.#INF] e/id = 'type-limit]
+	--test-- "round trip"
+		--assert not error? try [
+			for i -5000 5000 7 [
+				d: i / 1000.0
+				if (to time! d) <> (i * 0:00:00.001) [fail ajoin ["to time! " d]]
+				if (0:00:00 + d) <> (i * 0:00:00.001) [fail ajoin ["0:00:00 + " d]]
+			]
+		]
+	--test-- "set seconds"
+		tm: 1:00:00
+		tm/second: 5.1    --assert tm == 1:00:05.1
+		tm/second: 1.001  --assert tm == 1:00:01.001
+		tm/second: 59.9999999999 --assert tm == 1:01:00
+		d: 1-Jan-2020/1:00:00
+		d/second: 5.1    --assert d/time == 1:00:05.1
+		d: 1-Jan-2020/23:59:59
+		d/second: 59.9999999999 --assert d = 2-Jan-2020/0:00:00
+===end-group===
+
 ~~~end-file~~~
