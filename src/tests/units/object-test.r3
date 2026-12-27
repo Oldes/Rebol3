@@ -300,6 +300,57 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "Extending objects with a shared word list"
+	--test-- "extend object many times"
+		o: make object! []
+		repeat i 3000 [extend o to word! ajoin ["ext" i] i]
+		--assert 3000 = length? words-of o
+		--assert 'ext1 = first words-of o
+		--assert 'ext3000 = last words-of o
+		--assert all [o/ext1 = 1  o/ext1500 = 1500  o/ext3000 = 3000]
+	--test-- "append to object many times"
+		o: make object! []
+		repeat i 3000 [append o reduce [to word! ajoin ["ext" i] i]]
+		--assert 3000 = length? words-of o
+		--assert all [o/ext1 = 1  o/ext1500 = 1500  o/ext3000 = 3000]
+	--test-- "extend copied object and its source"
+		o1: make object! [a: 1]
+		o2: copy o1
+		extend o1 'b 2
+		extend o2 'c 3
+		extend o1 'd 4
+		append o2 [e: 5 f: 6]
+		--assert [a: 1 b: 2 d: 4] = body-of o1
+		--assert [a: 1 c: 3 e: 5 f: 6] = body-of o2
+	--test-- "extend derived object and its prototype"
+		o1: make object! [a: 1]
+		o2: make o1 []
+		o3: make o1 [a: 2]
+		extend o2 'b 2
+		extend o1 'c 3
+		append o3 [d: 4]
+		--assert [a: 1 c: 3] = body-of o1
+		--assert [a: 1 b: 2] = body-of o2
+		--assert [a: 2 d: 4] = body-of o3
+	--test-- "copy of an already extended object"
+		o1: make object! [a: 1]
+		extend o1 'b 2
+		o2: copy o1
+		extend o1 'c 3
+		extend o2 'd 4
+		--assert [a: 1 b: 2 c: 3] = body-of o1
+		--assert [a: 1 b: 2 d: 4] = body-of o2
+	--test-- "extend closure's context"
+		c: closure [x][context? 'x]
+		o1: c 1
+		o2: c 2
+		extend o1 'y 10
+		--assert all [o1/x = 1  o1/y = 10]
+		--assert all [o2/x = 2  none? in o2 'y]
+		--assert none? in c 3 'y
+===end-group===
+
+
 ===start-group=== "TRIM on object/module/error"
 	--test-- "trim object"
 		o: make object! [a: 1 b: none c: 3]

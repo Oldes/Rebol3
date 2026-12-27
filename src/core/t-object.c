@@ -136,7 +136,7 @@ static void Extend_Obj(REBSER *obj, REBVAL *key, REBVAL *value)
 				Trap0(RE_HIDDEN);
 			}
 		} else {
-			Expand_Frame(obj, 1, 1); // copy word table also
+			Expand_Frame(obj, 1, 0); // copies the word list only if shared
 			val = Append_Frame(obj, 0, VAL_WORD_SYM(key));
 		}
 		if (value)
@@ -228,10 +228,10 @@ static void Append_Obj(REBSER *obj, REBVAL *arg, REBCNT part)
 
 	BLK_TERM(BUF_WORDS);
 
-	// Append new words to obj (if any; expanding also copies the word list)
+	// Append new words to obj (if any; a shared word list is copied first)
 	len = SERIES_TAIL(obj);
 	if (SERIES_TAIL(BUF_WORDS) > len) {
-		Expand_Frame(obj, SERIES_TAIL(BUF_WORDS) - len, 1);
+		Expand_Frame(obj, SERIES_TAIL(BUF_WORDS) - len, 0);
 		for (word = BLK_SKIP(BUF_WORDS, len); NOT_END(word); word++)
 			Append_Frame(obj, 0, VAL_WORD_SYM(word));
 	}
