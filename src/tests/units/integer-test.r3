@@ -330,6 +330,29 @@ Rebol [
 ===end-group===
 
 
+===start-group=== "Division of the minimal integer by -1"
+	;; the result does not fit into 64 bits; it was crashing with a floating point exception
+	--test-- "integer-divide"
+		imin: -9223372036854775808
+		--assert all [error? e: try [imin // -1] e/id = 'overflow]
+		--assert all [error? e: try [integer-divide imin -1] e/id = 'overflow]
+		--assert  9223372036854775807 == (imin + 1 // -1)
+		--assert -9223372036854775808 == (imin // 1)
+		--assert  4611686018427387904 == (imin // -2)
+	--test-- "mod / modulo"
+		--assert 0 == mod imin -1
+		--assert 0 == modulo imin -1
+		--assert 0 == modulo/floor imin -1
+		--assert 0 == (imin %% -1)
+		--assert 0 == (imin % -1)
+	--test-- "other divisors are not affected"
+		--assert -2 == mod imin 3
+		--assert  1 == modulo imin 3
+		--assert  0 == modulo 5 -1
+		--assert -5 == (5 // -1)
+===end-group===
+
+
 ===start-group=== "integer-divide"
 	--test-- "integer-divide"
 		--assert 2 == integer-divide 23 10

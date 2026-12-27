@@ -380,7 +380,7 @@ enum {SINE, COSINE, TANGENT};
 		REBI64 ia = VAL_INT64(val1);
 		REBI64 ib = VAL_INT64(val2);
 		if (ib == 0) Trap0(RE_ZERO_DIVIDE);
-		REBI64 r = ia % ib;
+		REBI64 r = REM2(ia, ib); // not using just %, because MIN_I64 % -1 crashes
 
 		switch (mode) {
 		case MODULO_T: break;
@@ -1159,6 +1159,7 @@ static REBDEC lerp_decimal(REBDEC s, REBDEC e, REBDEC t) {
 	REBI64 a = IS_INTEGER(D_ARG(1)) ? VAL_INT64(D_ARG(1)) : (REBI64)VAL_DECIMAL(D_ARG(1));
 	REBI64 b = IS_INTEGER(D_ARG(2)) ? VAL_INT64(D_ARG(2)) : (REBI64)VAL_DECIMAL(D_ARG(2));
 	if (b == 0) Trap0(RE_ZERO_DIVIDE);
+	if (b == -1 && a == MIN_I64) Trap0(RE_OVERFLOW); // the division would crash
 	SET_INTEGER(D_RET, a / b);
 	return R_RET;
 }
