@@ -1052,6 +1052,7 @@ x*/	void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, RE
 {
 	REBVAL *arg = D_ARG(1);
 	REBINT n;
+	REBCNT len;
 
 	n = What_UTF(VAL_BIN_DATA(arg), VAL_LEN(arg));
 
@@ -1059,7 +1060,9 @@ x*/	void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, RE
 
 	if (n == 8) VAL_INDEX(arg) += 3;  // BOM8 length
 
-	n = Scan_Header(VAL_BIN_DATA(arg), VAL_LEN(arg)); // returns offset
+	// A slice must be scanned as a terminated copy (temporarily in the return slot).
+	len = VAL_LEN(arg);
+	n = Scan_Header(Terminated_Bytes(arg, len, D_RET), len); // returns offset
 
 	if (n == -1) return R_NONE;
 

@@ -325,6 +325,27 @@ Rebol [
 	--assert "1" == select construct slice "ab: 1^/ 2^/" 6 'ab
 	--assert str == "ab: 1^/cd: 23^/ef: 4^/"
 	--assert bin == to binary! str
+
+--test-- "find-script in a slice"
+	bin: to binary! "abc ^/Rebol [] 1 2"
+	;; script header is behind the end of the slice
+	--assert none? find-script slice bin 4
+	--assert none? find-script slice bin 5
+	;; only a part of the header start is in the slice
+	--assert none? find-script slice bin 8
+	--assert none? find-script slice bin 11
+	;; whole header is in the slice
+	--assert (to binary! "Rebol [] 1") == find-script slice bin 15
+	--assert 6 == index? find-script slice bin 15
+	--assert (to binary! "Rebol []") == find-script slice skip bin 5 8
+	;; header start inside of a block
+	bin: to binary! "abc ^/[Rebol [] 1] 2"
+	--assert (to binary! "[Rebol [] 1]") == find-script slice bin 17
+	--assert none? find-script slice bin 6
+	;; with UTF-8 BOM
+	bin: join #{EFBBBF} "Rebol [] 1 2"
+	--assert (to binary! "Rebol [] 1") == find-script slice bin 13
+	--assert none? find-script slice bin 3
 ===end-group===
 
 
