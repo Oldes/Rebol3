@@ -124,7 +124,8 @@
 				}
 				if (n > 0) {
 					if (IS_TIME(val2)) {
-						VAL_TIME(val) = SEC_TIME(VAL_INT64(val));
+						Check_Time_Seconds(num);
+						VAL_TIME(val) = SEC_TIME(num);
 						SET_TYPE(val, REB_TIME);
 						return T_Time(ds, action);
 					}

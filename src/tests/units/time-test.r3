@@ -335,4 +335,46 @@ Rebol [
 		--assert all [error? e: try [0:00:10 % 0] e/id = 'zero-divide]
 ===end-group===
 
+
+===start-group=== "Time math out of range"
+	--test-- "time and a big integer"
+		;; integer in nanoseconds does not fit into 64 bits; it was silently overflowing
+		imin: -9223372036854775808
+		imax:  9223372036854775807
+		foreach code [
+			[0:00:01 + 18446744074]
+			[0:00:01 - 18446744074]
+			[18446744074 + 0:00:01]
+			[18446744074 - 0:00:01]
+			[0:00:01 + imin]
+			[0:00:01 - imin]
+			[imin - 0:00:01]
+			[0:00:02 * imax]
+			[0:00:02 * 4611686018427387905]
+			[4611686018427387905 * 0:00:02]
+		][
+			--assert all [error? e: try code  e/id = 'type-limit]
+		]
+	--test-- "time and a big decimal"
+		foreach code [
+			[0:00:10 * 1e30]
+			[0:00:10 * -1e30]
+			[0:00:10 * 1e30%]
+			[0:00:10 / 1e-30]
+		][
+			--assert all [error? e: try code  e/id = 'type-limit]
+		]
+	--test-- "results in the range"
+		--assert 0:01:41  = (0:00:01 + 100)
+		--assert -0:01:39 = (0:00:01 - 100)
+		--assert 0:01:39  = (100 - 0:00:01)
+		--assert 0:01:40  = (0:00:01 * 100)
+		--assert 0:01:40  = (100 * 0:00:01)
+		--assert 0:00:15  = (0:00:10 * 1.5)
+		--assert 0:00:05  = (0:00:10 * 50%)
+		--assert 0:00:04  = (0:00:10 / 2.5)
+		--assert 2562047:00:00 = (0:00:01 * 9223369200)
+		--assert all [error? e: try [0:00:01 * 9223369201]  e/id = 'type-limit]
+===end-group===
+
 ~~~end-file~~~

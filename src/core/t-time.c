@@ -29,6 +29,7 @@
 ***********************************************************************/
 
 #include "sys-core.h"
+#include "sys-int-funcs.h" // REB_I64_MUL_OF
 
 // these are used in TIME * MONEY action
 deci deci_multiply(const deci a, const deci b);
@@ -371,6 +372,33 @@ deci decimal_to_deci(REBDEC a);
 
 /***********************************************************************
 **
+*/	void Check_Time_Seconds(REBI64 num)
+/*
+**		Trap when the integer (in seconds) does not fit into a time!
+**
+***********************************************************************/
+{
+	if (num < -MAX_SECONDS || num > MAX_SECONDS)
+		Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
+}
+
+/***********************************************************************
+**
+*/	static REBI64 Decimal_To_Time(REBDEC nsec)
+/*
+**		Convert computed nanoseconds to a time value. Trap when it is
+**		out of the time! range (also when it is not a number).
+**
+***********************************************************************/
+{
+	if (!(nsec >= -(REBDEC)MAX_TIME && nsec <= (REBDEC)MAX_TIME))
+		Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
+	return (REBI64)nsec;
+}
+
+
+/***********************************************************************
+**
 */	REBTYPE(Time)
 /*
 ***********************************************************************/
@@ -425,16 +453,17 @@ deci decimal_to_deci(REBDEC a);
 
 			switch(action) {
 			case A_ADD:
+				Check_Time_Seconds(num);
 				secs = Add_Max(REB_TIME, secs, num * SEC_SEC, MAX_TIME);
 				goto fixTime;
 
 			case A_SUBTRACT:
+				Check_Time_Seconds(num);
 				secs = Add_Max(REB_TIME, secs, num * -SEC_SEC, MAX_TIME);
 				goto fixTime;
 
 			case A_MULTIPLY:
-				secs *= num;
-				if (secs < -MAX_TIME || secs > MAX_TIME)
+				if (REB_I64_MUL_OF(secs, num, &secs) || secs < -MAX_TIME || secs > MAX_TIME)
 					Trap1(RE_TYPE_LIMIT, Get_Type(REB_TIME));
 				goto setTime;
 
@@ -466,12 +495,12 @@ deci decimal_to_deci(REBDEC a);
 				goto fixTime;
 
 			case A_MULTIPLY:
-				secs = (REBI64)(secs * dec);
+				secs = Decimal_To_Time(secs * dec);
 				goto setTime;
 
 			case A_DIVIDE:
 				if (dec == 0.0) Trap0(RE_ZERO_DIVIDE);
-				secs = (REBI64)(secs / dec);
+				secs = Decimal_To_Time(secs / dec);
 				goto setTime;
 
 //			case A_REMAINDER:
@@ -491,7 +520,7 @@ deci decimal_to_deci(REBDEC a);
 			// https://github.com/Oldes/Rebol-issues/issues/1391
 			//O: this could be handled like REB_DECIMAL above, but I think that support
 			//O: for actions like A_ADD does not make sense, so only MULTIPLY is supported!
-			secs = (REBI64)(secs * VAL_DECIMAL(arg));
+			secs = Decimal_To_Time(secs * VAL_DECIMAL(arg));
 			goto setTime;
 		}
 		else if (type == REB_MONEY && (action == A_MULTIPLY || action == A_DIVIDE)) {
