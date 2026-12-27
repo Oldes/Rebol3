@@ -1330,7 +1330,7 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 		hob = (REBHOB *) (seg + 1);
 		for (n = Mem_Pools[HOB_POOL].units; n > 0; n--) {
 			SKIP_WALL_TYPE(hob, REBHOB);
-			if (IS_USED_HOB(hob)) Free_Hob(hob);
+			if (IS_ALLOCATED_HOB(hob)) Free_Hob(hob);
 			hob++;
 			SKIP_WALL_TYPE(hob, REBHOB);
 		}
@@ -1386,7 +1386,7 @@ static REBCNT Find_Seg(REBSEG **segs, REBCNT n, void *node)
 	FOREACH(n, SYSTEM_POOL) {
 #ifdef DEBUG
 		if (Mem_Pools[n].has != Mem_Pools[n].free) {
-		//	printf(cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
+			fprintf(stderr, cs_cast("!!! Mem_Pools[%u] not empty! Has: %u free: %u\n"), n, Mem_Pools[n].has, Mem_Pools[n].free);
 		}
 #endif
 		seg = Mem_Pools[n].segs;
