@@ -511,20 +511,19 @@ enum {
 
 #ifdef MEM_STRESS
 #define FREE_SERIES(s)    SERIES_SET_FLAG(s, SER_FREE) // mark as removed
-#define	CHECK_MARK(s,d) \
-		if (SERIES_GET_FLAG(s, SER_FREE)) Choke(); \
-		if (!IS_MARK_SERIES(s)) Mark_Series(s, d);
 #else
 #define FREE_SERIES(s)
-#define	CHECK_MARK(s,d) if (!IS_MARK_SERIES(s)) Mark_Series(s, d);
 #endif
 
-// Using the mark queue only if we are deep enough
-#define	QUEUE_CHECK_MARK(s,d) \
+// Mark the series, if it is not marked yet (used only in m-gc.c).
+// When too deep, the series is queued to avoid a C stack overflow.
+#define MAX_MARK_DEPTH 64
+#define	CHECK_MARK(s,d) do {\
 		if (!IS_MARK_SERIES(s)) {\
-			if (depth < 64) Mark_Series(s, d); \
+			if ((d) < MAX_MARK_DEPTH) Mark_Series(s, d);\
 			else Queue_Mark_Series(s);\
-		}
+		}\
+	} while(0)
 
 //#define LABEL_SERIES(s,l) s->label = (l)
 #define IS_BLOCK_SERIES(s) (SERIES_WIDE(s) == sizeof(REBVAL))

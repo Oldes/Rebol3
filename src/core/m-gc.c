@@ -112,6 +112,7 @@ extern REBCNT Dev_Count;
 
 static void Mark_Series(REBSER *series, REBCNT depth);
 static void Mark_Value(REBVAL *val, REBCNT depth);
+static void Queue_Mark_Series(REBSER *series);
 
 /***********************************************************************
 **
@@ -215,7 +216,7 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 		// while the event still refers to it.
 		if (NZ(hob = VAL_EVENT_HOB(value)) && IS_ALLOCATED_HOB(hob)) {
 			MARK_HOB(hob);
-			if (hob->series) Mark_Series(hob->series, depth);
+			if (hob->series) CHECK_MARK(hob->series, depth);
 		}
 	}
 	else if (IS_EVENT_MODEL(value, EVM_DEVICE)) {
@@ -262,8 +263,13 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 **		Instead of directly marking all series, queue them for later
 **		to avoid a stack overflow in case of deep recursion.
 **
+**		The series is marked already here, so it cannot be queued again.
+**		Its content is processed at the end of the marking (see Recycle).
+**
 ***********************************************************************/
 {
+	if (SERIES_FREED(series)) return; // series data freed already
+	MARK_SERIES(series);
 	if (SERIES_FULL(GC_Mark_Queue)) Extend_Series(GC_Mark_Queue, 8);
 	((REBSER**)GC_Mark_Queue->data)[GC_Mark_Queue->tail++] = series;
 }
@@ -370,10 +376,10 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 			Crash(RP_BAD_WIDTH, 16, SERIES_WIDE(ser), VAL_TYPE(val));
 		if (IS_SLICE_SERIES(ser)) {
 			MARK_SERIES(ser);
-			QUEUE_CHECK_MARK(ser->series, depth);
+			CHECK_MARK(ser->series, depth);
 		}
 		else {
-			QUEUE_CHECK_MARK(ser, depth);
+			CHECK_MARK(ser, depth);
 		}
 		return;
 	}
@@ -392,12 +398,12 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 			//printf("marked hob: %p %p\n", hob, val);
 			MARK_HANDLE_CONTEXT(val);
 			if (hob->series) {
-				Mark_Series(hob->series, depth);
+				CHECK_MARK(hob->series, depth);
 			}
 		}
 		else if (IS_SERIES_HANDLE(val) && !HANDLE_GET_FLAG(val, HANDLE_RELEASABLE)) {
 			//printf("markserhandle %0xh val: %0xh %s \n", (void*)val, VAL_HANDLE(val), VAL_HANDLE_NAME(val));
-			Mark_Series(VAL_HANDLE_DATA(val), depth);
+			CHECK_MARK((REBSER*)VAL_HANDLE_DATA(val), depth);
 		}
 		break;
 
@@ -440,12 +446,7 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 	case REB_OBJECT:
 		// Object is just a block with special first value (context):
 	mark_obj:
-		if (!IS_MARK_SERIES(VAL_OBJ_FRAME(val))) {
-			if (depth < 64) Mark_Series(VAL_OBJ_FRAME(val), depth);
-			else Queue_Mark_Series(VAL_OBJ_FRAME(val));
-			//if (SERIES_TAIL(VAL_OBJ_FRAME(val)) >= 1)
-			//	Dump_Frame(VAL_OBJ_FRAME(val), 4);
-		}
+		CHECK_MARK(VAL_OBJ_FRAME(val), depth);
 		break;
 
 	case REB_FUNCTION:
@@ -474,7 +475,7 @@ static void Mark_Value(REBVAL *val, REBCNT depth);
 
 	case REB_MAP:
 		ser = VAL_SERIES(val);
-		QUEUE_CHECK_MARK(ser, depth);
+		CHECK_MARK(ser, depth);
 		if (ser->series) {
 			MARK_SERIES(ser->series);
 		}

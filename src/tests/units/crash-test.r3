@@ -254,6 +254,35 @@ if system/version > 3.17.0 [
 	blk: none recycle
 ]
 
+--test-- "deep recursion recycle crash (values linked without blocks)"
+	;; the GC was limiting its recursion only for blocks, maps and objects
+	;; objects linked using bound words...
+	first-obj: prev: make object! [v: 1]
+	loop 300000 [obj: make object! [v: none]  obj/v: in prev 'v  prev: obj]
+	recycle
+	n: 0 value: in obj 'v
+	while [word? value: get value][n: n + 1]
+	--assert n = 300000
+	--assert value = 1
+	;; functions linked using their bodies...
+	fun: func [] [0]
+	loop 300000 [fun: make function! reduce [[] reduce [:fun]]]
+	recycle
+	n: 0
+	while [function? fun: first body-of :fun][n: n + 1]
+	--assert n = 300000
+	--assert fun = 0
+	;; errors linked using their arguments...
+	err: make error! "first"
+	loop 300000 [err: make error! compose [type: 'user id: 'message arg1: (err)]]
+	recycle
+	n: 0
+	while [error? err/arg1][n: n + 1 err: err/arg1]
+	--assert n = 300000
+	--assert err/arg1 = "first"
+	first-obj: prev: obj: value: fun: err: none
+	recycle
+
 if network-test? "decompress large data" [
 --test-- "decompress large data"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/2615
