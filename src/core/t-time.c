@@ -414,11 +414,8 @@ deci decimal_to_deci(REBDEC a);
 				return R_RET;
 
 			case A_REMAINDER:
-				if (num == 0) Trap0(RE_ZERO_DIVIDE);
-				// The divisor in nanoseconds may not fit into 64 bits. Such a divisor
-				// is always bigger than the time, so the time is not changed.
-				if (num >= -MAX_SECONDS && num <= MAX_SECONDS)
-					secs %= num * SEC_SEC;
+				if (secs2 == 0) Trap0(RE_ZERO_DIVIDE);
+				secs %= secs2;
 				goto setTime;
 			}
 		}
@@ -449,7 +446,10 @@ deci decimal_to_deci(REBDEC a);
 
 			case A_REMAINDER:
 				if (num == 0) Trap0(RE_ZERO_DIVIDE);
-				secs %= num * SEC_SEC;
+				// The divisor in nanoseconds may not fit into 64 bits. Such a divisor
+				// is always bigger than the time, so the time is not changed.
+				if (num >= -MAX_SECONDS && num <= MAX_SECONDS)
+					secs %= num * SEC_SEC;
 				goto setTime;
 			}
 		}
