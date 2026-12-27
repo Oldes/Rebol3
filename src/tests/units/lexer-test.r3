@@ -1037,6 +1037,48 @@ Rebol [
 		--assert all [path? p: transcode/one "a/1.2.3/b"  p/2 == 1.2.3]
 ===end-group===
 
+
+===start-group=== "Transcode only a part of the source"
+	--test-- "transcode/part does not modify its source"
+		src: to binary! {1 2 "ab cd" 3}
+		--assert all [error? e: try [transcode/part src 7] e/id = 'invalid]
+		--assert src == to binary! {1 2 "ab cd" 3}
+		--assert [1 2 "ab cd" 3] == transcode src
+		src: protect {1 2 "ab cd" 3}
+		--assert [1 2] == transcode/part src 4
+		--assert all [error? e: try [transcode/part src 7] e/id = 'invalid]
+		--assert src == {1 2 "ab cd" 3}
+	--test-- "transcode respects the end of a slice"
+		src: to binary! "1 2 3 4"
+		--assert [1 2] == transcode slice src 3
+		--assert [2 3] == transcode slice skip src 2 3
+		--assert [3 4] == transcode slice skip src 4 3
+		--assert [1 2] == transcode slice "1 2 3 4" 3
+		--assert 12    == transcode/one slice "1234" 2
+		--assert [1]   == transcode/part slice src 3 1
+		--assert [1 2] == transcode/part slice src 3 9
+		--assert [1 2] == load slice src 3
+		--assert ["a"] == transcode slice {"a" "b"} 3
+		--assert all [error? e: try [transcode slice {"a" "b"} 2] e/id = 'invalid]
+		--assert all [error? e: try [transcode slice "[1] 2" 2] e/id = 'missing]
+	--test-- "transcode/next with a slice"
+		src: slice skip to binary! "0 1 2 3 4" 2 5
+		--assert [1 #{20322033}] == transcode/next src
+		values: copy []
+		while [not tail? src][
+			set [value: src:] transcode/next src
+			append values value
+		]
+		--assert [1 2 3] == values
+		--assert tail? src
+	--test-- "transcode/next/part"
+		src: next to binary! "0 1 2 3 4"
+		--assert [1 #{203220332034}] == transcode/next/part src 4
+		--assert 4 == index? second transcode/next/part src 4
+		--assert [1 #{203220332034} 5] == transcode/next/part/line src 4 5
+===end-group===
+
+
 ===start-group=== "Bytes which are never used in UTF-8"
 	--test-- "these bytes are not a white space"
 		foreach byte [#{C0} #{C1} #{F5} #{FF}] [

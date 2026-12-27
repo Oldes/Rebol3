@@ -2058,6 +2058,29 @@ exit_block:
 
 /***********************************************************************
 **
+*/	REBYTE *Terminated_Bytes(REBVAL *val, REBCNT len, REBVAL *keep)
+/*
+**		The scanner stops on a zero byte, but there is none when only
+**		a part of a string or binary is used (/part or a slice).
+**
+**		Returns pointer to the value's data, when these are already
+**		terminated at the given length. Else makes a terminated copy
+**		and stores it as a binary into the keep value, which must be
+**		visible to the GC.
+**
+***********************************************************************/
+{
+	REBYTE *data = VAL_BIN_DATA(val);
+
+	if (data[len] == 0) return data;
+
+	Set_Binary(keep, Copy_Bytes(data, (REBINT)len));
+	return VAL_BIN(keep);
+}
+
+
+/***********************************************************************
+**
 */  REBSER *Scan_Full_Block(SCAN_STATE *scan_state, REBYTE mode_char)
 /*
 **		Simple variation of scan_block to avoid problem with
@@ -2174,24 +2197,19 @@ exit_block:
 	REBSER *ser;
 	REBYTE *bin;
 	REBCNT  len;
-	REBYTE end_char;
-	REBLEN end_pos = NO_LIMIT;
-	
+
 	ASSERT1(VAL_BYTE_SIZE(src), RP_BAD_SIZE);
 
-	bin = VAL_BIN_DATA(src);
 	len = VAL_LEN(src);
 
 	if (D_REF(8)) { // /part
 		if (0 > VAL_INT64(length)) Trap1(RE_OUT_OF_RANGE, length);
-		if (VAL_UNT32(length) < len) {
-			end_pos = VAL_UNT32(length);
-			end_char = bin[end_pos];
-			bin[end_pos] = 0;
-		}
+		if (VAL_INT64(length) < (REBI64)len) len = VAL_UNT32(length);
 	}
+	// The length is not needed anymore, so its slot may hold a possible copy.
+	bin = Terminated_Bytes(src, len, length);
 
-    Init_Scan_State(&scan_state, bin, len);
+	Init_Scan_State(&scan_state, bin, len);
 
 	if (next || one) SET_FLAG(scan_state.opts, SCAN_NEXT);
 	if (only)  SET_FLAG(scan_state.opts, SCAN_ONLY);
@@ -2208,9 +2226,6 @@ exit_block:
 	blk = Scan_Code(&scan_state, 0);
 	DS_RELOAD(ds); // in case stack moved
 
-	if (end_pos != NO_LIMIT)
-		bin[end_pos] = end_char;
-	
 	if (next && IS_END((REBVAL*)BLK_SKIP(blk, 0))) {
 		if (relax) {
 			ser = Make_Error(RE_PAST_END, src, 0, 0);
@@ -2223,24 +2238,13 @@ exit_block:
 		*D_RET = *BLK_SKIP(blk, 0);
 		return R_RET;
 	}
-	
+
 	Set_Block(D_RET, blk);
 
 	if (next) {
 		// when used transcode with refinements /next, /only and /error
 		// the input series position must be updated
-//		if (VAL_BYTE_SIZE(src)) {
-			VAL_INDEX(src) = scan_state.end - VAL_BIN(src);
-//		} else {
-//			// the scan state used the shared buffer, to get how many codepoints
-//			// we advanced, we must first mark end...
-//			len = scan_state.end - bin;
-//			bin[len+1] = 0;
-//			// ... and count the real length advanced
-//			len = Length_As_UTF8_Code_Points(bin);
-//			//printf("%i\n", len);
-//			VAL_INDEX(src) = len;
-//		}
+		VAL_INDEX(src) += (REBCNT)(scan_state.end - bin);
 		Append_Val(blk, src);
 		if (line) {
 			SET_INTEGER(count, scan_state.line_count);
