@@ -742,6 +742,27 @@ foreach test sha1-tests [
 		--assert error? try [open checksum:no-such-sum]
 ===end-group===
 
+
+===start-group=== "Checksum result is a regular binary"
+	--test-- "modification of a digest does not damage other series"
+		;; Size of these digests is exactly the size of a memory pool node,
+		;; so writing a terminator behind the tail would hit the next digest.
+		foreach method [sha256 sha512] [
+			digest: checksum "x" method
+			digests: make block! 100
+			loop 100 [append digests checksum "x" method]
+			foreach d digests [change next d copy/part next digest 1]
+			--assert 100 = length? digests
+			--assert [] = remove-each d copy digests [d == digest]
+			foreach d digests [truncate/part d length? digest]
+			--assert [] = remove-each d copy digests [d == digest]
+			;; and also when the digest must be expanded
+			foreach d digests [append d #{FF}]
+			--assert [] = remove-each d copy digests [d == join digest #{FF}]
+		]
+===end-group===
+
+
 ===start-group=== "CRC32 is not negative"
 	;@@ https://github.com/Oldes/Rebol3/issues/2524
 	--test-- "crc32 with the highest bit set"

@@ -462,7 +462,7 @@ x*/	void Checksum_HMAC(REBCSM *method, REBYTE *data, REBCNT len, REBYTE *key, RE
 	
 	if (m) {
 		REBCNT size = m->spec.digest_size;
-		digest = Make_Series(size, 1, FALSE);
+		digest = Make_Binary(size); // includes space for the terminator
 		LABEL_SERIES(digest, "checksum digest");
 
 		if (D_REF(ARG_CHECKSUM_WITH)) {	// HMAC
