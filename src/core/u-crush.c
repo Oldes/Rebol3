@@ -48,6 +48,7 @@ typedef struct crush_ctx {
 	REBINT  bit_count;
 	REBYTE *data;  // used as output in compression and as input in decompression
 	REBCNT  index;
+	REBCNT  end;   // length of the input (used only in decompression)
 } CRUSH;
 
 // Bit I/O
@@ -65,7 +66,10 @@ static inline void put_bits(CRUSH *c, int n, int x) {
 
 static inline int get_bits(CRUSH *c, int n) {
 	while (c->bit_count < n) {
-		c->bit_buf |= c->data[c->index++] << c->bit_count;
+		// Missing input is used as zeros, but the index is still increased,
+		// so the caller can detect it (index > end).
+		if (c->index < c->end) c->bit_buf |= c->data[c->index] << c->bit_count;
+		c->index++;
 		c->bit_count += 8;
 	}
 	const int x = c->bit_buf & ((1 << n) - 1);
@@ -96,6 +100,7 @@ static inline int get_bits(CRUSH *c, int n) {
 #define CRUSH_TOO_FAR		65536		// 1 << 16
 #define CRUSH_HASH1_LEN		3			// CRUSH_MIN_MATCH
 #define CRUSH_HASH2_LEN		4			// CRUSH_MIN_MATCH + 1
+#define CRUSH_MAX_MATCH_BITS 22			// the shortest possible code of the longest match
 
 //#define ORIGINAL_CRUSH_CONSTANTS
 #ifdef ORIGINAL_CRUSH_CONSTANTS
@@ -344,6 +349,7 @@ static inline int get_penalty(int a, int b) {
 {
 	REBYTE *buf;
 	REBCNT size, p;
+	REBU64 max_size;
 	REBINT len, s;
 	CRUSH  ctx = { 0 };
 
@@ -352,12 +358,18 @@ static inline int get_penalty(int a, int b) {
 	ctx.data = (REBYTE*)input;
 	size = ((REBCNT *)ctx.data)[0]; // reads expected decompressed length
 	ctx.index = sizeof(REBCNT);
+	ctx.end = length;
 	ctx.bit_count = 0;
 	ctx.bit_buf = 0;
 
 	// allow partial output if specified...
 	if (limit && size > limit) size = limit;
-	
+
+	// The size comes from untrusted data. Refuse it before the allocation,
+	// when such output cannot be produced from the given input.
+	max_size = (((REBU64)(length - sizeof(REBCNT)) * 8) / CRUSH_MAX_MATCH_BITS + 1) * CRUSH_MAX_MATCH;
+	if (size > MAX_I32 || size > max_size) return FALSE;
+
 	*output = Make_Binary(size); // output series
 	buf = BIN_HEAD(*output);     // output binary
 	
@@ -396,6 +408,8 @@ static inline int get_penalty(int a, int b) {
 		}
 		else
 			buf[p++] = get_bits(&ctx, 8);
+
+		if (ctx.index > ctx.end) return FALSE; // not enough input data
 	}
 
 	SERIES_TAIL(*output) = size;

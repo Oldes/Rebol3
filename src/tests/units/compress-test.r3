@@ -442,6 +442,30 @@ text: {Lorem ipsum dolor sit amet, consectetur adipisici elit, sed eiusmod tempo
 			loop 100 [append parts decompress/size bin 'crush 8]
 			--assert 100 = length? parts
 			--assert [] = remove-each part parts [part == #{4141414141414141}]
+
+		--test-- "CRUSH decompression of malformed data"
+			;; first 4 bytes are the uncompressed size (little-endian)
+			foreach bin [
+				#{FFFFFFFF00}   ;; used to crash the interpreter
+				#{FFFFFF7F00}
+				#{0010000000}   ;; possible size, but not enough data
+				#{01000000}     ;; no data at all
+			][
+				--assert all [error? e: try [decompress bin 'crush] e/id = 'bad-press]
+			]
+			bin: compress data 'crush
+			loop (length? bin) - 4 [
+				take/last bin
+				--assert all [error? e: try [decompress bin 'crush] e/id = 'bad-press]
+			]
+			;; but truncated data are good enough for a partial output
+			bin: compress "123456789ABCDEFGH" 'crush
+			--assert #{31323334} = decompress/size copy/part bin 10 'crush 4
+			;; the best possible compression ratio must be accepted
+			bin: append/dup make binary! 1000000 #{00} 1000000
+			--assert bin = decompress compress bin 'crush 'crush
+		--test-- "CRUSH decompression of an empty input"
+			--assert #{} = decompress #{00000000} 'crush
 			
 		--test-- "CRUSH compression when input is limited"
 			--assert  #{74657374} = decompress compress/part      data   'crush  4 'crush
