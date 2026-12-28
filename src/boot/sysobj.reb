@@ -381,6 +381,7 @@ modules: #[
 	;; optional modules, protocol and codecs
 	github:           https://src.rebol.tech/modules/github.reb
 	identify:         https://src.rebol.tech/modules/identify.reb
+	installer:        https://src.rebol.tech/modules/installer.reb
 	httpd:            https://src.rebol.tech/modules/httpd.reb
 	prebol:           https://src.rebol.tech/modules/prebol.reb
 	quick-test:       https://src.rebol.tech/modules/quick-test.reb

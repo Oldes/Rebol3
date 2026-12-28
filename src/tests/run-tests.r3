@@ -51,6 +51,7 @@ dt [ ;- delta time
 		%format-test.r3
 		%func-test.r3
 		%image-test.r3
+		%installer-test.r3
 		%integer-test.r3
 		%issue-test.r3
 		%lexer-test.r3
