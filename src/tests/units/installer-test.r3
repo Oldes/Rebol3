@@ -242,6 +242,92 @@ if find system/catalog/elliptic-curves 'secp256r1 [
 		--assert rejected? "only with a single name" [install/version [test-ext] 0.1.0]
 		--assert rejected? "only with a single name" [install/variant [test-ext] 'shared]
 		--assert rejected? "only a block of names"   [install [test-ext 0.1.0]]
+	--test-- "list-modules"
+		;; add an available module and a module, which is part of Rebol
+		sign replace content 3 1-Jan-2099 "modules: [" ajoin [
+			"modules: [^/test-aaa [version: 1.0.0 sha256: " hash #{00} "]"
+			"^/test-bbb [version: 2.0.0 sha256: " hash #{00} "]"
+		] key
+		repend system/modules ['test-bbb reduce [make object! [version: 1.5.0] []]]
+		list: list-modules/data
+		--assert [test-aaa test-bbb test-ext test-mod] = extract list 2
+		--assert all [
+			list/test-aaa/status  = 'available
+			list/test-aaa/version = none
+			list/test-aaa/latest  = 1.0.0
+		]
+		--assert all [
+			list/test-bbb/status  = 'built-in
+			list/test-bbb/version = 1.5.0
+			list/test-bbb/latest  = 2.0.0
+		]
+		--assert all [
+			list/test-ext/status  = 'installed
+			list/test-ext/version = 0.2.0
+			list/test-ext/latest  = 0.2.0
+			list/test-ext/title   = "Test"
+			list/test-ext/file    = file
+		]
+		--assert [test-ext test-mod] = extract list-modules/installed/data 2
+		--assert [] = list-modules/updates/data
+	--test-- "list-modules without modules for other platforms"
+		sign replace content 4 1-Jan-2099 "modules: [" ajoin [
+			"modules: [^/test-aaa [version: 1.0.0 sha256: " hash #{00}
+			" platforms: [other-x64 " lowercase form system/platform #"-" arch "]]"
+			"^/test-ccc [version: 1.0.0 sha256: " hash #{00} " platforms: [other-x64]]"
+			"^/test-ddd [version: 1.0.0 sha256: " hash #{00} " platforms: []]"
+		] key
+		--assert [test-aaa test-ext test-mod] = extract list-modules/data 2
+	--test-- "list-modules/updates"
+		write current "%0.1.0/default.rebx"
+		list: list-modules/updates/data
+		--assert [test-ext] = extract list 2
+		--assert all [
+			list/test-ext/status  = 'update
+			list/test-ext/version = 0.1.0
+			list/test-ext/latest  = 0.2.0
+			list/test-ext/file    = old
+		]
+		install 'test-ext
+		--assert [] = list-modules/updates/data
+	--test-- "list-modules with files not installed by INSTALL"
+		delete current
+		--assert 'available = select select list-modules/data 'test-ext 'status
+		;; version is recognized by content of the file
+		write mods/test-ext-linux-x64.rebx "content 0.1.0"
+		write mods/test-unknown.reb "Rebol []"
+		list: list-modules/installed/data
+		--assert [test-ext test-mod test-unknown] = extract list 2
+		--assert all [
+			list/test-ext/status  = 'update
+			list/test-ext/version = 0.1.0
+			list/test-ext/latest  = 0.2.0
+			list/test-ext/file    = mods/test-ext-linux-x64.rebx
+		]
+		--assert all [
+			list/test-unknown/status  = 'unknown
+			list/test-unknown/version = none
+			list/test-unknown/file    = mods/test-unknown.reb
+		]
+		write mods/test-ext-linux-x64.rebx "modified"
+		--assert 'unknown = select select list-modules/data 'test-ext 'status
+		install 'test-ext
+		--assert 'installed = select select list-modules/data 'test-ext 'status
+		delete mods/test-ext-linux-x64.rebx
+		delete mods/test-unknown.reb
+	--test-- "list-modules when index of a module is not available"
+		delete mods/test-ext/index.reb
+		rename repo/test-ext/index.reb join repo %test-ext/moved
+		list: list-modules/data
+		--assert all [
+			list/test-ext/status  = 'installed
+			list/test-ext/version = 0.2.0
+			list/test-ext/latest  = none
+		]
+		rename repo/test-ext/moved join repo %test-ext/index.reb
+		remove/key system/modules 'test-bbb
+		delete mods/index.reb
+		sign content 2 1-Jan-2099 key
 	--test-- "file which does not match the index"
 		delete file
 		write  repo/test-ext/0.2.0/default.rebx "Content 0.2.0" ; the same length
@@ -275,6 +361,12 @@ if find system/catalog/elliptic-curves 'secp256r1 [
 	--test-- "expired index is refused"
 		sign content 3 1-Jan-2020 key
 		--assert rejected? "expired" [install 'test-ext]
+	--test-- "list-modules with an expired index"
+		;; the last known valid index is used
+		write current "%0.1.0/default.rebx"
+		--assert [test-ext test-mod] = extract list: list-modules/data 2
+		--assert 'update = list/test-ext/status
+		--assert "Test"  = list/test-ext/title
 	--test-- "cached index is used when the repository is not available"
 		delete repo/index.reb
 		delete file
@@ -282,6 +374,22 @@ if find system/catalog/elliptic-curves 'secp256r1 [
 	--test-- "no index at all"
 		delete join system/options/modules %index.reb
 		--assert rejected? "not available" [install 'test-ext]
+	--test-- "list-modules without any index"
+		write mods/test-local.reb "Rebol []"
+		list: list-modules/data
+		--assert all [
+			list/test-ext/status  = 'installed
+			list/test-ext/version = 0.2.0
+			list/test-ext/latest  = none
+		]
+		--assert 'unknown = list/test-local/status
+		;; modules known by Rebol itself
+		--assert 'built-in  = list/quick-test/status ; it is already loaded
+		--assert 'available = list/scheduler/status
+		--assert [test-ext test-local test-mod] = extract list-modules/installed/data 2
+		--assert [] = list-modules/updates/data
+		--assert not exists? mods/index.reb
+		delete mods/test-local.reb
 	--test-- "only keys from Rebol are trusted by default"
 		sign content 2 1-Jan-2099 key
 		installer/trusted: none

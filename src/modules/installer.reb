@@ -10,7 +10,7 @@ Rebol [
 	Purpose: "Downloads and verifies modules and native extensions"
 	License: Apache-2.0
 	Options: [delay]
-	Exports: [install]
+	Exports: [install list-modules]
 	Note: {
 		Modules are in a repository, which has this structure:
 
@@ -45,6 +45,8 @@ Rebol [
 		import (install [github json])           ;; install and import these
 		import (install/version 'matrix 0.1.0)   ;; the exact version
 		import (install/variant 'opencv 'shared) ;; other than the default build
+		list-modules                             ;; installed and available modules
+		list-modules/updates                     ;; only those with a newer version
 	]
 ]
 
@@ -70,7 +72,7 @@ split-index: function [
 ]
 
 ;; Unknown fields are accepted, so these may be added in the future
-fields: [any [set-word! [string! | integer! | tuple! | word! | binary! | date! | file! | url!]]]
+fields: [any [set-word! [string! | integer! | tuple! | word! | binary! | date! | file! | url! | block!]]]
 
 index-rule: [
 	quote version: integer!
@@ -132,30 +134,26 @@ expired?: func [
 	index/expires < now/date
 ]
 
+cached-index: function [
+	"Returns the last known index (verified, but it may be expired), or none"
+][
+	all [
+		exists? cache: join system/options/modules %index.reb
+		attempt [verify-index read/binary cache]
+	]
+]
+
 get-index: function [
 	"Returns the current index of modules, or throws an error"
 ][
-	cache: join system/options/modules %index.reb
+	;; It may be expired, but its version is still used to refuse an older one.
+	known: cached-index
 
-	;; The cached index is verified too. It may be expired, but its version
-	;; is still used to refuse an older one.
-	known: all [
-		exists? cache
-		attempt [verify-index read/binary cache]
-	]
-
-	data: try/with [
-		read/binary join repository %index.reb
-	][
-		sys/log/error 'REBOL ["Index of modules is not available:" as-green repository]
-		none
-	]
-
-	unless data [
-		;; the repository is not available, so use the last known index
+	unless data: attempt [read/binary join repository %index.reb][
 		if any [not known expired? known] [
-			fail "Index of modules is not available"
+			fail ajoin ["Index of modules is not available: " repository]
 		]
+		sys/log/error 'REBOL ["Index of modules is not available, using the last known one:" as-green repository]
 		return known
 	]
 
@@ -173,7 +171,7 @@ get-index: function [
 		if index/version = known/version [return index]
 	]
 	make-dir/deep system/options/modules
-	write cache data
+	write join system/options/modules %index.reb data
 	index
 ]
 
@@ -443,4 +441,237 @@ install: function [
 		store-module item not any [version variant]
 	]
 	either block? name [files][first files]
+]
+
+;- List of modules                                                              
+
+known-version: function [
+	"Returns version of a file with exactly the same content, or none"
+	versions [block!] "Files of a module: [version [file info ...] ...]"
+	data     [binary!]
+][
+	foreach [ver files] versions [
+		foreach [file info] files [
+			if same-file? data info [return ver]
+		]
+	]
+	none
+]
+
+loaded-version: function [
+	"Returns version of a module, which is part of Rebol or already loaded"
+	module [module! block!] "Delayed module is a block with a header"
+][
+	any [
+		either module? module [
+			query module 'version
+		][	attempt [select module/1 'version] ]
+		0.0.0
+	]
+]
+
+local-files: function [
+	"Returns [name file ...] of modules, which are directly in the modules directory"
+	index [block!] "Verified main index"
+][
+	known?: func [name][
+		did all [
+			name: attempt [to word! name]
+			any [select index/modules name  select system/modules name]
+		]
+	]
+	result: copy []
+	unless exists? dir: system/options/modules [return result]
+	foreach file sort read dir [
+		if any [
+			file = %index.reb
+			not find [%.reb %.rebx] suffix? file
+		][ continue ]
+		;; The name may have an info about the build, like: easing-linux-x64.rebx
+		name: base: to string! head clear find/last copy file #"."
+		until [
+			any [
+				known? name
+				not pos: find/last name #"-"
+				(name: copy/part name pos  false)
+			]
+		]
+		unless known? name [name: base]
+		if name: attempt [to word! name] [
+			repend result [name join dir file]
+		]
+	]
+	result
+]
+
+list-modules: function [
+	{Prints installed and available modules. When the current index is not available,
+	the last known one is used, or just what is known without it.}
+	/installed "Only the installed ones"
+	/updates   "Only the installed ones, which have a newer version"
+	/data {Returns a block instead of printing: [name info ...], where the info is a map with:
+		status:  update, installed, built-in, available, or unknown (other local file)
+		version: installed version (if known)
+		latest:  the newest version (usable on this system, when installed)
+		title:   short description (if known)
+		file:    installed file}
+][
+	index: try/with [get-index] func [error][
+		;; Nothing is going to be installed, so even an expired index may be used here
+		known: cached-index
+		sys/log/error 'REBOL [
+			error/arg1
+			either known ["(using the last known one)"]["(updates cannot be detected)"]
+		]
+		any [known [modules: []]]
+	]
+	dir:    system/options/modules
+	result: copy []
+	platform: to word! ajoin [system/platform #"-" system/build/arch] ; like: linux-x64
+
+	latest-usable: func [name versions /local best][
+		all [versions best: select-file versions best/1]
+	]
+	get-files: func [name /local info][
+		all [
+			info: select index/modules name
+			;; one unavailable index must not break the whole list
+			try/with [get-versions name info][
+				sys/log/error 'REBOL ["Index of the module is not available:" as-green name]
+				none
+			]
+		]
+	]
+	add: func [name version latest file][
+		repend result [name make map! reduce [
+			'status  case [
+				not version                      ['unknown]
+				all [latest latest > version]    ['update]
+				'else                            ['installed]
+			]
+			'version version
+			'latest  latest
+			'title   all [info: select index/modules name select info 'title]
+			'file    file
+		]]
+	]
+
+	;; Modules with own directory
+	if exists? dir [
+		foreach name sort read dir [
+			if all [
+				#"/" = last name
+				name: attempt [to word! to string! head remove back tail name]
+				file: locate-module name
+				version: attempt [to tuple! to string! head remove back tail last split-path first split-path file]
+			][
+				add name version latest-usable name get-files name file
+			]
+		]
+	]
+	;; Files, which were not installed by INSTALL (their versions are recognized by the content)
+	foreach [name file] local-files index [
+		unless find/skip result name 2 [
+			versions: get-files name
+			add name
+				all [versions known-version versions read/binary file]
+				latest-usable name versions
+				file
+		]
+	]
+	;; The others from the repository
+	unless any [installed updates] [
+		foreach [name info] index/modules [
+			if find/skip result name 2 [continue]
+			module: select system/modules name
+			built-in?: did any [module? :module block? :module]
+			;; Native extensions without any build for this system are not listed
+			if all [
+				not built-in?
+				block? platforms: select info 'platforms
+				not find platforms platform
+			][ continue ]
+			repend result [name make map! reduce [
+				'status  pick [built-in available] built-in?
+				'version if built-in? [loaded-version :module]
+				'latest  info/version
+				'title   select info 'title
+				'file    none
+			]]
+		]
+		;; There is no index, so use at least modules known by Rebol itself
+		if empty? index/modules [
+			foreach [name module] system/modules [
+				;; Modules without a name are registered using their file
+				if any [not word? name  find/skip result name 2] [continue]
+				built-in?: not url? :module
+				repend result [name make map! reduce [
+					'status  pick [built-in available] built-in?
+					'version if built-in? [loaded-version :module]
+					'latest  none
+					'title   if built-in? [
+						attempt [either module? :module [query module 'title][select module/1 'title]]
+					]
+					'file    none
+				]]
+			]
+		]
+	]
+	if updates [
+		result: collect [
+			foreach [name info] result [
+				if info/status = 'update [keep name keep info]
+			]
+		]
+	]
+	sort/skip result 2
+	if data [return result]
+
+	either all [updates empty? result] [
+		print "No updates found."
+		exit
+	][	print-list result ]
+]
+
+print-list: function [
+	"Prints result of LIST-MODULES"
+	list [block!]
+][
+	if empty? list [
+		print "No modules found."
+		exit
+	]
+	width: 0
+	foreach [name info] list [width: max width length? form name]
+	foreach [status title] [
+		update    "Updates available"
+		installed "Installed"
+		unknown   "Other local files"
+		built-in  "Part of Rebol"
+		available "Available"
+	][
+		first?: true
+		foreach [name info] list [
+			if status <> info/status [continue]
+			if first? [
+				print ajoin [LF as-yellow title #":"]
+				first?: false
+			]
+			version: form any [info/version info/latest ""]
+			switch status [
+				update  [version: ajoin [version " -> " info/latest]]
+				unknown [version: ""]
+			]
+			print trim/tail ajoin [
+				"  " as-green pad form name width
+				"  " pad version either status = 'update [20][10]
+				"  " any [
+					if status = 'unknown [last split-path info/file]
+					info/title
+					""
+				]
+			]
+		]
+	]
+	exit
 ]
