@@ -327,6 +327,54 @@
 }
 
 
+// These (lowercase) ASCII chars have also a variant which is not ASCII, so they cannot
+// be searched as a byte in a case-insensitive search in a string with Unicode chars:
+// Kelvin sign (U+212A) and long S (U+017F).
+#define HAS_WIDE_CASE(c) ((c) == 'k' || (c) == 's')
+
+// Jumping to the first char of a string using Scan_Byte pays off only when the char
+// is not too frequent. So when the first few of them did not match and they were
+// less than 32 bytes apart (on average), the rest is searched byte by byte.
+#define SCAN_TOO_DENSE(tries, bytes) ((tries) > 8 && (REBCNT)(bytes) < (tries) * 32)
+
+/***********************************************************************
+**
+*/	static REBYTE *Scan_Byte(REBYTE *bp, REBYTE *ep, REBYTE c, REBFLG uncase)
+/*
+**		Return position of the first byte C between BP and EP (exclusive)
+**		or NULL when there is none. C must be an ASCII char, and lowercase
+**		when the search is case-insensitive.
+**
+***********************************************************************/
+{
+	const REBYTE u = uncase ? (REBYTE)UP_CASE(c) : c;
+	REBYTE *end;
+	REBYTE *lower;
+	REBYTE *upper;
+	size_t size;
+
+	// The char is often near, where memchr would not pay off.
+	end = (ep - bp > 16) ? bp + 16 : ep;
+	for (; bp < end; bp++) {
+		if (*bp == c || *bp == u) return bp;
+	}
+	if (bp == ep) return NULL;
+
+	if (u == c) return (REBYTE*)memchr(bp, c, ep - bp);
+
+	// Both cases are searched in growing parts. Without it, each search in a text
+	// having only one of them would scan everything up to the end for the other one.
+	for (size = 64; bp < ep; bp = end, size *= 2) {
+		end = ((size_t)(ep - bp) > size) ? bp + size : ep;
+		lower = (REBYTE*)memchr(bp, c, end - bp);
+		upper = (REBYTE*)memchr(bp, u, (lower ? lower : end) - bp);
+		if (upper) return upper;
+		if (lower) return lower;
+	}
+	return NULL;
+}
+
+
 /***********************************************************************
 **
 */	REBCNT Find_Byte_Str(REBSER *series, REBCNT index, REBYTE *b2, REBCNT l2, REBFLG uncase, REBFLG match)
@@ -347,6 +395,9 @@
 	REBCNT l1;
 	REBYTE c;
 	REBCNT n;
+	REBYTE *start;
+	REBCNT tries = 0; // number of the first char matches
+	REBOOL scan;
 
 	// The pattern empty or is longer than the target:
 	if (l2 == 0 || (l2 + index) > SERIES_TAIL(series)) return NOT_FOUND;
@@ -357,31 +408,52 @@
 	e1 = b1 + (match ? 1 : l1 - (l2 - 1));
 
 	c = *b2; // first char
+	start = b1;
+	scan = !match;
 
 	if (!uncase) {
 
 		while (b1 != e1) {
-			if (*b1 == c) { // matched first char
-				for (n = 1; n < l2; n++) {
-					if (b1[n] != b2[n]) break;
-				}
-				if (n == l2) return AS_REBLEN(b1 - BIN_HEAD(series));
+			// Skip to the next possible match:
+			if (scan) {
+				b1 = (REBYTE*)memchr(b1, c, e1 - b1);
+				if (!b1) return NOT_FOUND;
 			}
+			else {
+				while (*b1 != c) if (++b1 == e1) return NOT_FOUND;
+			}
+			// First char matched, so compare the rest:
+			for (n = 1; n < l2; n++) {
+				if (b1[n] != b2[n]) break;
+			}
+			if (n == l2) return AS_REBLEN(b1 - BIN_HEAD(series));
 			b1++;
+			tries++;
+			if (scan && SCAN_TOO_DENSE(tries, b1 - start)) scan = FALSE;
 		}
 
 	} else {
 
 		c = (REBYTE)LO_CASE(c); // OK! (never > 255)
+		if (c >= 0x80) scan = FALSE;
 
 		while (b1 != e1) {
-			if (LO_CASE(*b1) == c) { // matched first char
-				for (n = 1; n < l2; n++) {
-					if (LO_CASE(b1[n]) != LO_CASE(b2[n])) break;
-				}
-				if (n == l2) return AS_REBLEN(b1 - BIN_HEAD(series));
+			// Skip to the next possible match:
+			if (scan) {
+				b1 = Scan_Byte(b1, e1, c, TRUE);
+				if (!b1) return NOT_FOUND;
 			}
+			else {
+				while (LO_CASE(*b1) != c) if (++b1 == e1) return NOT_FOUND;
+			}
+			// First char matched, so compare the rest:
+			for (n = 1; n < l2; n++) {
+				if (LO_CASE(b1[n]) != LO_CASE(b2[n])) break;
+			}
+			if (n == l2) return AS_REBLEN(b1 - BIN_HEAD(series));
 			b1++;
+			tries++;
+			if (scan && SCAN_TOO_DENSE(tries, b1 - start)) scan = FALSE;
 		}
 
 	}
@@ -410,19 +482,36 @@
 	REBYTE *str1, *str2;
 	REBCNT n = 0;
 	const REBOOL uncase = !(flags & AM_FIND_CASE); // uncase = case insenstive
+	const REBCNT start = index;
+	REBCNT last;      // the last possible position
+	REBCNT tries = 0; // number of the first char matches
+	REBOOL scan;
+
+	// The substring must fit into the series. Without this limit it could match
+	// also the terminator, or an old content which is still present after it.
+	if (len > SERIES_TAIL(ser1)) return NOT_FOUND;
+	last = SERIES_TAIL(ser1) - len;
 
 	c2 = GET_UTF8_CHAR(ser2, index2); // starting char
 	if (uncase && c2 < UNICODE_CASES) c2 = LO_CASE(c2);
+	scan = (skip == 1 && c2 < 0x80 && !(flags & AM_FIND_MATCH));
 	str1 = BIN_HEAD(ser1);
 	str2 = BIN_HEAD(ser2);
 
 	if (IS_UTF8_SERIES(ser1)) {
+		if (uncase && HAS_WIDE_CASE(c2)) scan = FALSE;
 		while (index >= head && index < tail) {
 			str1 = BIN_SKIP(ser1, index);
+			if (scan) {
+				// Skip to the next possible match.
+				str1 = Scan_Byte(str1, BIN_SKIP(ser1, tail), (REBYTE)c2, uncase);
+				if (!str1) return NOT_FOUND;
+				index = AS_REBLEN(str1 - BIN_HEAD(ser1));
+			}
 			str2 = BIN_SKIP(ser2, index2);
 			c1 = UTF8_Get_Codepoint(str1);
 			if (uncase && c1 < UNICODE_CASES) c1 = LO_CASE(c1);
-			if (c1 == c2) {
+			if (c1 == c2 && index <= last) {
 				REBYTE *end = str1 + len;
 				str1 += UTF8_Next_Char_Size(str1, 0); // not stopping on null char
 				str2 += UTF8_Next_Char_Size(str2, 0); // not stopping on null char
@@ -442,6 +531,8 @@
 					if (flags & AM_FIND_TAIL) return index + len;
 					return index;
 				}
+				tries++;
+				if (scan && SCAN_TOO_DENSE(tries, index - start)) scan = FALSE;
 			}
 			if (flags & AM_FIND_MATCH) break;
 			index = UTF8_Skip(ser1, index, skip);
@@ -450,11 +541,16 @@
 	else {
 		// ser1 is ASCII, so ser2 must also be ASCII to be found
 		if (IS_UTF8_SERIES(ser2)) return NOT_FOUND;
+		// The most common case has an optimized version.
+		if (skip == 1 && index >= head && index < tail && tail == SERIES_TAIL(ser1) && !(flags & AM_FIND_MATCH)) {
+			index = Find_Byte_Str(ser1, index, str2 + index2, len, uncase, FALSE);
+			return (index != NOT_FOUND && (flags & AM_FIND_TAIL)) ? index + len : index;
+		}
 		if (uncase) {
 			for (; index >= head && index < tail; index += skip) {
 				c1 = str1[index];
 				if (c1 < UNICODE_CASES) c1 = LO_CASE(c1);
-				if (c1 == c2) {
+				if (c1 == c2 && index <= last) {
 					for (n = 1; n < len; n++) {
 						c1 = str1[index + n];
 						c3 = str2[index2 + n];
@@ -476,7 +572,7 @@
 		else {
 			for (; index >= head && index < tail; index += skip) {
 				c1 = str1[index];
-				if (c1 == c2) {
+				if (c1 == c2 && index <= last) {
 					for (n = 1; n < len; n++) {
 						c1 = str1[index + n];
 						c3 = str2[index2 + n];
@@ -511,8 +607,12 @@
 	REBU32 c1;
 	REBU32 c2;
 	REBYTE *str1, *str2, *end;
-	REBCNT n = 0;
+	REBCNT last; // the last possible position
 	const REBOOL uncase = !(flags & AM_FIND_CASE); // uncase = case insenstive
+
+	// The tag must fit into the series (see Find_Str_Str); 2 is for < and >
+	if (len + 2 > SERIES_TAIL(ser1)) return NOT_FOUND;
+	last = SERIES_TAIL(ser1) - (len + 2);
 
 	str1 = BIN_HEAD(ser1);
 	str2 = BIN_HEAD(ser2);
@@ -520,7 +620,7 @@
 	if (IS_UTF8_SERIES(ser1)) {
 		while (index >= head && index < tail) {
 			str1 = BIN_SKIP(ser1, index);
-			if (str1[0] == '<') {
+			if (str1[0] == '<' && index <= last) {
 				str1++;
 				str2 = BIN_SKIP(ser2, index2);
 				end = str1 + len;
@@ -552,7 +652,7 @@
 		if (IS_UTF8_SERIES(ser2)) return NOT_FOUND;
 		while (index >= head && index < tail) {
 			str1 = BIN_SKIP(ser1, index);
-			if (str1[0] == '<') {
+			if (str1[0] == '<' && index <= last) {
 				str1++;
 				str2 = BIN_SKIP(ser2, index2);
 				end = str1 + len;
@@ -713,6 +813,17 @@
 	const REBOOL uncase = !(flags & AM_FIND_CASE); // uncase = case insenstive
 
 	if (uncase && c2 < UNICODE_CASES) c2 = LO_CASE(c2);
+
+	if (skip == 1 && c2 < 0x80 && !(flags & AM_FIND_MATCH)
+		&& !(uncase && HAS_WIDE_CASE(c2) && IS_UTF8_SERIES(ser))
+	) {
+		// The most common case: forward search of an ASCII char.
+		if (index < head || index >= tail) return NOT_FOUND;
+		bp = Scan_Byte(BIN_SKIP(ser, index), BIN_SKIP(ser, tail), (REBYTE)c2, uncase);
+		if (!bp) return NOT_FOUND;
+		index = AS_REBLEN(bp - BIN_HEAD(ser));
+		return (flags & AM_FIND_TAIL) ? index + 1 : index;
+	}
 
 	if (IS_UTF8_SERIES(ser)) {
 		while (index >= head && index < tail) {

@@ -728,6 +728,111 @@ Rebol [
 		
 ===end-group===
 
+===start-group=== "FIND in a long string"
+	;; far matches are searched using a different code than the near ones
+	fill:  append/dup copy "" "x" 1000
+	ufill: append/dup copy "" "xé" 500
+	at-pos: func [s v][index? find s v]
+	--test-- "char"
+		foreach f reduce [fill ufill][
+			--assert 1001 = at-pos join f "abc" #"a"
+			--assert 1001 = at-pos join f "Abc" #"a"
+			--assert 1001 = at-pos join f "aAc" #"A"
+			--assert 1002 = index? find/case join f "aAc" #"A"
+			--assert 1001 = at-pos join f "@" #"@"
+			--assert "bc" = find/tail join f "abc" #"a"
+			--assert none? find f #"a"
+			--assert none? find/match join f "a" #"a"
+		]
+	--test-- "string"
+		foreach f reduce [fill ufill][
+			--assert 1001 = at-pos join f "abc" "abc"
+			--assert 1001 = at-pos join f "ABC" "abc"
+			--assert 1002 = at-pos join f "aabc" "abc"
+			--assert 1004 = index? find/case join f "ABCabc" "abc"
+			--assert "d" = find/tail join f "abcd" "abc"
+			--assert none? find join f "ab" "abc"
+		]
+	--test-- "many false matches of the first char"
+		foreach f ["ab" "aB" "aé" "Ab€"][
+			s: append/dup copy "" f 1000
+			n: 1 + length? s
+			--assert n = at-pos join s "ac!" "ac!"
+			--assert n = at-pos join s "AC!" "ac!"
+			--assert n = index? find/case join s "ac!" "ac!"
+			--assert none? find s "ac!"
+		]
+	--test-- "near and far char with a different case"
+		s: join append/dup copy "" "A" 1000 "a"
+		n: 0  p: s  while [p: find/tail p "a"][++ n]
+		--assert n = 1001
+		--assert 1001 = index? find/case s "a"
+		--assert 1001 = index? find/case s #"a"
+	--test-- "chars with a case variant which is not ASCII"
+		;; Kelvin sign (U+212A) and long S (U+017F)
+		foreach [v c] ["^(212A)" "k" "^(017F)" "s"][
+			s: rejoin [fill v "a" c "a"]
+			--assert 1001 = at-pos s c
+			--assert 1001 = at-pos s first c
+			--assert 1001 = at-pos s uppercase copy c
+			--assert 1003 = index? find/case s c
+			--assert 1003 = index? find/case s first c
+		]
+	--test-- "binary"
+		b: append/dup copy #{} #{00FF} 500
+		--assert 1001 = at-pos join b #{0102} #{0102}
+		--assert 1001 = at-pos join b #{0102} 1
+		--assert none? find b #{0102}
+		--assert 1002 = at-pos join b #{0001} #{01}
+	--test-- "with a part and skip"
+		s: join fill "abc"
+		--assert none? find/part s "abc" 1000
+		--assert 1001 = index? find/part s "abc" 1003
+		--assert none? find/part s #"a" 1000
+		--assert 1001 = index? find/part s #"a" 1001
+		--assert 1001 = index? find/skip s #"a" 2
+		--assert none? find/skip s #"b" 2
+		--assert none? find/skip "xab" "b^@" 1 ;; it was matching the string terminator
+	--test-- "parse"
+		foreach f reduce [fill ufill][
+			--assert parse join f "abc" [thru "ab" "c"]
+			--assert parse join f "ABC" [to "ab" "abc"]
+			--assert parse join f "abc" [thru #"a" "bc"]
+			--assert not parse/case join f "ABC" [thru "ab" "c"]
+		]
+===end-group===
+===start-group=== "FIND must not match over the end of a string"
+	;; the string terminator (null) is not a part of the content
+	--test-- "terminator"
+		--assert none? find/reverse tail "ab" "b^@"
+		--assert none? find/reverse/case tail "ab" "b^@"
+		--assert none? find "éab" "b^@"
+		--assert none? find/case "éab" "b^@"
+		--assert none? find/match "éb" "éb^@"
+		--assert none? find/reverse tail #{6162} #{6200}
+	--test-- "parse"
+		--assert not parse "éab" [to "b^@" "b"]
+		--assert not parse "ab" [to ["b^@" | "x"] "b"]
+		--assert not parse "éab" [to ["b^@" | "x"] "b"]
+	--test-- "removed content"
+		s: "abcdef"   clear skip s 2
+		--assert none? find/reverse tail s "b^@def"
+		s: "éabcdef"  clear skip s 3
+		--assert none? find s "b^@def"
+	--test-- "tag"
+		s: "<aX>"  clear skip s 2
+		--assert none? find s to tag! "a^@"
+		s: "é<aX>" clear skip s 3
+		--assert none? find s to tag! "a^@"
+		--assert "<a^@>" = find "x<a^@>" to tag! "a^@"
+		--assert "<a>" = find/reverse tail "é<a>" <a>
+		--assert "<a>" = find "<a>" <a>
+	--test-- "null which is a part of the content"
+		--assert "b^@" = find/reverse tail "ab^@" "b^@"
+		--assert "b^@" = find "éab^@" "b^@"
+		--assert "éb^@" = find/match "éb^@" "éb^@"
+		--assert parse "éab^@" [to "b^@" "b^@"]
+===end-group===
 ===start-group=== "REPLACE/ALL in a long series"
 	;; many replacements in a long series are not done in place
 	text: append/dup copy "" "aXbx" 20000
