@@ -87,6 +87,7 @@ dt [ ;- delta time
 		%tuple-test.r3
 		%typeset-test.r3
 		%unicode-test.r3
+		%upgrade-test.r3
 		%url-test.r3
 		%vector-test.r3
 		%word-test.r3
