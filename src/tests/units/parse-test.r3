@@ -1451,4 +1451,61 @@ if not error? try [str: to string! #{A032}][
 		]
 ===end-group===
 
+===start-group=== "Repeated charset"
+	;; rules like `some digit` are resolved in one step
+	digit: charset "0123456789"
+	ab: charset "ab"
+	--test-- "some and any"
+		--assert all [parse "123a" [copy x some digit "a"]  x = "123"]
+		--assert all [parse "123" [copy x some digit]  x = "123"]
+		--assert not parse "a" [some digit to end]
+		--assert parse "a" [any digit "a"]
+		--assert not parse "" [some digit]
+		--assert parse "" [any digit]
+		--assert parse "12ab34" [some [some digit | some ab]]
+	--test-- "counted"
+		--assert all [parse "12345" [copy x 3 digit copy y to end]  x = "123"  y = "45"]
+		--assert all [parse "12345" [copy x 2 4 digit copy y to end]  x = "1234"  y = "5"]
+		--assert all [parse "123" [copy x 2 4 digit]  x = "123"]
+		--assert not parse "1a" [2 4 digit to end]
+		--assert not parse "12" [3 digit]
+		--assert parse "a" [0 2 digit "a"]
+	--test-- "position"
+		--assert all [parse "ab12cd" ["ab" some digit p: to end]  5 = index? p]
+		--assert all [parse skip "ab12cd" 2 [some digit p: to end]  5 = index? p]
+	--test-- "case"
+		--assert parse "aBAb" [some ab]
+		--assert not parse/case "aBAb" [some ab]
+		--assert all [parse/case "abAB" [some ab p: to end]  3 = index? p]
+		--assert parse "aBAb" compose [some (charset "AB")]
+	--test-- "complement"
+		nl: complement charset "^/"
+		--assert all [parse "abc^/d" [copy x any nl skip copy y any nl]  x = "abc"  y = "d"]
+		--assert all [parse "aé€^/d" [copy x any nl skip copy y any nl]  x = "aé€"  y = "d"]
+		--assert not parse "aBc" compose [some (complement ab)]
+	--test-- "unicode"
+		cs: charset "aé€^(1F600)"
+		--assert all [parse "aé€^(1F600)x" [copy x some cs "x"]  x = "aé€^(1F600)"]
+		--assert all [parse "aé€x" [copy x 2 cs copy y to end]  x = "aé"  y = "€x"]
+		--assert all [parse "aé€x" [some cs p: to end]  4 = index? p]
+		--assert parse "AÉé" [some cs]
+		--assert not parse/case "AÉé" [some cs]
+		--assert parse "é12é" ["é" some digit "é"]
+	--test-- "null char"
+		cs: charset "^@"
+		--assert all [parse "a^@^@b" ["a" copy x some cs "b"]  2 = length? x]
+		cs: charset "a^@"
+		--assert all [parse "éa^@b" ["é" some cs p: to end]  4 = index? p]
+	--test-- "binary"
+		cs: charset [#"^(00)" - #"^(1F)" #"^(FF)"]
+		--assert all [parse #{00FF1F41} [copy x some cs p: skip]  x = #{00FF1F}  4 = index? p]
+		--assert not parse #{6142} [some ab]
+	--test-- "with other commands"
+		--assert [#"1" #"2" "ab"] = parse "12ab" [collect [keep pick some digit keep some ab]]
+		--assert all [parse s: "12ab34" [some [remove some digit | skip]]  s = "ab"]
+		--assert all [parse s: "12ab34" [some [change some digit "é" | skip]]  s = "éabé"]
+		--assert parse "ab1" [not some digit some ab ahead some digit skip]
+		--assert parse "ab" [opt some digit some ab]
+===end-group===
+
 ~~~end-file~~~

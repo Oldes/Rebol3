@@ -1004,6 +1004,56 @@ bad_target:
 	else { (v) = Get_Parse_Value(rules, &ptmp); if (NOT_END(rules)) rules++; } \
 } while (0)
 
+// Is the char in the bitset? (valid only inside of Skip_Charset)
+#define HAS_BIT(c) (((REBCNT)(c) >> 3) < size && (bits[(REBCNT)(c) >> 3] & (1 << (7 - ((c) & 7)))) != 0)
+
+/***********************************************************************
+**
+*/	static REBCNT Skip_Charset(REBPARSE *parse, REBCNT index, REBVAL *item, REBINT max, REBINT *count)
+/*
+**		Skip chars which are in the bitset, but not more than MAX of them.
+**		Returns index after the last one and sets COUNT to their number.
+**		It gives the same result as repeated use of Parse_Next_String.
+**
+***********************************************************************/
+{
+	REBSER *series = parse->series;
+	REBSER *bset = VAL_SERIES(item);
+	const REBYTE *bits = BIN_HEAD(bset);
+	const REBCNT size = SERIES_TAIL(bset);
+	const REBYTE *bp = BIN_HEAD(series);
+	const REBCNT tail = SERIES_TAIL(series);
+	const REBOOL utf8 = IS_UTF8_SERIES(series) != 0;
+	const REBOOL uncased = !HAS_CASE(parse);
+	const REBOOL negated = BITS_NOT(bset) != 0;
+	REBOOL found;
+	REBU32 c;
+	REBINT n = 0;
+
+	for (; n < max && index < tail; n++) {
+		c = bp[index];
+		if (utf8 && c >= 0x80) {
+			// Not an ASCII char.
+			c = UTF8_Get_Codepoint(bp + index);
+			if (!Check_Bit(bset, c, uncased)) break;
+			index += UTF8_Next_Char_Size(bp, index);
+			continue;
+		}
+		// Inlined Check_Bit:
+		if (uncased) {
+			// (using | instead of || because it is faster without the branch)
+			found = HAS_BIT(LO_CASE(c)) | HAS_BIT(UP_CASE(c));
+		}
+		else found = HAS_BIT(c);
+		if (found == negated) break;
+		index++;
+	}
+	*count = n;
+	return index;
+}
+#undef HAS_BIT
+
+
 /***********************************************************************
 **
 */	static REBCNT Parse_Rules_Loop(REBPARSE *parse, REBCNT index, REBSER *rser, REBCNT ridx, REBCNT depth)
@@ -1429,7 +1479,12 @@ reset_input:
 
 		//note: rules var already advanced
 
-		for (count = 0; count < maxcount;) {
+		// Repeated charset (like: some digit) is resolved in one step.
+		if (IS_BITSET(item_hold) && maxcount > 1 && !IS_BLOCK_INPUT(parse) && !Trace_Level) {
+			index = Skip_Charset(parse, index, item_hold, maxcount, &count);
+			if (count < mincount && count < maxcount) index = NOT_FOUND; // was not enough
+		}
+		else for (count = 0; count < maxcount;) {
 
 			item = item_hold;
 
