@@ -728,6 +728,69 @@ Rebol [
 		
 ===end-group===
 
+===start-group=== "REPLACE/ALL in a long series"
+	;; many replacements in a long series are not done in place
+	text: append/dup copy "" "aXbx" 20000
+	rule: func [t s][parse/case t [some s end]]
+	--test-- "string with a longer, shorter and empty value"
+		s: replace/all t: copy text "X" "<é>"
+		--assert same? s t
+		--assert 160000 = length? s
+		--assert rule s ["a<é>b<é>"]
+		--assert rule replace/all copy text "aX" #"é" ["ébx"]
+		--assert rule replace/all copy text "x" "" ["ab"]
+		--assert rule replace/all copy text "x" 42 ["a42b42"]
+	--test-- "unicode string"
+		s: replace/all t: append/dup copy "" "aéb" 20000 "é" "e"
+		--assert rule s ["aeb"]
+		--assert rule replace/all t "e" "é" ["aéb"]
+	--test-- "refinements"
+		--assert rule replace/all/case copy text "X" "YZ" ["aYZbx"]
+		s: replace/all/case/tail append copy text "end" "X" "YZ"
+		--assert s = "bxend"
+		--assert 100003 = length? head s
+		--assert "" = replace/all/tail copy text "x" ""
+	--test-- "series with an index"
+		s: replace/all skip t: copy text 4 "x" "YZ"
+		--assert 5 = index? s
+		--assert same? head s head t
+		--assert rule s ["aYZbYZ"]
+		--assert "aXbxaYZb" = copy/part head s 8
+		s: replace/all/case/tail skip copy text 4 "X" "YZ"
+		--assert all [s = "bx"  99998 = index? s]
+	--test-- "charset"
+		--assert rule replace/all copy text charset "ab" "é+" ["é+Xé+x"]
+		;; chars in the bitset may have different number of bytes
+		s: append/dup copy "" "aé€x" 20000
+		--assert rule replace/all copy s charset "é€" "e" ["aeex"]
+		--assert rule replace/all copy s charset "aé€" "é" ["éééx"]
+	--test-- "function gets a position in the target"
+		n: 0
+		s: replace/all/case t: copy text "X" func [pos][++ n  if n = 20000 [last-pos: pos] "YZ"]
+		--assert all [n = 20000  same? head last-pos t  rule s ["aYZbx"]]
+	--test-- "binary"
+		s: replace/all append/dup copy #{} #{000102} 20000 #{01} #{AABB}
+		--assert all [80000 = length? s  parse s [some #{00AABB02} end]]
+		s: replace/all append/dup copy #{} #{000102} 20000 1 #{}
+		--assert all [40000 = length? s  parse s [some #{0002} end]]
+	--test-- "block"
+		b: append/dup copy [] [a b "c"] 5000
+		s: replace/all t: copy b 'b [x [y]]
+		--assert same? s t
+		--assert all [20000 = length? s  parse s [some ['a 'x block! "c"] end]]
+		s: replace/all copy b [a b] 'z
+		--assert all [10000 = length? s  parse s [some ['z "c"] end]]
+		s: replace/all make hash! b 'b [x y]
+		--assert all [hash? s  20000 = length? s  s/x = 'y]
+	--test-- "protected series"
+		s: protect copy text
+		--assert all [error? e: try [replace/all s "x" "yz"]  e/id = 'protected  s == text]
+	--test-- "speed"
+		;; it took more than one second when each change moved the rest of the string
+		s: append/dup copy "" "some text & more <b>bold</b> " 100000
+		--assert 0:0:1 > delta-time [replace/all s "&" "&amp;"]
+		--assert 3300000 = length? s
+===end-group===
 ===start-group=== "REPLACE binary!"
 	;@@ https://github.com/Oldes/Rebol-issues/issues/1499
 	--test-- "issue-1499"

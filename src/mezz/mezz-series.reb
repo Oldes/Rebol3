@@ -127,7 +127,7 @@ replace: func [
 	/all "Replace all occurrences"  ;!!! Note ALL is redefined in here!
 	/case "Case-sensitive replacement"  ;!!! Note CASE is redefined in here!
 	/tail "Return target after the last replacement position"  ;!!! Note TAIL is redefined in here!
-	/local save-target len value pos do-break
+	/local save-target len value pos do-break out start
 ][
 	save-target: target
 	; If target is a string but search is not, make search a string (except for bitset).
@@ -154,6 +154,64 @@ replace: func [
 		any-block? :search [length? :search]
 		true  1
 	]
+	; FAST PATH for many replacements in a long series.
+	; When the new value has a different length, each CHANGE must move the whole rest
+	; of the series. With thousands of replacements it is very slow, so it is better
+	; to collect the result in a new buffer and write it back just once.
+	if lib/all [
+		all
+		; in a short series moving of the rest is cheaper than using the buffer
+		(either any-block? target [5000][50000]) < length? target
+		; function may use the position in the target, so it must be really modified
+		not any-function? :replace
+		; other series (image!, vector!...) use only the common code below;
+		; (tag! would be appended to the buffer including its < and >)
+		any [any-block? target  binary? target  lib/all [any-string? target  not tag? target]]
+	][
+		; 1. Do the first replacements in place (same as the common code below).
+		;    Most calls end here, because there are usually only a few matches.
+		loop 50 [
+			unless pos: either case [find/case target :search][find target :search] [
+				return either tail [target][save-target] ; no more matches
+			]
+			target: change/part pos :replace len
+		]
+
+		; 2. There may be many matches, so prepare the buffer...
+		out: make target length? target
+		; ...and convert the new value only once (for example 42 to "42" in strings)
+		value: append make out 4 :replace
+
+		; 3. Use the buffer only if the length differs. With the same length nothing
+		;    is moved, so the common code below is fast enough and continues from here.
+		if either any-string? target [
+			; Strings are UTF-8 encoded, so the length must be compared in bytes!
+			; ("é" and "e" are both one char, but "é" has 2 bytes)
+			; With a bitset each match may have a different size, so always use the buffer.
+			any [
+				bitset? :search
+				(
+					; casting to string, because /size would be joined to a file or url
+					value:  as string! value
+					search: as string! search
+					value/size <> search/size
+				)
+			]
+		][	len <> length? value ][
+			start: target ; everything before this position is already done
+			while [pos: either case [find/case target :search][find target :search]][
+				append/part out target pos ; content before the match
+				append out value           ; new value instead of the match
+				target: skip pos len       ; continue after the match
+			]
+			pos: length? out  ; end of the last replacement (needed for /tail)
+			append out target ; content after the last match
+			change/part start out length? start ; write the result back to the target
+			return either tail [skip start pos][save-target]
+		]
+	]
+
+	; COMMON CODE - replaces directly in the target.
 	; /all and /case checked before the while, /tail after
 	do-break: unless all [:break] ; Will be none if not /all, a noop
 	while pick [
