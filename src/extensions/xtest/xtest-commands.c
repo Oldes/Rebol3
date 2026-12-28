@@ -662,6 +662,21 @@ COMMAND cmd_xtest_xstrux(RXIFRM *frm, void *ctx) {
 	return RXR_VALUE;
 }
 
+//== struct spec by name ======================================================
+
+COMMAND cmd_xtest_xstructid(RXIFRM *frm, void *ctx) {
+	RXA_INT64(frm, 1) = (i64)RL_STRUCT_ID(RXA_WORD(frm, 1));
+	RXA_TYPE(frm, 1)  = RXT_INTEGER;
+	return RXR_VALUE;
+}
+
+COMMAND cmd_xtest_xstructmake(RXIFRM *frm, void *ctx) {
+	REBCNT id = (REBCNT)RXA_INT64(frm, 1);
+	if (!RL_MAKE_STRUCT(&RXA_ARG(frm, 1), id, NULL, 0)) RETURN_ERROR(ERR_BAD_STRUCT);
+	RXA_TYPE(frm, 1) = RXT_STRUCT;
+	return RXR_VALUE;
+}
+
 //== handle callbacks =========================================================
 
 int XTestContext_free(void *hndl) {

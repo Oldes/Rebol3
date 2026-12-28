@@ -157,13 +157,15 @@ commands: [
 	xword:       ["word of a string's exact spelling (RL_Map_Word)" s [string!] /canon "its canonical id instead (RL_Word_Canon)"]
 	xwordsym:    ["word at a 0-based index of a block, map or object (field index), spelled as there (RL_Get_Word_Sym); none if not a word" s [block! map! object!] n [integer!] /canon "its canonical id instead (RL_Word_Canon)"]
 	xfieldsym:   ["name of an object's field (1-based), spelled as there (RL_Get_Field_Sym); none past the last" o [object!] n [integer!]]
+	xstructid:   ["id of a struct spec registered by name (RL_Struct_Id); 0 if none" name [word!]]
+	xstructmake: ["make a struct of a registered spec id (RL_Make_Struct)" id [integer!]]
 ]
 
 ;; ---------------------------------------------------------------------------
 ;; Module body. Previously a C string literal with escaped newlines - as a
 ;; block it is ordinary Rebol code that an editor can indent and check.
 mezzanine: [
-	a: b: c: d: e: g: h: k: m: o: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: cx: ct: none
+	a: b: c: d: e: g: h: k: m: o: x: y: t: ts: pt: vs: dst: cb-res: err: s2: s3: cx: ct: sid: none
 	i: make image! 2x2
 	s: make struct! [a [uint8!]]
 	;; Nested struct - `n/b` is a VIEW into n's data at a non-zero offset,
@@ -1061,6 +1063,15 @@ mezzanine: [
 			;; object frame with the field index (as in RL_Words_Of_Object).
 			[to word! "xtval"  o: make object! reduce [to set-word! "a" to lit-word! "XtVal"]  ["XtVal" "xtval"] == reduce [form xwordsym o 1  form xwordsym/canon o 1]]
 			[none? xwordsym o 0]
+
+			;; --- struct spec by name ---------------------------------------
+			;; The module registers a spec; the C side gets its id by name.
+			[pt: make struct! [x [int32!] y [int32!]]  register xt-pt pt  sid: xstructid 'xt-pt  all [integer? sid  sid > 0]]
+			;; The id makes a new struct of that spec.
+			[s2: xstructmake sid  all [struct? s2  not same? s2 pt  [x y] = words-of s2  zero? s2/x]]
+			;; The name matches in any case; an unknown name gives 0.
+			[sid = xstructid 'XT-PT]
+			[0 = xstructid 'xt-no-such-struct]
 		]
 		summary
 	]

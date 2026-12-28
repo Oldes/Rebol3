@@ -2393,6 +2393,37 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 	return VAL_BIND_SYM(FRM_WORD(obj, index));
 }
 
+
+/***********************************************************************
+**
+*/	RL_API REBCNT RL_Struct_Id(u32 name)
+/*
+**	Returns the id of a struct specification registered by name.
+**	Returns:
+**		The spec id (as in RXISTRU.id, for RL_Make_Struct and
+**		RL_Make_Struct_Vector), or 0 when no struct is registered under
+**		the name. Never raises an error.
+**	Arguments:
+**		name - word id of the name used with REGISTER (any spelling,
+**		       e.g. from RL_Map_Word)
+**	Notes:
+**		The name is matched case-insensitively, by its canonical id.
+*/
+{
+	REBVAL *struct_specs = Get_System(SYS_CATALOG, CAT_STRUCTS);
+	REBVAL  key;
+	REBVAL *spec;
+	REBCNT  n;
+
+	if (name == 0 || name >= SERIES_TAIL(PG_Word_Table.series)) return 0;
+	Set_Word(&key, name, NULL, 0);
+	n = Find_Entry(VAL_SERIES(struct_specs), &key, 0, FALSE);
+	if (n == NOT_FOUND) return 0;
+	spec = VAL_BLK_SKIP(struct_specs, n);
+	if (!IS_BLOCK(spec) || !VAL_SERIES(spec)->series) return 0;
+	return ((REBSTI *)BLK_HEAD(VAL_SERIES(spec)->series))->id;
+}
+
 #include "reb-lib-lib.h"
 
 /***********************************************************************

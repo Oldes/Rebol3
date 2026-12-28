@@ -486,7 +486,8 @@ still stop the evaluation as usual.
   `RXT_MODULE` (49) or `RXT_PORT` (50). `RXA_INDEX` has no meaning for them.
 - `RL_Get_Field(obj, word, &arg)` takes any word id of the field's name -
   from `RL_Map_Word`, from a word argument, or from `RL_Words_Of_Object`; it
-  matches by the canonical id, so the spelling does not matter. It returns the field's `RXT_*` type (`RXT_UNSUPPORTED` for a
+  matches by the canonical id, so the spelling does not matter. It returns
+  the field's `RXT_*` type (`RXT_UNSUPPORTED` for a
   value extensions cannot receive), or **0** (`RXT_END`) when the object has
   no such field. It reads the stored value: no getter or other Rebol code
   runs. It also reads the fields of an `error!` (`RXA_ERROR`).
@@ -494,10 +495,13 @@ still stop the evaluation as usual.
   does not exist, is protected, or the value is invalid. It cannot add fields.
 - `RL_Words_Of_Object(obj)` returns a **copy**: a `malloc`ed array whose
   element 0 is the count plus one, followed by the canonical ids and a 0
-  terminator. `RL_Get_Field_Sym(obj, index)` *(matrix)* gives the field
-  name's id as spelled in the object, with the same index. It does not change when the object does. The caller frees it
+  terminator. It does not change when the object does. The caller frees it
   with `free()`. The same applies to `RL_Map_Words` and to the string
   returned by `RL_Word_String`.
+- `RL_Get_Field_Sym(obj, index)` *(matrix)* gives a field name's id as
+  spelled in the object, with the same index as `RL_Words_Of_Object`.
+  `RL_Get_Word_Sym(obj, index)` gives the spelling of a word stored as that
+  field's value.
 - There is no object allocator in the API. To return a new object, evaluate
   source with `RL_Do_String` or `RL_Do_Block` and return its result, or fill
   an object the caller passed in.
@@ -776,6 +780,13 @@ codec's output) must come from `RL_Alloc`.
 - `RL_Make_Struct(&out, id, &info, sizeof(info))` instantiates a spec already
   registered in `system/catalog/structs`; the data are zeroed. `info` may be
   `NULL`.
+- `RL_Struct_Id(name)` returns the id of a spec the module registered with
+  `register name spec`, or 0 when no spec is registered under that name. The
+  name is any word id (e.g. from `RL_Map_Word`) and is matched by its
+  canonical id, so the spelling does not matter. With it the C side needs no
+  prototype struct: the module registers its specs, and the C side asks for
+  each id by name once (e.g. in its init) and keeps it for `RL_Make_Struct`
+  and `RL_Make_Struct_Vector`. It never raises an error.
 - `RXI_STRUCT_WRITABLE(&info)` is false for data holding Rebol values or
   protected data; reading is always allowed.
 - `RL_Vector_Struct_Info(&vec, n, &info, sizeof(info))` describes element `n`
