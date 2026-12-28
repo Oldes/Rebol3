@@ -6,9 +6,8 @@ memory, and how handles, callbacks and errors behave. It complements the
 generated function reference (`reb-lib-doc.txt`, produced from the comments in
 `src/core/a-lib.c`), which documents each `RL_*` function on its own.
 
-Everything here is derived from the sources and applies to the `matrix` branch
-(3.22.x, extension ABI 1). Parts marked *(matrix)* are not on `master` yet.
-Source references name the file and function so they survive line changes.
+Everything here is derived from the sources and applies to Rebol 3.22.x
+(extension ABI 1). Source references name the file and function so they survive line changes.
 
 The worked reference for nearly every topic below is the `xtest` extension
 (`src/extensions/xtest/`), which exercises argument passing, callbacks,
@@ -23,16 +22,16 @@ A DLL extension (`.rebx`) exports these symbols; `load-extension`
 
 | Symbol | Required | Purpose |
 |---|---|---|
-| `RX_Abi` *(matrix)* | no | Returns the `RL_ABI_VERSION` the extension was built with. Missing means ABI 0. The library is refused (`extension-abi` error) unless `RL_MIN_SUPPORTED_ABI <= abi <= RL_ABI_VERSION`. Checked before anything else is called. |
+| `RX_Abi` | no | Returns the `RL_ABI_VERSION` the extension was built with. Missing means ABI 0. The library is refused (`extension-abi` error) unless `RL_MIN_SUPPORTED_ABI <= abi <= RL_ABI_VERSION`. Checked before anything else is called. |
 | `RX_Init` | yes | `const char *RX_Init(int opts, RL_LIB *lib)`. Check compatibility, store `lib` in the global `RL`, and return the module source (UTF-8, NUL-terminated). Returning `NULL` fails the load with `extension-init`. |
 | `RX_Call` | for commands | `int RX_Call(int cmd, RXIFRM *frm, void *ctx)`. Dispatches a command by index. May be absent if the module defines no commands. |
-| `RX_Quit` | no | `int RX_Quit(int opts)`. Called once per library when the interpreter is disposed *(matrix)*; see below. The return value is ignored. |
+| `RX_Quit` | no | `int RX_Quit(int opts)`. Called once per library when the interpreter is disposed; see below. The return value is ignored. |
 
 ### Checking the host in `RX_Init`
 
 The function table `RL_LIB` is append-only. An extension built against newer
 headers than the host would call past the end of a shorter table, so
-`RX_Init` should refuse such a host. *(matrix)* The host passes the size of
+`RX_Init` should refuse such a host. The host passes the size of
 its table in `opts`: when `RXI_OPT_LIB_SIZE` is set, the upper 16 bits hold
 `sizeof(RL_LIB)` as the host sees it (`RXI_LIB_SIZE(opts)`); older hosts pass
 0. `RL_LIB_OK(opts)` (`reb-ext-common.h`) is true only when the host's table
@@ -57,7 +56,7 @@ packing. It is not a version gate; `RX_Abi` and
 The returned source is copied by the host (`Copy_Bytes`), so a static string
 is fine.
 
-### `RX_Quit` *(matrix)*
+### `RX_Quit`
 
 When the interpreter is disposed (`Dispose_Extensions`, called from
 `Dispose_Core`), every loaded library gets `RX_Quit` once - also when it was
@@ -78,12 +77,12 @@ Only `RX_Abi`, `RX_Init`, `RX_Call` and `RX_Quit` are looked up. Hiding every
 other symbol is recommended but not required.
 
 Embedded extensions are registered with `RL_Extend` and loaded at boot by
-`load-boot-exts` through `load-extension/dispatch`. *(matrix)* `/dispatch` is
+`load-boot-exts` through `load-extension/dispatch`. `/dispatch` is
 accepted only once for each extension registered by `RL_Extend`, so it is
 closed before any user code runs; any other handle would be called as a C
 function.
 
-The table of loaded extensions grows as needed *(matrix)*; there is no fixed
+The table of loaded extensions grows as needed; there is no fixed
 limit.
 
 ## 2. Command ids
@@ -126,8 +125,7 @@ type blocks and quoted parameter forms are accepted. `Make_Command`
 `tuple!`, `time!`, `date!`, `datatype!`, `typeset!`, every word type,
 `issue!`, every string type, every block and path type, `hash!`, `map!`,
 `binary!`, `bitset!`, `vector!`, `image!`, `object!`, `module!`, `port!`,
-`error!`, `struct!` and `event!`. (`money!`, `datatype!`, `typeset!`,
-`hash!`, `map!` and `error!` *(matrix)*.)
+`error!`, `struct!` and `event!`.
 
 Notably **not** allowed: `function!` and the other function types, `frame!`,
 `task!`, `library!` and `utype!`. This is why callbacks are addressed by
@@ -137,7 +135,7 @@ object and word (section 9).
 
 A frame holds `MAX_RXI_ARGS` (15) slots. A refinement takes a slot of its own
 and is followed by its arguments, so `[a /part len]` uses slots 1, 2 and 3.
-*(matrix)* The limit is checked when the command is **made**:
+The limit is checked when the command is **made**:
 `make command!` raises `bad-func-def` for a spec needing more slots. The
 generator refuses such a spec as well.
 
@@ -167,12 +165,12 @@ generator refuses such a spec as well.
 | `RXR_VALUE` | 4 | slot 1, typed by `RXA_TYPE(frm, 1)` |
 | `RXR_BLOCK` | 5 | a block built from slots `1..count` |
 | `RXR_ERROR` | 6 | raises a `command-fail` error with a message (section 7) |
-| `RXR_BAD_ARGS` | 7 | raises `invalid-arg` with the message as `arg1` *(matrix)* |
-| `RXR_NO_COMMAND` | 8 | raises `bad-command` *(matrix)* |
-| `RXR_ERROR_VALUE` | 9 | raises the `error!` in slot 1 (section 7) *(matrix)* |
+| `RXR_BAD_ARGS` | 7 | raises `invalid-arg` with the message as `arg1` |
+| `RXR_NO_COMMAND` | 8 | raises `bad-command` |
+| `RXR_ERROR_VALUE` | 9 | raises the `error!` in slot 1 (section 7) |
 
 These codes behave the same for a direct call and for commands run by
-`RL_Do_Commands` *(matrix)*.
+`RL_Do_Commands`.
 
 `RXR_FALSE` is 3, which is true in C. Helper functions that report success
 should return plain `TRUE`/`FALSE` and let the dispatcher map them.
@@ -192,7 +190,7 @@ should return plain `TRUE`/`FALSE` and let the dispatcher map them.
 `RXT_OBJECT` 48, `RXT_MODULE` 49, `RXT_PORT` 50, `RXT_ERROR` 51,
 `RXT_STRUCT` 54, `RXT_EVENT` 55, `RXT_UNSUPPORTED` 63.
 
-*(matrix)* `RXT_UNSUPPORTED` is reported for a value of a type extensions
+`RXT_UNSUPPORTED` is reported for a value of a type extensions
 cannot receive (a function, for example), so that 0 keeps its own meanings
 ("past tail", "no such field"). It is never accepted from an extension. RXT
 codes always fit a 64-bit set.
@@ -206,15 +204,15 @@ mapping is used for command arguments, results, `RL_Get_Value`,
 | Types | Field | Accessor |
 |---|---|---|
 | integer, decimal, percent, pair, time | the 64 bits as stored (`int64`, `dec64`, `pair`) | `RXA_INT64`, `RXA_DEC64`, `RXA_PAIR`, `RXA_TIME` |
-| money *(matrix)* | `money` (a `deci`, see `sys-deci.h`) | `RXA_MONEY`; `RL_Money_To_Decimal`, `RL_Decimal_To_Money` |
+| money | `money` (a `deci`, see `sys-deci.h`) | `RXA_MONEY`; `RL_Money_To_Decimal`, `RL_Decimal_To_Money` |
 | logic, char | `int32a` | `RXA_LOGIC`, `RXA_CHAR` |
 | every word type, issue | canonical word id in `int32a` | `RXA_WORD` |
-| datatype *(matrix)* | its **RXT code** in `int32a` (`RXT_UNSUPPORTED` for a type without one) | `RXA_DATATYPE` |
-| typeset *(matrix)* | a set of RXT codes in `uint64`: bit *n* = code *n* | `RXA_TYPESET`, `RXI_TYPESET_HAS(bits, rxt)` |
+| datatype | its **RXT code** in `int32a` (`RXT_UNSUPPORTED` for a type without one) | `RXA_DATATYPE` |
+| typeset | a set of RXT codes in `uint64`: bit *n* = code *n* | `RXA_TYPESET`, `RXI_TYPESET_HAS(bits, rxt)` |
 | date | `datetime.date` + `datetime.time` | `RXA_DATE`, `RXA_DATE_TIME` |
 | string, file, email, ref, url, tag, block, paren, paths, hash, map, binary, bitset | `series` + zero-based `index` | `RXA_SERIES`, `RXA_INDEX` |
 | object, module, port | the context frame series in `addr`; `index` is meaningless (zero) | `RXA_OBJECT` |
-| error *(matrix)* | the error's object frame in `addr` | `RXA_ERROR`; read fields with `RL_Get_Field` |
+| error | the error's object frame in `addr` | `RXA_ERROR`; read fields with `RL_Get_Field` |
 | handle | `handle.ptr`/`handle.hob`, `handle.type` (the handle's word id), `handle.flags` | `RXA_HANDLE*` |
 | tuple | `tuple_len` + `tuple_bytes` | `RXA_TUPLE*` |
 | image | `image`, `width`, `height`, `image_index` | `RXA_IMAGE*` |
@@ -231,15 +229,15 @@ the **first spelling seen** of a word, not necessarily its lowercase form.
 which is the canonical one only when that spelling was seen first. So:
 
 - To compare with a received word, map the name with `RL_Map_Words`, or
-  convert the `RL_Map_Word` result with `RL_Word_Canon` *(matrix)*. A plain
+  convert the `RL_Map_Word` result with `RL_Word_Canon`. A plain
   `RL_Map_Word("width")` fails to match when the user's code created `Width`
   first.
 - To keep the spelling of words going into Rebol (map keys or block words
   decoded from data), give them the `RL_Map_Word` id: values going into
   Rebol keep the id they are given.
 - To get the spelling of words already in Rebol data, use
-  `RL_Get_Word_Sym(series, index)` *(matrix)* for a word in a block or map
-  (map keys too) and `RL_Get_Field_Sym(obj, index)` *(matrix)* for an
+  `RL_Get_Word_Sym(series, index)` for a word in a block or map
+  (map keys too) and `RL_Get_Field_Sym(obj, index)` for an
   object's field name. Both return 0 when there is no word at the index.
   `RL_Word_String` gives the text of either kind of id.
 
@@ -249,9 +247,9 @@ numbers, which change between builds. Types without an RXT code all share the
 typeset holding function types comes back as a superset.
 
 `handle.index` is reserved and always 0 (`RXA_HANDLE_INDEX` was removed
-*(matrix)*).
+).
 
-### Values coming back from an extension *(matrix)*
+### Values coming back from an extension
 
 Every value an extension hands to the host - a command result, a value
 stored with `RL_Set_Value` / `RL_Set_Field`, formed with `RL_Form_Value`, or
@@ -309,7 +307,7 @@ make a malicious extension safe - it is native code in the same process.
 
 - Without `needs_wide`, `ptr` points into the series - the same borrowed
   view as above.
-- *(matrix)* With `needs_wide`, `ptr` points into a **temporary UTF-16 copy**
+- With `needs_wide`, `ptr` points into a **temporary UTF-16 copy**
   (native byte order, NUL-terminated, characters past U+FFFF as surrogate
   pairs) and the length counts 16-bit units. Like the converted copy above,
   it lives only until the next garbage collection. The caller's series is
@@ -318,7 +316,7 @@ make a malicious extension safe - it is native code in the same process.
 Neither function copies for the UTF-8 case, and neither NUL-terminates a view
 that does not end at the tail. Use the returned length.
 
-### Single characters *(matrix)*
+### Single characters
 
 Both functions take a **byte** index, like everything else in the API.
 
@@ -337,7 +335,7 @@ Both functions take a **byte** index, like everything else in the API.
 ### Forming values
 
 `RL_Form_Value(dst, value, type, limit, flags)` forms (or molds) a value into
-a byte string. *(matrix)* `RXF_MOLD` and `RXF_APPEND` are masks and may be
+a byte string. `RXF_MOLD` and `RXF_APPEND` are masks and may be
 combined. `limit` is in **bytes** (0 = none); a longer result is cut on a
 character boundary and ends with `...`. It returns the number of bytes
 written, or -1 for a non-byte `dst` or an invalid value. It uses the shared
@@ -391,14 +389,14 @@ return RXR_VALUE;
 ```
 
 In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
-`APPEND_STRING` in `reb-ext-common.h` *(matrix)*).
+`APPEND_STRING` in `reb-ext-common.h`).
 
 ### Blocks, hashes and maps
 
 - `RL_Make_Block(size)` allocates an empty block with room for `size` values.
 - `RL_Set_Value(block, index, value, type)` writes at `index`, or appends when
   `index` is at or past the tail. It returns `TRUE` when it appended, `FALSE`
-  when it replaced a value, and *(matrix)* `-1` when it refused: a protected
+  when it replaced a value, and `-1` when it refused: a protected
   series, an append to a fixed-size series, an invalid value, or - in a
   map - anything but the value of an existing key. It drops the hash table of
   a `hash!` it writes into. It is the supported append primitive.
@@ -413,7 +411,7 @@ In-tree code sets the tail directly with `SERIES_TAIL(s)` (see
   `RXA_TYPE(frm, 1) = RXT_BLOCK`. `RXR_BLOCK` builds the block from the frame
   slots instead, so it is limited to 15 values.
 
-### Constructing a map *(matrix)*
+### Constructing a map
 
 A map's series carries a hash table, and the host trusts that its key/value
 pairs match it, so a map cannot be made from a block: returning a block
@@ -469,7 +467,7 @@ ones), including removed entries, but gives a word key's canonical id; use
 `RL_Get_Word_Sym` for its spelling (an encoder writing the keys back out
 needs it). `RL_Map_Get` is the way to look up one key.
 
-### Evaluating a block *(matrix)*
+### Evaluating a block
 
 `RL_Do_Block(block, 0, &result)` evaluates a block from its head and returns
 the type of its result. An error raised by the evaluation - or a throw
@@ -498,7 +496,7 @@ still stop the evaluation as usual.
   terminator. It does not change when the object does. The caller frees it
   with `free()`. The same applies to `RL_Map_Words` and to the string
   returned by `RL_Word_String`.
-- `RL_Get_Field_Sym(obj, index)` *(matrix)* gives a field name's id as
+- `RL_Get_Field_Sym(obj, index)` gives a field name's id as
   spelled in the object, with the same index as `RL_Words_Of_Object`.
   `RL_Get_Word_Sym(obj, index)` gives the spelling of a word stored as that
   field's value.
@@ -524,7 +522,7 @@ My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec, sizeof(spec));
 
 - `REBHSP` is `{ size, flags, free, get_path, set_path, mold }`, in that order
   (`sys-value.h`). Any callback may be `NULL`.
-- *(matrix)* The third argument is `sizeof(REBHSP)` as the extension sees it.
+- The third argument is `sizeof(REBHSP)` as the extension sees it.
   A shorter spec (from an older extension) is zero-filled - unknown callbacks
   are unset. A longer one (from a newer extension) is refused when it sets
   any field this host does not know.
@@ -535,8 +533,8 @@ My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec, sizeof(spec));
   raises an error. Pass this id to `RL_Make_Handle_Context` and compare it
   with `RXA_HANDLE_TYPE` to type-check arguments.
 - One extension may register several handle types. There is no limit on
-  their number *(matrix)*.
-- **Names are global** across the whole interpreter. *(matrix)* A name may be
+  their number.
+- **Names are global** across the whole interpreter. A name may be
   registered again only with exactly the same spec - size, flags and all
   callbacks - which is what the same extension does when it is loaded twice
   or its init runs again; the same id is returned. Any other spec under a
@@ -544,7 +542,7 @@ My_Handle = RL_REGISTER_HANDLE_SPEC(cb_cast("my-handle"), &spec, sizeof(spec));
   silently broken. Use names unlikely to collide, such as a prefix with your
   extension's name. `system/catalog/handles` lists what is registered.
 
-### The context's data *(matrix)*
+### The context's data
 
 `RL_Make_Handle_Context(sym)` allocates a `REBHOB` with `spec.size` zeroed
 bytes of data:
@@ -563,7 +561,7 @@ use it to keep related Rebol data alive.
 
 ### Returning a handle
 
-To return it (`RETURN_HANDLE` in `reb-ext-common.h` *(matrix)*):
+To return it (`RETURN_HANDLE` in `reb-ext-common.h`):
 
 ```c
 RXA_HANDLE(frm, 1)       = hob;
@@ -575,10 +573,10 @@ return RXR_VALUE;
 
 `HANDLE_CONTEXT` must be in the flags, or the value is treated as a plain
 pointer handle: it gets no callbacks and no GC tracking. Only the flags which
-belong to a value are stored *(matrix)*, and a context handle must still be
+belong to a value are stored, and a context handle must still be
 allocated and of its type (section 3). When a handle comes in as an
 argument, check `RXA_TYPE(frm, n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) ==
-My_Handle` (`FRM_IS_HANDLE` *(matrix)*), then use
+My_Handle` (`FRM_IS_HANDLE`), then use
 `RXA_HANDLE_CONTEXT(frm, n)` for the `REBHOB *`.
 
 ### Callbacks
@@ -615,7 +613,7 @@ My_Handle` (`FRM_IS_HANDLE` *(matrix)*), then use
 ### Events carrying a handle
 
 An event with the `EVM_HANDLE` model carries one of the extension's context
-handles; the event keeps the handle alive. *(matrix)* `RL_Event` and
+handles; the event keeps the handle alive. `RL_Event` and
 `RL_Update_Event` drop such an event when its handle is no longer in use
 (and report it as handled), and an event returned by a command loses the
 payload of a stale handle.
@@ -626,7 +624,7 @@ payload of a stale handle.
 
 To fail a command with a message, put a pointer to a NUL-terminated C string
 in `RXA_SERIES(frm, 1)` and return `RXR_ERROR` (`RETURN_ERROR` in
-`reb-ext-common.h` *(matrix)*):
+`reb-ext-common.h`):
 
 ```c
 RXA_SERIES(frm, 1) = (REBSER*)"cannot open device";
@@ -639,10 +637,10 @@ message raises the error with `none`. The error is catchable with `try`.
 The type of slot 1 is not looked at.
 
 `RXR_BAD_ARGS` takes the message the same way, but raises `script/invalid-arg`
-*(matrix)*, so code can tell bad arguments from other failures by the error's
+, so code can tell bad arguments from other failures by the error's
 id.
 
-### An error value *(matrix)*
+### An error value
 
 `RXR_ERROR_VALUE` raises the `error!` in slot 1 as it is (its id,
 arguments, `where`...); `RXA_TYPE(frm, 1)` must be `RXT_ERROR`, otherwise
@@ -670,7 +668,7 @@ calls, optionally with `set-word:` targets. Arguments must be literal values
 or words, whose values are taken; there is no general evaluation, so
 `[cmd try [...]]` passes the `try` native itself. It runs **synchronously**
 and returns nothing. Errors are raised exactly as for a direct call
-*(matrix)*.
+.
 
 If `ctx` is not `NULL`, the host stores the block in `ctx->block` and, before
 each command, its 0-based position in `ctx->index`. The same pointer is
@@ -727,11 +725,11 @@ holds:
 | `RXE_NO_WORD` | 1 | no such word in the object |
 | `RXE_NOT_FUNC` | 2 | the word is not a function |
 | `RXE_BAD_ARGS` | 3 | an argument does not match; `result.int32b` is its number |
-| `RXE_FAILED` *(matrix)* | 4 | the function raised an error (kept in `system/state/last-error`) |
-| `RXE_THROWN` *(matrix)* | 5 | a THROW, BREAK, RETURN... escaped the function |
-| `RXE_BAD_RESULT` *(matrix)* | 6 | the result is of a type extensions cannot receive |
+| `RXE_FAILED` | 4 | the function raised an error (kept in `system/state/last-error`) |
+| `RXE_THROWN` | 5 | a THROW, BREAK, RETURN... escaped the function |
+| `RXE_BAD_RESULT` | 6 | the result is of a type extensions cannot receive |
 
-The callback runs Rebol code, so the GC may run (section 4). *(matrix)* An
+The callback runs Rebol code, so the GC may run (section 4). An
 error raised by the function no longer unwinds through the extension's C
 frames. HALT and QUIT still do: do not hold locks or unreleased resources
 across a synchronous callback. Callbacks may be nested and may call other
@@ -752,7 +750,7 @@ when Rebol processes events: during `wait`. `cbi` and `args` are read after
 - **Pollable:** set only `RXC_ASYNC`. After the call runs, the host sets
   `RXC_DONE` and leaves `cbi->result` filled; you free the memory.
 
-*(matrix)* While a callback is queued, the host keeps its object and the
+While a callback is queued, the host keeps its object and the
 series among its arguments alive. A callback runs at most once, also when a
 copy of its event is passed to `do-callback` again. An error inside an
 asynchronous callback is raised in the code that processed the event; the
@@ -771,7 +769,7 @@ asynchronous callback is raised in the code that processed the event; the
 Memory the host gives back to the core with a known size (for example a
 codec's output) must come from `RL_Alloc`.
 
-## 11. Structs and vectors of structs *(matrix)*
+## 11. Structs and vectors of structs
 
 - `RL_Struct_Info(&arg, &info, sizeof(info))` resolves a struct argument into
   an `RXISTRU`: data pointer, size, field count, spec id, flags and field
@@ -800,7 +798,7 @@ codec's output) must come from `RL_Alloc`.
   structs of a registered spec. The spec must hold no Rebol values and be at
   most 255 bytes.
 
-## 12. Checksum methods *(matrix)*
+## 12. Checksum methods
 
 An extension can add a digest method. It then works everywhere a built-in
 one does: `checksum data 'name`, `checksum/with` (HMAC, computed by the core
@@ -847,7 +845,7 @@ if (RL_REGISTER_CHECKSUM(cb_cast("my-hash"), &spec, sizeof(spec)) == NOT_FOUND)
   session. An open checksum port of a replaced method raises an error and must
   be reopened.
 
-## 13. Ciphers *(matrix)*
+## 13. Ciphers
 
 An extension can add a cipher - block, stream or AEAD - for the crypt port.
 It runs through the same code as the built-in ciphers, follows the same
