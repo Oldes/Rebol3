@@ -1457,6 +1457,10 @@ TLS-client-awake: function [
                             do-TCP-write ctx
                             return false
                         ]
+                        if empty? ctx/port-data [
+                            read TCP-port
+                            return false
+                        ]
                         dispatch-event 'read TLS-port
                         return true
                     ]
