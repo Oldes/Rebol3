@@ -715,6 +715,230 @@ if network-test? "reading from remote servers" [
 		]
 ===end-group===
 
+===start-group=== "HTTP scheme - async"
+	;; Raw server, which sends the prepared parts one by one
+	;; (with a delay, so the client really gets them separately)
+	async-parts: async-close?: async-requests: async-handler: async-client: async-timer: events: none
+	async-srv: open tcp://:8129
+	async-srv/awake: func [event /local client][
+		if event/type = 'accept [
+			client: first event/port
+			client/awake: func [event /local p][
+				p: event/port
+				switch event/type [
+					read [
+						either find p/data #{0D0A0D0A} [
+							append async-requests to string! p/data
+							clear p/data
+							write p to binary! take async-parts
+						][	read p ]
+					]
+					wrote [
+						case [
+							not empty? async-parts [
+								either block? async-parts/1 [
+									;; next response on the same connection
+									async-parts: first async-parts
+									read p
+								][
+									async-client: p
+									async-timer: open [scheme: 'timer timeout: 0.03 awake: func [event][
+										write async-client to binary! take async-parts
+										false
+									]]
+								]
+							]
+							async-close? [close p]
+							'else [read p]
+						]
+					]
+					close [close p]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	async-get: func [
+		"Opens a port, which is collecting its events"
+		parts [block!]
+		/close "Server closes the connection after the last part"
+		/on handler [function!] "Used for all events except CONNECT"
+		/local port
+	][
+		async-parts:    parts
+		async-close?:   close
+		async-requests: copy []
+		async-handler:  :handler
+		events:         copy []
+		port: open http://127.0.0.1:8129/
+		port/awake: func [event][
+			append events event/type
+			case [
+				event/type = 'connect [read event/port false]
+				:async-handler        [async-handler event]
+				'else                 [did find [done close error] event/type]
+			]
+		]
+		port
+	]
+	head-200: "HTTP/1.1 200 OK^M^/Content-Type: text/plain^M^/"
+
+	--test-- "async - Content-Length"
+		p: async-get reduce [ajoin [head-200 "Content-Length: 5^M^/^M^/hello"]]
+		--assert port? wait [p 2]           ;; wakes up on the HTTP port
+		--assert [connect wrote read done] = events
+		--assert 200 = p/state/info/status-code
+		--assert "hello" = to string! p/data
+		close p
+	--test-- "async - Content-Length, more reads"
+		p: async-get reduce [ajoin [head-200 "Content-Le"] "ngth: 10^M^/^M^/hel" "lowo" "rld"]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert 1 = length? find events 'done
+		--assert "helloworld" = to string! p/data
+		close p
+	--test-- "async - empty content"
+		p: async-get reduce [ajoin [head-200 "Content-Length: 0^M^/^M^/"]]
+		--assert port? wait [p 2]
+		--assert [connect wrote read done] = events
+		close p
+	--test-- "async - chunked"
+		p: async-get reduce [
+			ajoin [head-200 "Transfer-Encoding: chunked^M^/^M^/"]
+			"4^M^/Wiki^M^/" "5^M^/pe" "dia^M" "^/0^M^/" "^M^/"
+		]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert not find events 'error
+		--assert "Wikipedia" = to string! p/data
+		close p
+	--test-- "async - UPDATE in the read event is harmless"
+		p: async-get/on reduce [
+			ajoin [head-200 "Transfer-Encoding: chunked^M^/^M^/"]
+			"4^M^/Wiki^M^/" "5^M^/pe" "dia^M" "^/0^M^/" "^M^/"
+		] func [event][
+			if event/type = 'read [update event/port]
+			did find [done error] event/type
+		]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert "Wikipedia" = to string! p/data
+		close p
+	--test-- "async - content ended by a closed connection"
+		p: async-get/close reduce [ajoin [head-200 "^M^/hel"] "lo"]
+		--assert port? wait [p 2]
+		--assert did find events 'done
+		--assert not find events 'error
+		--assert "hello" = to string! p/data
+	--test-- "async - error response"
+		p: async-get reduce ["HTTP/1.1 404 Not Found^M^/Content-Length: 4^M^/^M^/no" "pe"]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert 404 = p/state/info/status-code
+		--assert "nope" = to string! p/data
+		close p
+	--test-- "async - next request on the same connection"
+		p: async-get reduce [
+			ajoin [head-200 "Content-Length: 5^M^/^M^/first"]
+			reduce [ajoin [head-200 "Content-Length: 6^M^/^M^/second"]]
+		]
+		--assert port? wait [p 2]
+		--assert "first" = to string! p/data
+		read p
+		--assert port? wait [p 2]
+		--assert "second" = to string! p/data
+		--assert [connect wrote read done wrote read done] = events
+		--assert 2 = length? async-requests
+		close p
+	--test-- "async - next request from the done event"
+		n: 0
+		p: async-get/on reduce [
+			ajoin [head-200 "Content-Length: 5^M^/^M^/first"]
+			reduce [ajoin [head-200 "Content-Length: 6^M^/^M^/second"]]
+		] func [event][
+			switch event/type [
+				done [
+					n: n + 1
+					either n = 1 [read event/port false][true]
+				]
+				error [true]
+			]
+		]
+		--assert port? wait [p 2]
+		--assert "second" = to string! p/data
+		--assert [connect wrote read done wrote read done] = events
+		close p
+	--test-- "async - closed from the read event"
+		p: async-get/on reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"]] func [event][
+			if event/type = 'read [close event/port return true]
+			false
+		]
+		--assert port? wait [p 2]
+		--assert [connect wrote read] = events
+		--assert not open? p
+	--test-- "async - truncated content"
+		p: async-get/close reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"]]
+		--assert port? try [wait [p 2]]     ;; reported only using the event
+		--assert 'error = last events
+		--assert not find events 'done
+		--assert error? p/state
+	--test-- "async - invalid chunk"
+		p: async-get reduce [ajoin [head-200 "Transfer-Encoding: chunked^M^/^M^/xyz^M^/"]]
+		--assert port? try [wait [p 2]]
+		--assert [connect wrote read error] = events
+		--assert error? p/state
+	--test-- "async - nothing is listening"
+		events: copy []
+		p: open http://127.0.0.1:8130/
+		p/awake: func [event][append events event/type  event/type = 'error]
+		--assert port? try [wait [p 5]]
+		--assert [error] = events
+	--test-- "async - WAIT returns on request from the read event"
+		p: async-get/on reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"] "world"] func [event][
+			did find [read done error] event/type
+		]
+		--assert port? wait [p 2]
+		--assert [connect wrote read] = events
+		--assert port? wait [p 2]
+		--assert [connect wrote read read done] = events
+		--assert "helloworld" = to string! p/data
+		close p
+	--test-- "async - POST"
+		p: open local "/post"
+		p/awake: func [event][
+			switch event/type [
+				connect [write event/port [POST [Content-Type: "text/plain"] "hello"] false]
+				done error [true]
+			]
+		]
+		--assert port? wait [p 2]
+		--assert "hello" = select load-json to string! p/data 'data
+		close p
+	--test-- "async - parallel requests"
+		done: 0
+		ports: collect [
+			loop 5 [
+				p: open local "/uuid"
+				p/awake: func [event][
+					switch event/type [
+						connect [read event/port false]
+						done    [++ done true]
+						error   [true]
+					]
+				]
+				keep p
+			]
+		]
+		while [all [done < 5  wait append copy ports 2]][]
+		--assert 5 = done
+		--assert 5 = length? unique map-each p ports [to string! p/data]
+		foreach p ports [close p]
+
+	close async-srv
+===end-group===
+
 ===start-group=== "HTTP cookies"
 	--test-- "cookie Domain must match host"
 		set-cookies "www.cookie-test.example" ["a=1; Domain=evil.example"]

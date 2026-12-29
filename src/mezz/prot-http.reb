@@ -13,9 +13,9 @@ REBOL [
 		Licensed under the Apache License, Version 2.0
 		See: http://www.apache.org/licenses/LICENSE-2.0
 	}
-	Version: 0.8.6
+	Version: 0.8.7
 	Needs: 3.18.5 ;; because using the new log-* functions
-	Date: 18-Dec-2026
+	Date: 29-Dec-2026
 	File: %prot-http.r3
 	Purpose: {
 		This program defines the HTTP protocol scheme for REBOL 3.
@@ -139,12 +139,12 @@ read-sync-awake: func [event [event!] /local error state][
 		false
 	]
 ]
-http-awake: func [event /local port http-port state awake res][
+http-awake: func [event /local port http-port state awake async? woken? res waked][
 	port: event/port
 	http-port: port/parent
 
 	state: http-port/state
-	if any-function? :http-port/awake [state/awake: :http-port/awake]
+	if async?: any-function? :http-port/awake [state/awake: :http-port/awake]
 	awake: :state/awake
 
 	;? awake
@@ -153,8 +153,29 @@ http-awake: func [event /local port http-port state awake res][
 
 	res: switch/default event/type [
 		read [
-			awake make event! [type: 'read port: http-port]
-			check-response http-port ;@@ really check response on every read event?!
+			res: awake make event! [type: 'read port: http-port]
+			;; the port may be closed by the awake function
+			unless state/state = 'closing [
+				woken?: res
+				res: check-response http-port
+				;; Request more data only when the received ones are processed, because
+				;; the READ may store new data into the same buffer immediately.
+				;; (In the sync mode, SYNC-OP is reading when the result is TRUE)
+				if all [
+					any [async? not res]
+					not state/error
+					find [doing-request reading-headers reading-data] state/state
+				][
+					read port
+					res: false ;; not complete yet
+				]
+				if async? [
+					res: any [woken? res]
+					;; the connection is not usable after a protocol error
+					if all [state/error state/state <> 'closing][try [close http-port]]
+				]
+			]
+			res
 		]
 		wrote [
 			awake make event! [type: 'wrote port: http-port]
@@ -213,10 +234,16 @@ http-awake: func [event /local port http-port state awake res][
 				state/error: state/connection/state/error
 			]
 			log-trace 'HTTP ["Closing:^[[1m" http-port/spec/ref]
-			close http-port
+			;; in the async mode, the error was already reported using the event
+			either async? [try [close http-port]][close http-port]
 			res
 		]
 	][true]
+	;; WAIT knows only about the inner connection, so wake up the HTTP port too
+	if all [
+		async? res
+		not find waked: system/ports/system/data http-port
+	][	append waked http-port ]
 	;print ["http-awake res:" mold res]
 	res
 ]
@@ -409,6 +436,20 @@ put system/catalog 'http-status-codes http-status-codes: #[
 	510 "Not Extended"
 	511 "Network Authentication Required"
 ]
+response-done: func [
+	"Notify that the complete response was received"
+	port [port!]
+	/local state
+][
+	state: port/state
+	any [
+		state/awake make event! [type: 'done port: port]
+		all [
+			state/state = 'ready ;; not closed or used for a new request
+			state/awake make event! [type: 'ready port: port]
+		]
+	]
+]
 check-response: func [port /local conn res headers d1 d2 line info state awake spec date code cookies][
 	state:   port/state
 	spec:    port/spec
@@ -444,7 +485,7 @@ check-response: func [port /local conn res headers d1 d2 line info state awake s
 			if headers/content-length [info/size: headers/content-length: to integer! headers/content-length]
 			none ; no error
 		][
-			awake make event! [type: 'error port: port]
+			return awake make event! [type: 'error port: port]
 		]
 		if cookies: select headers 'set-cookie [
 			set-cookies/from port/spec/host cookies ajoin [spec/path spec/target]
@@ -460,10 +501,7 @@ check-response: func [port /local conn res headers d1 d2 line info state awake s
 		remove/part conn/data d2
 		state/state: 'reading-data
 	]
-	unless headers [
-		read conn
-		return false
-	]
+	unless headers [return false] ;; needs more data
 	res: false
 	unless info/status-code [
 		either parse line [
@@ -483,12 +521,11 @@ check-response: func [port /local conn res headers d1 d2 line info state awake s
 			info/headers: info/response-line: info/status-code: port/data: none
 			state/state: 'reading-headers
 			;; the final response may already be buffered after the interim one
-			either empty? conn/data [read conn][res: check-response port]
+			unless empty? conn/data [res: check-response port]
 		]
 		find [204 304] code [ ;= No Content | Not Modified
 			state/state: 'ready
-			res: awake make event! [type: 'done port: port]
-			unless res [res: awake make event! [type: 'ready port: port]]
+			res: response-done port
 		]
 		'else [
 			
@@ -496,14 +533,10 @@ check-response: func [port /local conn res headers d1 d2 line info state awake s
 
 			either spec/method = 'HEAD [
 				state/state: 'ready
-				res: awake make event! [type: 'done port: port]
-				unless res [res: awake make event! [type: 'ready port: port]]
+				res: response-done port
 			][
 				res: check-data port
-				if all [not res state/state = 'ready][
-					res: awake make event! [type: 'done port: port]
-					unless res [res: awake make event! [type: 'ready port: port]]
-				]
+				if state/state = 'ready [res: response-done port]
 			]
 		]
 
@@ -677,7 +710,7 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 					append out take/part data state/chunk-size
 					state/chunk-size: none
 					if crlfbin <> take/part data 2 [
-						throw-http-error port "Missing CRLF after chunk end!"
+						return throw-http-error port "Missing CRLF after chunk end!"
 					]
 				][
 					;; consume only the payload; the CRLF may still be pending
@@ -710,7 +743,6 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 								trailer: construct trailer
 								append headers body-of trailer
 								state/state: 'ready
-								res: state/awake make event! [type: 'custom port: port code: 0]
 								clear head conn/data
 							]
 							true ; end of loop
@@ -718,7 +750,7 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 							either chunk-size + 2 <= available [
 								append out take/part data :chunk-size
 								if crlfbin <> take/part data 2 [
-									throw-http-error port "Missing CRLF after chunk end!"
+									return throw-http-error port "Missing CRLF after chunk end!"
 								]
 								empty? data
 							][
@@ -732,7 +764,7 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 					][
 						;; an incomplete size line just waits for more data
 						if find data crlfbin [
-							throw-http-error port "Invalid chunk data!"
+							return throw-http-error port "Invalid chunk data!"
 						]
 						true ; end of loop
 					]
@@ -746,24 +778,18 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 		integer? headers/content-length [
 			if headers/content-length <= length? conn/data [
 				state/state: 'ready
-				port/data: copy/part conn/data headers/content-length
-				if state/info/status-code >= 300 [ return false ]
-			;	if state/info/status-code < 300 [
-			;		return state/awake make event! [type: 'custom port: port code: 0]
-			;	]
+				;; the connection may be reused, so remove the used data from its buffer
+				port/data: take/part conn/data headers/content-length
+				return false ;; CHECK-RESPONSE sends the DONE event
 			]
 			;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
 			res: true
 		]
 		true [
 			port/data: conn/data
-			either state/info/status-code < 300 [
-				;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
-				res: true
-			][
-				;On other response than OK read all data asynchronously (assuming the data are small). --Richard
-				read conn
-			]
+			;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
+			;On other response than OK read all data asynchronously (assuming the data are small). --Richard
+			res: state/info/status-code < 300
 		]
 	]
 	res
@@ -958,7 +984,8 @@ sys/make-scheme [
 		update: func[
 			port [port!]
 		][
-			read port/state/connection
+			;; in the async mode, more data are requested automatically
+			unless any-function? :port/awake [read port/state/connection]
 		]
 		open: func [
 			port [port!]
