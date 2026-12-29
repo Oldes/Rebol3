@@ -334,6 +334,40 @@ if find system/catalog/elliptic-curves 'secp256r1 [
 		--assert rejected? "does not match" [install 'test-ext]
 		--assert not exists? file
 		write  repo/test-ext/0.2.0/default.rebx "content 0.2.0"
+	--test-- "compressed file"
+		;; the index has info about the unpacked file
+		source: join repo %test-ext/0.2.0/default.rebx
+		packed: join source %.gz
+		delete source
+		data: to binary! "content 0.2.0"
+		write packed gz: compress data 'gzip
+		saved-index: read/binary index-file: join repo %test-ext/index.reb
+		write index-file ext-index: to binary! replace to string! saved-index " abi:" ajoin [" gzip: " length? gz " abi:"]
+		sign content 2 1-Jan-2099 key
+		delete file
+		--assert file = install 'test-ext
+		--assert data = read/binary file
+		delete file
+		write packed data ; unpacked by the server
+		--assert file = install 'test-ext
+		--assert data = read/binary file
+	--test-- "compressed file which does not match the index"
+		delete file
+		foreach bad reduce [
+			compress to binary! "Content 0.2.0" 'gzip     ; the same length
+			compress append/dup copy data 0 1000000 'gzip ; much longer than it should be
+			copy/part gz 15                               ; not complete
+			#{}
+		][
+			write packed bad
+			--assert rejected? "does not match" [install 'test-ext]
+			--assert not exists? file
+		]
+		delete packed
+		write source data
+		write index-file ext-index: saved-index
+		sign content 2 1-Jan-2099 key
+		--assert file = install 'test-ext
 	--test-- "index with modified content"
 		index: read/binary repo/index.reb
 		write repo/index.reb replace copy index to binary! "version: 2" to binary! "version: 9"
@@ -376,7 +410,10 @@ if find system/catalog/elliptic-curves 'secp256r1 [
 		--assert rejected? "not available" [install 'test-ext]
 	--test-- "list-modules without any index"
 		write mods/test-local.reb "Rebol []"
+		put system/modules 'test-removed none
 		list: list-modules/data
+		remove/key system/modules 'test-removed
+		--assert not find list 'test-removed
 		--assert all [
 			list/test-ext/status  = 'installed
 			list/test-ext/version = 0.2.0

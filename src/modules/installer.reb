@@ -17,7 +17,7 @@ Rebol [
 			index.reb                  ;; signed list of modules
 			<name>/index.reb           ;; versions and files of the module
 			<name>/<version>/<name>.reb
-			<name>/<version>/<name>[-<variant>]-abi<N>-<platform>-<arch>[-<libc>].rebx
+			<name>/<version>/<name>[-<variant>]-abi<N>-<platform>-<arch>[-<libc>].rebx[.gz]
 
 		A variant is another build of the same extension, which is used only when
 		it is explicitly requested (like `shared` build of OpenCV).
@@ -27,6 +27,9 @@ Rebol [
 		from it may be used! Keys, which are allowed to sign the index, are part
 		of Rebol (system/catalog/public-keys). The main index holds SHA-256 of
 		indexes of all modules, and these hold length and SHA-256 of the files.
+
+		Native extensions may be compressed in the repository. The index has names,
+		lengths and SHA-256 of the unpacked files, as these are installed.
 
 		Installed files are in the modules directory, using the same structure.
 		So there may be more versions, and the last verified indexes are used,
@@ -308,6 +311,29 @@ same-file?: func [
 	]
 ]
 
+download-file: function [
+	"Returns verified (and unpacked) content of a file from the repository, or throws an error"
+	path [file!]  "Relative to the repository"
+	info [block!] "Info about the file from the index"
+][
+	source: join repository path
+	if select info 'gzip [append source %.gz]
+	sys/log/info 'REBOL ["Downloading:" as-green source]
+	data: read/binary source
+	;; Some servers may provide compressed files already unpacked (using Content-Encoding)
+	if all [
+		select info 'gzip
+		find/match data #{1F8B}
+	][
+		;; Never unpack more than what is in the index
+		data: attempt [decompress/size data 'gzip info/length]
+	]
+	unless all [data same-file? data info] [
+		fail ajoin ["Downloaded file does not match the signed index: " source]
+	]
+	data
+]
+
 current-file: func [
 	"Returns a file, which holds the location of the module's default version"
 	name    [word!]
@@ -385,7 +411,7 @@ store-module: function [
 		return target
 	]
 
-	path:   rejoin [name #"/" ver #"/" file]
+	path:   to file! ajoin [name #"/" ver #"/" file]
 	target: join system/options/modules path
 	either exists? target [
 		unless same-file? read/binary target info [
@@ -393,12 +419,7 @@ store-module: function [
 			fail ajoin ["File was modified, delete it to install the original: " target]
 		]
 	][
-		source: join repository path
-		sys/log/info 'REBOL ["Downloading:" as-green source]
-		data: read/binary source
-		unless same-file? data info [
-			fail ajoin ["Downloaded file does not match the signed index: " source]
-		]
+		data: download-file path info
 		make-dir/deep first split-path target
 		write target data
 		sys/log/info 'REBOL ["Installed:" as-green target]
@@ -604,7 +625,9 @@ list-modules: function [
 			foreach [name module] system/modules [
 				;; Modules without a name are registered using their file
 				if any [not word? name  find/skip result name 2] [continue]
-				built-in?: not url? :module
+				built-in?: did any [module? :module block? :module]
+				;; It may be also none, when the module was removed using: system/modules/name: none
+				unless any [built-in? url? :module] [continue]
 				repend result [name make map! reduce [
 					'status  pick [built-in available] built-in?
 					'version if built-in? [loaded-version :module]
