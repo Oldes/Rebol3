@@ -761,7 +761,6 @@ x*/	static REBINT Do_Args_Light(REBVAL *func, REBVAL *path, REBSER *block, REBCN
 		// Actions are not checked, because they report unsupported types themselves.
 		if (VAL_GET_EXT(func) != REB_ACTION
 			&& !TYPE_CHECK(args, VAL_TYPE(DS_TOP))
-			&& !THROWN(DS_TOP)
 		) Trap3(RE_EXPECT_ARG, Func_Word(dsf), args, Of_Type(DS_TOP));
 		args++;	 	// skip evaluation, but continue with type check
 		ds--;		// shorten stack fill below
@@ -1238,8 +1237,9 @@ eval_func2:
 	// If normal eval (not higher precedence of infix op), check for op:
 	if (!op) {
 		value = BLK_SKIP(block, index);
-		if (IS_WORD(value) && VAL_WORD_FRAME(value) && IS_OP(Get_Var(value)))
-			goto reval;
+		if (IS_WORD(value) && VAL_WORD_FRAME(value) && IS_OP(Get_Var(value))
+			&& !THROWN(DS_TOP) // THROW, RETURN, BREAK... must not be used as the first argument
+		) goto reval;
 	}
 
 	return index;

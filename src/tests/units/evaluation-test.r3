@@ -1451,4 +1451,42 @@ Rebol [
 		--assert n >= 100
 ===end-group===
 
+
+===start-group=== "Exit from the first operand of an infix operator"
+;@@ https://github.com/Oldes/Rebol3/issues/2941
+	--test-- "throw"
+		foreach op [= == =? <> != !== // %% + - * / % ** & | and or xor < <= > >= << >>][
+			--assert 5 = catch reduce [to paren! [throw 5] op 1 7]
+			--assert 5 = catch reduce [1 op to paren! [throw 5] 7]
+		]
+	--test-- "throw in a chain of operators"
+		--assert 5 = catch [(throw 5) + 1 * 2 7]
+		--assert 5 = catch [1 + (throw 5) * 2 7]
+		--assert 5 = catch [1 + 2 * (throw 5) = 3 7]
+	--test-- "throw/name"
+		--assert 5 = catch/name [(throw/name 5 'a) = 1 7] 'a
+	--test-- "throw without a paren"
+		;; the operator belongs to the argument of THROW here
+		--assert 6 = catch [throw 5 + 1 7]
+	--test-- "assignment and reduce"
+		x: 1
+		--assert 5 = catch [x: (throw 5) + 1 7]
+		--assert x = 1
+		--assert 5 = catch [reduce [(throw 5) + 1 2] 7]
+	--test-- "operand is not evaluated"
+		x: 1
+		--assert 5 = catch [(throw 5) = (x: 2) 7]
+		--assert x = 1
+	--test-- "return and exit"
+		--assert 5 = do func [][if (return 5) = 1 [] 7]
+		--assert unset? do func [][(exit) = 1 7]
+	--test-- "break and continue"
+		--assert 5 = loop 3 [(break/return 5) = 1 7]
+		n: 0
+		loop 3 [n: n + 1 (continue) = 1 n: 10]
+		--assert n = 3
+	--test-- "error value is still a valid operand"
+		--assert not ((try [1 / 0]) = 1)
+===end-group===
+
 ~~~end-file~~~
