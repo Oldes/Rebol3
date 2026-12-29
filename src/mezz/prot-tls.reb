@@ -1,9 +1,9 @@
 REBOL [
-    version: 0.15.0
+    version: 0.15.1
     title: "TLS Protocol"
     name: tls
     type: module
-    date: 5-Dec-2026
+    date: 30-Dec-2026
     file: %tls.reb
     author: "Oldes"
     needs: 3.22.21
@@ -447,8 +447,9 @@ dispatch-event: function [
 ] [
     log-debug ["Send-event:^[[1m" pad event 8 "^[[m->" target/spec/ref]
     either all [
+        not any-function? :target/awake
         port? target/parent
-        function? :target/parent/awake
+        any-function? :target/parent/awake
     ] [
         target/parent/awake make event! [type: event port: target]
     ] [
