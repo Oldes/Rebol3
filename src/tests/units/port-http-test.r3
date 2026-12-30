@@ -1334,6 +1334,176 @@ if network-test? "reading from remote servers" [
 	close async-srv
 ===end-group===
 
+===start-group=== "HTTP scheme - upload"
+	up-file: %tmp-http-upload.bin
+	;; raw server which counts received content and then sends a response
+	up-size: up-sum: up-head: up-response: up-client: none
+	srv: open tcp://:8133
+	srv/awake: func [event /local client][
+		if event/type = 'accept [
+			client: first event/port
+			client/extra: make binary! 1000000
+			client/awake: func [event /local p pos][
+				p: event/port
+				switch event/type [
+					read [
+						append p/extra p/data
+						clear p/data
+						either all [
+							pos: find/tail p/extra #{0D0A0D0A}
+							parse to string! copy/part p/extra pos [
+								thru "Content-Length: " copy up-size to CRLF to end
+							]
+							(length? pos) >= up-size: to integer! up-size
+						][
+							up-head: to string! copy/part p/extra pos
+							up-sum:  checksum copy/part pos up-size 'sha1
+							up-size: length? pos ;; to detect if there is not too much
+							clear p/extra
+							write p to binary! take up-response
+						][
+							read p
+						]
+					]
+					wrote [read p]
+					close [close p]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	ok-200: "HTTP/1.1 200 OK^M^/Content-Length: 2^M^/^M^/ok"
+	up-send: func [
+		"Sends POST with the given content"
+		content
+		/on handler [function!] "additional event handler"
+		/local port
+	][
+		events: copy []
+		async-handler: :handler
+		up-content: content
+		unless block? up-response [up-response: reduce [ok-200]]
+		port: open http://127.0.0.1:8133/
+		port/spec/timeout: 1
+		port/awake: func [event][
+			append events event/type
+			if :async-handler [async-handler event]
+			switch event/type [
+				connect [write event/port reduce ['POST [Content-Type: "x/y"] up-content] false]
+				done error [true]
+			]
+		]
+		port
+	]
+	big: make binary! 300000
+	repeat i 75000 [binary/write tail big [UI32 :i]]
+	up-content: none
+
+	--test-- "upload - file"
+		write up-file big
+		up-response: reduce [ok-200]
+		progress: copy []
+		p: up-send/on up-file func [event][
+			if event/type = 'wrote [append progress event/port/state/sent]
+		]
+		--assert port? wait [p 5]
+		--assert 'done = last events
+		--assert "ok" = to string! p/data
+		--assert up-size = length? big
+		--assert up-sum = checksum big 'sha1
+		--assert progress = [65536 131072 196608 262144 300000]
+		--assert 300000 = p/state/content-size
+		--assert 300000 = p/state/sent
+		--assert none? p/state/input
+		close p
+	--test-- "upload - large binary"
+		up-response: reduce [ok-200]
+		p: up-send big
+		--assert port? wait [p 5]
+		--assert up-size = length? big
+		--assert up-sum = checksum big 'sha1
+		--assert 5 = length? collect [foreach e events [if e = 'wrote [keep e]]]
+		close p
+	--test-- "upload - sizes around the part size"
+		foreach size [0 1 65535 65536 65537 131072][
+			write up-file data: copy/part big size
+			foreach content reduce [up-file data][
+				up-response: reduce [ok-200]
+				p: up-send content
+				--assert port? wait [p 5]
+				--assert all ['done = last events  up-size = size  up-sum = checksum data 'sha1]
+				close p
+			]
+		]
+	--test-- "upload - next requests on the same connection"
+		write up-file big
+		up-response: reduce [ok-200 ok-200]
+		p: up-send up-file
+		--assert port? wait [p 5]
+		write p reduce ['PUT [Content-Type: "x/y"] "small"]
+		--assert port? wait [p 5]
+		--assert up-size = 5
+		--assert 5 = p/state/sent
+		--assert did find/match up-head "PUT "
+		close p
+	--test-- "upload - 307 sends the file again"
+		up-response: reduce [
+			"HTTP/1.1 307 Temporary Redirect^M^/Location: /other^M^/Connection: keep-alive^M^/Content-Length: 0^M^/^M^/"
+			ok-200
+		]
+		p: up-send up-file
+		--assert port? wait [p 5]
+		--assert 'done = last events
+		--assert did find/match up-head "POST /other"
+		--assert up-sum = checksum big 'sha1
+		close p
+	--test-- "upload - file does not exist after a redirect"
+		up-response: reduce [
+			"HTTP/1.1 307 Temporary Redirect^M^/Location: /other^M^/Connection: keep-alive^M^/Content-Length: 0^M^/^M^/"
+		]
+		p: up-send/on up-file func [event][if event/type = 'read [delete up-file]]
+		--assert port? try [wait [p 5]]
+		--assert 'error = last events
+		--assert all [error? p/state  p/state/id = 'cannot-open]
+	--test-- "upload - not existing file"
+		p: open http://127.0.0.1:8133/
+		err: none
+		p/awake: func [event][
+			if event/type = 'connect [
+				err: try [write event/port [POST [] %not-existing-file]]
+				return true
+			]
+			false
+		]
+		--assert port? wait [p 2]
+		--assert all [error? err  err/id = 'cannot-open]
+		--assert p/state/state = 'ready ;; still usable
+		close p
+		--assert all [error? err: try [write http://127.0.0.1:8133/ %not-existing-file]  err/id = 'cannot-open]
+	--test-- "upload - closed by the user"
+		write up-file big
+		up-response: reduce [ok-200]
+		p: up-send/on up-file func [event][if event/type = 'wrote [close event/port]]
+		--assert none? wait [p 0.5]
+		--assert [connect wrote] = events
+		--assert not open? p
+		delete up-file ;; must not be locked
+		--assert not exists? up-file
+	--test-- "upload - sync mode"
+		write up-file big
+		up-response: reduce [ok-200]
+		--assert "ok" = to string! write http://127.0.0.1:8133/ up-file
+		--assert up-sum = checksum big 'sha1
+		--assert did find up-head "application/octet-stream"
+		up-response: reduce [ok-200]
+		--assert "ok" = to string! write http://127.0.0.1:8133/ big
+		--assert up-sum = checksum big 'sha1
+		delete up-file
+	close srv
+===end-group===
+
 ===start-group=== "HTTP cookies"
 	--test-- "cookie Domain must match host"
 		set-cookies "www.cookie-test.example" ["a=1; Domain=evil.example"]

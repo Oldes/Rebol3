@@ -65,6 +65,7 @@ sync-op: func [port body /local header state][
 		]
 		
 		if all [
+			state/info/status-code ;; NONE when the request is not completely sent yet
 			state/info/status-code >= 300
 			state/info/status-code < 400
 			find port/state/info/headers 'location
@@ -179,10 +180,24 @@ http-awake: func [event /local port http-port state awake async? woken? res][
 			res
 		]
 		wrote [
+			state/sent: state/sent + state/sending
+			state/sending: 0
 			awake make event! [type: 'wrote port: http-port]
-			state/state: 'reading-headers
-			read port
-			false
+			case [
+				state/state = 'closing [false] ;; closed by the awake function
+				error? res: try [send-content http-port][
+					res: throw-http-error http-port res
+					if async? [try [close http-port]]
+					res
+				]
+				;; Awake from the WAIT in the sync mode to prevent timeout when sending big data.
+				res [not async?]
+				'else [
+					state/state: 'reading-headers
+					read port
+					false
+				]
+			]
 		]
 		lookup [
 			open port false
@@ -191,8 +206,12 @@ http-awake: func [event /local port http-port state awake async? woken? res][
 			state/state: 'ready
 			either all [async? state/redirects > 0][
 				;; send the redirected request without asking the user again
-				do-request http-port
-				false
+				either error? res: try [do-request http-port][
+					;; for example when the file with a content does not exist anymore
+					res: throw-http-error http-port res
+					try [close http-port]
+					res
+				][	false ]
 			][
 				stop-timeout state ;; now it is up to the user, when the request is sent
 				awake make event! [type: 'connect port: http-port]
@@ -409,26 +428,39 @@ make-http-request: func [
 				append request "Content-Type: application/json^M^/" 
 			]
 		]
-		content: to binary! :content
 		append request ajoin [
-			"Content-Length: " length? content CRLF
+			"Content-Length: "
+			either file? :content [
+				size? content ;; content of the file is sent later (by SEND-CONTENT)
+			][	length? content: to binary! :content ]
+			CRLF
 		]
 	]
 	log-info 'HTTP ["Request:^[[22m" anonymize mold request]
 
 	append request CRLF
 	request: to binary! request
-	if content [append request content]
+	if all [content not file? content] [append request content]
 	request
 ]
 
 do-request: func [
 	"Perform an HTTP request"
 	port [port!]
-	/local spec info
+	/local spec info state request size input
 ][
-	spec: port/spec
-	info: port/state/info
+	spec:  port/spec
+	state: port/state
+	info:  state/info
+
+	close-input state
+	if file? spec/content [
+		;; do it first, so there is no change in the state if the file cannot be opened
+		spec/content: clean-path spec/content
+		if 'file <> exists? spec/content [cause-error 'Access 'cannot-open spec/content]
+		input: open/read spec/content
+	]
+
 	spec/headers: make system/schemes/http/headers to block! spec/headers
 
 	;; Use 'identity' encoding in HEAD request (otherwise, the content-length may be none).
@@ -453,8 +485,62 @@ do-request: func [
 	info/headers: info/response-line: info/status-code: port/data:
 	info/size: info/modified: info/name: none
 
+	request: make-http-request :spec
+	size: -1 + index? find/tail request crlf2bin ;; size of the header
+
+	;; Only the first part of the content is sent together with the header
+	state/sent: 0
+	either input [
+		state/input: input
+		state/content-size: size? spec/content
+		append request read/part input min upload-chunk state/content-size
+	][
+		state/content-size: (length? request) - size
+		if state/content-size > upload-chunk [
+			state/input: skip request size + upload-chunk
+			request: copy/part request size + upload-chunk
+		]
+	]
+	state/sending: (length? request) - size
+
 	if any-function? :port/awake [start-timeout port]
-	write port/state/connection make-http-request :spec
+	write state/connection request
+]
+
+;- Sending large content in parts
+upload-chunk: 0#10000 ;; 64kB
+
+send-content: func [
+	"Sends next part of the content; returns FALSE when everything is already sent"
+	port [port!]
+	/local state data size
+][
+	state: port/state
+	size: min upload-chunk state/content-size - state/sent
+	if size <= 0 [
+		close-input state
+		return false
+	]
+	either port? state/input [
+		data: read/part state/input size
+		if empty? data [
+			;; Content-Length was already sent, so it is not possible to finish the request
+			cause-error 'Access 'read-error reduce [port/spec/content "file is shorter than expected"]
+		]
+	][
+		data: copy/part state/input size
+		state/input: skip state/input size
+	]
+	state/sending: length? data
+	write state/connection data
+	true
+]
+close-input: func [
+	"Releases source of the content"
+	state [object!]
+][
+	if port? state/input [try [close state/input]]
+	state/input: none
 ]
 parse-write-dialect: func [port block /local spec][
 	spec: port/spec
@@ -533,7 +619,10 @@ redirect-async: func [
 		state/info/status-code >= 300
 		state/info/status-code < 400
 		location: select state/info/headers 'location
-		(do-redirect port location  none? state/error)
+		(
+			if error? location: try [do-redirect port location][throw-http-error port location]
+			none? state/error
+		)
 	]
 ]
 
@@ -836,6 +925,7 @@ do-redirect: func [port [port!] new-uri [url! string! file!] /local spec state h
 	; we need to reset tcp connection here before doing a redirect
 	; (and must not receive any events from it anymore)
 	stop-timeout state
+	close-input state
 	state/connection/awake: state/connection/parent: none
 	close state/connection
 	port/spec: new-uri
@@ -1142,6 +1232,9 @@ sys/make-scheme [
 				map? value [
 					value: reduce [[Content-Type: "application/json; charset=utf-8"] encode 'JSON value]
 				]
+				file? value [
+					value: reduce [[Content-Type: "application/octet-stream"] value]
+				]
 				not block? value [
 					value: reduce [[Content-Type: "application/x-www-form-urlencoded; charset=utf-8"] form value]
 				]
@@ -1191,6 +1284,10 @@ sys/make-scheme [
 				idle: 0     ;; seconds without any activity
 				output: none ;; opened output file
 				received: 0  ;; number of received content bytes
+				input: none  ;; rest of the content to send (binary or an opened file)
+				content-size: 0 ;; total number of content bytes to send
+				sending: 0   ;; number of content bytes being sent
+				sent: 0      ;; number of already sent content bytes
 			]
 			spec: port/spec
 			port/state/connection: conn: make port! compose [
@@ -1220,6 +1317,7 @@ sys/make-scheme [
 			if object? port/state [
 				stop-timeout port/state
 				cancel-output port/state
+				close-input port/state
 				port/state/state: 'closing
 				close port/state/connection
 				port/state/connection/awake: none
