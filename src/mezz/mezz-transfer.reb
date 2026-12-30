@@ -43,6 +43,7 @@ job!: object [
 	method:   none
 	request:  none       ;; request headers
 	content:  none       ;; data to upload
+	timeout:  none
 	port:     none
 	started:  none
 ]
@@ -52,12 +53,14 @@ download: func [
 	url  [url!]
 	file [file! none!] "Target file, or NONE to keep the data in the memory (job/data)"
 	/with headers [block! map!] "Request headers"
+	/timeout time [integer! decimal! time! none!] "Max time without any activity (NONE for the scheme's default)"
 	/local job
 ][
 	job: make job! [type: 'download method: 'GET]
 	job/url:     url
 	job/file:    if file [clean-path file]
 	job/request: any [headers []]
+	job/timeout: time
 	add-job job
 ]
 
@@ -66,6 +69,7 @@ upload: func [
 	url  [url!]
 	data [file! binary!] "Content of the request"
 	/with spec [block! map!] "Request headers, or a block with a method and headers: [PUT [...]]"
+	/timeout time [integer! decimal! time! none!] "Max time without any activity (NONE for the scheme's default)"
 	/local job method headers
 ][
 	either map? spec [headers: spec][
@@ -81,6 +85,7 @@ upload: func [
 	job/url:     url
 	job/content: data
 	job/request: headers
+	job/timeout: time
 	add-job job
 ]
 
@@ -156,6 +161,7 @@ open-job: func [job [object!] /local port][
 		cause-error 'Access 'no-scheme port/spec/scheme
 	]
 	if job/type = 'download [port/spec/output: job/file]
+	if job/timeout [port/spec/timeout: job/timeout]
 	port/extra: job
 	port/awake: :job-awake
 	job/port: port

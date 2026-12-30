@@ -133,6 +133,13 @@ Rebol [
 		system/schemes/http/spec/timeout: saved
 		--assert job/state = 'failed
 		--assert job/error/arg2 = 'timeout
+		;; own timeout of the job
+		job1: download/timeout host/stall none 0.5
+		job2: upload/timeout host/stall #{01} 0:0:0.5
+		wait-transfers/quiet
+		--assert job1/error/arg2 = 'timeout
+		--assert job2/error/arg2 = 'timeout
+		--assert job2/time < 0:0:3
 	--test-- "limited number of active jobs"
 		jobs: collect [loop 10 [keep download host/slow none]]
 		active: 0

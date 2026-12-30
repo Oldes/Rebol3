@@ -32,6 +32,7 @@ program waits, so call `wait-transfers` to finish them.
 | `url`                  | `http` or `https` URL |
 | `file`                 | Target file, or `none` to keep the content in memory (`job/data`) |
 | `/with headers`        | Request headers (block or map) |
+| `/timeout time`        | Max time without any activity (seconds or `time!`) of this job |
 
 ```rebol
 job: download/with http://example.com/data.json none [Accept: "application/json"]
@@ -49,6 +50,7 @@ job: download/with http://example.com/data.json none [Accept: "application/json"
 | `url`                  | `http` or `https` URL |
 | `data`                 | A file to send, or a binary |
 | `/with spec`           | Request headers, or a block with a method and headers |
+| `/timeout time`        | Max time without any activity (seconds or `time!`) of this job |
 
 The content is sent as the request body using `POST`, with the `application/octet-stream`
 type. Use `/with` to change that:
