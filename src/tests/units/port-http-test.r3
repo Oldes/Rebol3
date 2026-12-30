@@ -161,6 +161,8 @@ other:   func ["URL on the other server" path [string!]][append copy http://127.
 			info: object [headers: object [transfer-encoding: "chunked"]]
 			awake: func [e][true]
 			chunk-size: none
+			output: none
+			received: 0
 		]
 		foreach part parts [
 			append conn/data to binary! part
@@ -720,7 +722,7 @@ if network-test? "reading from remote servers" [
 	;; (with a delay, so the client really gets them separately)
 	async-parts: async-close?: async-requests: async-handler: async-client: async-timer: events: none
 	async-srv: open tcp://:8129
-	async-srv/awake: func [event /local client][
+	async-srv/awake: async-srv-awake: func [event /local client][
 		if event/type = 'accept [
 			client: first event/port
 			client/awake: func [event /local p][
@@ -936,6 +938,399 @@ if network-test? "reading from remote servers" [
 		--assert 5 = length? unique map-each p ports [to string! p/data]
 		foreach p ports [close p]
 
+	close async-srv
+===end-group===
+
+===start-group=== "HTTP scheme - async redirects"
+	redirect-get: func [
+		"Opens a port, which is collecting its events"
+		url [url!]
+		/post content "Sends POST request"
+		/local port
+	][
+		events: copy []
+		port: open url
+		port/awake: func [event] compose/deep [
+			append events event/type
+			switch event/type [
+				connect [
+					(either post [compose/deep [write event/port [POST [Content-Type: "text/plain"] (content)]]][[read event/port]])
+					false
+				]
+				done error [true]
+			]
+		]
+		port
+	]
+	--test-- "async redirect - followed without user's action"
+		p: redirect-get local "/redirect/2"
+		--assert port? wait [p 2]
+		--assert 200 = p/state/info/status-code
+		--assert 'done = last events
+		--assert single? find events 'done
+		--assert single? collect [foreach e events [if e = 'connect [keep e]]] ;; CONNECT is reported only once
+		--assert "/get" = to string! p/spec/path
+		close p
+	--test-- "async redirect - other server"
+		p: redirect-get join local "/redirect-to?url=" enhex other "/uuid"
+		--assert port? wait [p 2]
+		--assert 200 = p/state/info/status-code
+		--assert 45182 = p/spec/port
+		--assert did find to string! p/data "uuid"
+		close p
+	--test-- "async redirect - disabled"
+		p: redirect-get local "/redirect/2"
+		p/spec/redirect?: false
+		--assert port? wait [p 2]
+		--assert 302 = p/state/info/status-code
+		--assert 'done = last events
+		close p
+	--test-- "async redirect - 303 changes POST to GET"
+		p: redirect-get/post join local "/redirect-to?status_code=303&url=" enhex local "/get" "hello"
+		--assert port? wait [p 2]
+		--assert "GET" = select load-json to string! p/data 'method
+		close p
+	--test-- "async redirect - 307 resends the POST content"
+		p: redirect-get/post join local "/redirect-to?status_code=307&url=" enhex local "/post" "hello"
+		--assert port? wait [p 2]
+		r: load-json to string! p/data
+		--assert "POST" = r/method
+		--assert "hello" = r/data
+		close p
+	--test-- "async redirect - too many redirections"
+		saved: system/options/http-redirects
+		system/options/http-redirects: 2
+		p: redirect-get local "/redirect/3"
+		--assert port? try [wait [p 2]]
+		--assert 'error = last events
+		--assert not find events 'done
+		--assert all [error? p/state  did find form p/state "Too many"]
+		;; the counter is reset with each user's request
+		p: redirect-get local "/redirect/2"
+		--assert port? wait [p 2]
+		read p
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		close p
+		system/options/http-redirects: saved
+	--test-- "async redirect - not supported protocol"
+		p: redirect-get join local "/redirect-to?url=" enhex "ftp://127.0.0.1/file"
+		--assert port? try [wait [p 2]]
+		--assert 'error = last events
+		--assert error? p/state
+	--test-- "async redirect - nothing is listening"
+		p: redirect-get join local "/redirect-to?url=" enhex "http://127.0.0.1:8130/"
+		--assert port? try [wait [p 5]]
+		--assert 'error = last events
+		--assert not find events 'done
+===end-group===
+
+===start-group=== "HTTP scheme - async redirect connections"
+	;; raw server with the given redirect response
+	redirect-response: redirect-close?: none
+	connections: 0
+	srv: open tcp://:8131
+	srv/awake: func [event /local client][
+		if event/type = 'accept [
+			++ connections
+			client: first event/port
+			client/awake: func [event /local p req][
+				p: event/port
+				switch event/type [
+					read [
+						req: to string! p/data
+						either find req "^M^/^M^/" [
+							clear p/data
+							redirect-close?: did all [find req "GET /start"  find redirect-response "Connection: close"]
+							write p to binary! either find req "GET /start" [redirect-response][
+								"HTTP/1.1 200 OK^M^/Content-Type: text/plain^M^/Content-Length: 2^M^/^M^/ok"
+							]
+						][	read p ]
+					]
+					wrote [either redirect-close? [close p][read p]]
+					close [close p]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	--test-- "async redirect - reused connection"
+		connections: 0
+		redirect-response: "HTTP/1.1 302 Found^M^/Location: /target^M^/Connection: keep-alive^M^/Content-Length: 5^M^/^M^/moved"
+		p: redirect-get http://127.0.0.1:8131/start
+		--assert port? wait [p 2]
+		--assert "ok" = to string! p/data
+		--assert connections = 1
+		--assert [connect wrote read wrote read done] = events
+		close p
+	--test-- "async redirect - closed connection without Content-Length"
+		connections: 0
+		redirect-response: "HTTP/1.1 302 Found^M^/Location: /target^M^/Connection: close^M^/^M^/moved"
+		p: redirect-get http://127.0.0.1:8131/start
+		--assert port? wait [p 2]
+		--assert "ok" = to string! p/data
+		--assert connections = 2
+		--assert 'done = last events
+		--assert not find events 'close
+		close p
+	close srv
+===end-group===
+
+===start-group=== "HTTP scheme - async timeout"
+	;; accepts a connection and then sends the given parts after the given delays
+	slow-parts: slow-client: slow-timer: none
+	srv: open tcp://:8132
+	srv/awake: func [event /local client][
+		if event/type = 'accept [
+			client: first event/port
+			client/awake: func [event /local p][
+				p: event/port
+				switch event/type [
+					read  [
+						clear p/data
+						slow-client: p
+						unless empty? slow-parts [
+							slow-timer: open [scheme: 'timer repeat: 0.3 awake: func [event][
+								write slow-client to binary! take slow-parts
+								if empty? slow-parts [close event/port]
+								false
+							]]
+						]
+						read p
+					]
+					close [close p]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	slow-get: func ["Collects events" parts [block!] limit /local port][
+		slow-parts: parts
+		events: copy []
+		port: open [scheme: 'http host: "127.0.0.1" port: 8132 timeout: limit]
+		port/awake: func [event][
+			append events event/type
+			switch event/type [
+				connect [read event/port false]
+				done error [true]
+			]
+		]
+		port
+	]
+	timeout-error?: func [port][
+		did all [error? port/state  port/state/id = 'no-connect  port/state/arg2 = 'timeout]
+	]
+	--test-- "async timeout - no response"
+		p: slow-get [] 0.5
+		t: now/precise
+		--assert port? try [wait [p 3]]
+		t: to decimal! difference now/precise t
+		--assert all [t >= 0.4  t < 1.5]
+		--assert [connect wrote error] = events
+		--assert timeout-error? p
+	--test-- "async timeout - using time! value"
+		p: slow-get [] 0:0:0.5
+		--assert port? try [wait [p 3]]
+		--assert timeout-error? p
+	--test-- "async timeout - stalled content"
+		p: slow-get reduce ["HTTP/1.1 200 OK^M^/Content-Length: 10^M^/^M^/hello"] 0.5
+		--assert port? try [wait [p 3]]
+		--assert [connect wrote read error] = events
+		--assert timeout-error? p
+	--test-- "async timeout - slow, but active transfer is not stopped"
+		p: slow-get reduce ["HTTP/1.1 200 OK^M^/Content-Length: 5^M^/^M^/h" "e" "l" "l" "o"] 0.75
+		--assert port? wait [p 4]
+		--assert 'done = last events
+		--assert "hello" = to string! p/data
+		;; no timeout when there is no request in progress
+		--assert none? wait [p 1.2]
+		--assert 'done = last events
+		--assert open? p
+		close p
+	--test-- "timeout is kept after a redirect"
+		;; in the async mode
+		slow-parts: copy []
+		p: redirect-get join local "/redirect-to?url=" enhex "http://127.0.0.1:8132/"
+		p/spec/timeout: 0.5
+		--assert port? try [wait [p 3]]
+		--assert timeout-error? p
+		;; and in the sync mode
+		e: try [read [
+			scheme: 'http host: "127.0.0.1" port: 45181 timeout: 0.5
+			path: %/redirect-to query: "url=http%3A%2F%2F127.0.0.1%3A8132%2F"
+		]]
+		--assert all [error? e  e/arg2 = 'timeout]
+	--test-- "async timeout - not limited"
+		foreach limit reduce [none 0][
+			p: slow-get [] limit
+			--assert none? wait [p 0.8]
+			--assert [connect wrote] = events
+			close p
+		]
+	--test-- "async timeout - no request sent"
+		events: copy []
+		p: open [scheme: 'http host: "127.0.0.1" port: 8132 timeout: 0.5]
+		p/awake: func [event][append events event/type  event/type = 'error]
+		--assert none? wait [p 1.2]
+		--assert [connect] = events
+		close p
+	--test-- "async timeout - time when the program is busy is not counted"
+		p: slow-get [] 0.75
+		wait [p 0.2]
+		t: now/precise
+		while [1.0 > to decimal! difference now/precise t][]
+		wait [p 0.05]
+		--assert not find events 'error
+		--assert port? try [wait [p 3]]
+		--assert timeout-error? p
+	--test-- "async timeout - closed port"
+		p: slow-get [] 0.5
+		wait [p 0.2]
+		close p
+		--assert none? wait 1
+		--assert not find events 'error
+	close srv
+===end-group===
+
+===start-group=== "HTTP scheme - output file"
+	out-file: %tmp-http-output.bin
+	out-get: func [
+		"Download using an existing port or parts sent from the raw server"
+		source [url! block!]
+		/close "raw server closes the connection"
+		/local port
+	][
+		if block? source [
+			async-parts:    source
+			async-close?:   close
+			async-requests: copy []
+			source: http://127.0.0.1:8129/
+		]
+		events: copy []
+		port: open source
+		port/spec/output: out-file
+		port/spec/timeout: 1
+		port/awake: func [event][
+			append events event/type
+			switch event/type [
+				connect [read event/port false]
+				done error [true]
+			]
+		]
+		port
+	]
+	async-srv: open tcp://:8129
+	async-srv/awake: :async-srv-awake
+
+	--test-- "output - Content-Length"
+		p: out-get reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/he"] "llowo" "rld"]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert "helloworld" = read/string out-file
+		--assert none? p/data                 ;; not kept in the memory
+		--assert 10 = p/state/received
+		--assert 10 = p/state/info/size
+		--assert 10 = length? p
+		--assert did find to string! async-requests/1 "Accept-Encoding: identity"
+		close p
+		--assert did exists? out-file             ;; completed file is not removed
+		delete out-file
+	--test-- "output - chunked"
+		p: out-get reduce [
+			ajoin [head-200 "Transfer-Encoding: chunked^M^/^M^/"]
+			"4^M^/Wiki^M^/" "5^M^/pe" "dia^M" "^/0^M^/" "^M^/"
+		]
+		--assert port? wait [p 2]
+		--assert "Wikipedia" = read/string out-file
+		--assert none? p/data
+		--assert 9 = p/state/received
+		close p
+		delete out-file
+	--test-- "output - content ended by a closed connection"
+		p: out-get/close reduce [ajoin [head-200 "^M^/hel"] "lo"]
+		--assert port? wait [p 2]
+		--assert did find events 'done
+		--assert "hello" = read/string out-file
+		delete out-file
+	--test-- "output - empty content"
+		p: out-get reduce [ajoin [head-200 "Content-Length: 0^M^/^M^/"]]
+		--assert port? wait [p 2]
+		--assert 0 = size? out-file
+		close p
+		delete out-file
+	--test-- "output - replaces a longer file"
+		write out-file "something longer than the new content"
+		p: out-get reduce [ajoin [head-200 "Content-Length: 5^M^/^M^/hello"]]
+		--assert port? wait [p 2]
+		--assert "hello" = read/string out-file
+		close p
+		delete out-file
+	--test-- "output - not used for an error response"
+		write out-file "original"
+		p: out-get reduce ["HTTP/1.1 404 Not Found^M^/Content-Length: 4^M^/^M^/nope"]
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert 404 = p/state/info/status-code
+		--assert "nope" = to string! p/data
+		--assert "original" = read/string out-file
+		close p
+		delete out-file
+	--test-- "output - incomplete file is removed (truncated content)"
+		p: out-get/close reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"]]
+		--assert port? try [wait [p 2]]
+		--assert 'error = last events
+		--assert not exists? out-file
+	--test-- "output - incomplete file is removed (timeout)"
+		p: out-get reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"]]
+		--assert port? try [wait [p 3]]
+		--assert timeout-error? p
+		--assert not exists? out-file
+	--test-- "output - incomplete file is removed (closed by the user)"
+		p: out-get reduce [ajoin [head-200 "Content-Length: 10^M^/^M^/hello"]]
+		wait [p 0.3]
+		--assert did exists? out-file
+		--assert 5 = p/state/received
+		close p
+		--assert not exists? out-file
+	--test-- "output - file cannot be created"
+		out-file: %not-existing-dir/file.bin
+		p: out-get reduce [ajoin [head-200 "Content-Length: 5^M^/^M^/hello"]]
+		--assert port? try [wait [p 2]]
+		--assert 'error = last events
+		--assert all [error? p/state  p/state/id = 'cannot-open]
+		out-file: %tmp-http-output.bin
+	--test-- "output - next file using the same connection"
+		p: out-get reduce [
+			ajoin [head-200 "Content-Length: 5^M^/^M^/first"]
+			reduce [ajoin [head-200 "Content-Length: 6^M^/^M^/second"]]
+		]
+		--assert port? wait [p 2]
+		p/spec/output: %tmp-http-output2.bin
+		read p
+		--assert port? wait [p 2]
+		--assert "first"  = read/string out-file
+		--assert "second" = read/string %tmp-http-output2.bin
+		close p
+		delete out-file
+		delete %tmp-http-output2.bin
+	--test-- "output - after a redirect"
+		p: out-get local "/redirect/2"
+		--assert port? wait [p 2]
+		--assert 'done = last events
+		--assert did find read/string out-file {"method"}
+		close p
+		delete out-file
+	--test-- "output - in the sync mode"
+		--assert none? read [
+			scheme: 'http host: "127.0.0.1" port: 45181 path: %/get
+			output: %tmp-http-output.bin
+		]
+		--assert did find read/string out-file {"method"}
+		delete out-file
 	close async-srv
 ===end-group===
 

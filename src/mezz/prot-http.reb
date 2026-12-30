@@ -14,8 +14,8 @@ REBOL [
 		See: http://www.apache.org/licenses/LICENSE-2.0
 	}
 	Version: 0.8.7
-	Needs: 3.18.5 ;; because using the new log-* functions
-	Date: 29-Dec-2026
+	Needs: 3.22.21 ;; because using the timer scheme
+	Date: 30-Dec-2026
 	File: %prot-http.r3
 	Purpose: {
 		This program defines the HTTP protocol scheme for REBOL 3.
@@ -139,13 +139,14 @@ read-sync-awake: func [event [event!] /local error state][
 		false
 	]
 ]
-http-awake: func [event /local port http-port state awake async? woken? res waked][
+http-awake: func [event /local port http-port state awake async? woken? res][
 	port: event/port
 	http-port: port/parent
 
 	state: http-port/state
 	if async?: any-function? :http-port/awake [state/awake: :http-port/awake]
 	awake: :state/awake
+	state/idle: 0 ;; there is some activity on the connection
 
 	;? awake
 
@@ -164,7 +165,7 @@ http-awake: func [event /local port http-port state awake async? woken? res wake
 				if all [
 					any [async? not res]
 					not state/error
-					find [doing-request reading-headers reading-data] state/state
+					find [reading-headers reading-data] state/state
 				][
 					read port
 					res: false ;; not complete yet
@@ -188,7 +189,14 @@ http-awake: func [event /local port http-port state awake async? woken? res wake
 		]
 		connect [
 			state/state: 'ready
-			awake make event! [type: 'connect port: http-port]
+			either all [async? state/redirects > 0][
+				;; send the redirected request without asking the user again
+				do-request http-port
+				false
+			][
+				stop-timeout state ;; now it is up to the user, when the request is sent
+				awake make event! [type: 'connect port: http-port]
+			]
 		]
 		close
 		error [
@@ -222,7 +230,11 @@ http-awake: func [event /local port http-port state awake async? woken? res wake
 					][
 						;set state to CLOSE so the WAIT loop in 'sync-op can be interrupted --Richard
 						state/state: 'ready
+						if redirect-async http-port [return false] ;; the old connection is already replaced
+						stop-timeout state
+						finish-output http-port
 						any [
+							state/error ;; failed redirect is already reported
 							awake make event! [type: 'done  port: http-port]
 							awake make event! [type: 'close port: http-port]
 						]
@@ -239,12 +251,77 @@ http-awake: func [event /local port http-port state awake async? woken? res wake
 			res
 		]
 	][true]
-	;; WAIT knows only about the inner connection, so wake up the HTTP port too
-	if all [
-		async? res
-		not find waked: system/ports/system/data http-port
-	][	append waked http-port ]
+	if all [async? res][wake-http-port http-port]
 	;print ["http-awake res:" mold res]
+	res
+]
+
+wake-http-port: func [
+	"WAIT knows only about the inner port of an event, so wake up the HTTP port too"
+	http-port [port!]
+	/local waked
+][
+	waked: system/ports/system/data
+	unless find waked http-port [append waked http-port]
+]
+
+;- Timeout in the async mode (the sync mode is using a timeout of the WAIT)
+;; Counts time without any activity on the connection. Using one-shot timer restarted
+;; after each event (a repeated one would catch up missed events), so time when
+;; the program is busy (not waiting) is not counted.
+start-timeout: func [
+	port [port!]
+	/local state
+][
+	state: port/state
+	state/idle: 0
+	unless state/timer [
+		state/timer: make port! [scheme: 'timer timeout: 0.25]
+		state/timer/parent: port
+		state/timer/awake: :timeout-awake
+		open state/timer
+	]
+]
+stop-timeout: func [state [object!]][
+	if port? state/timer [
+		close state/timer
+		state/timer: none
+	]
+]
+timeout-awake: func [event [event!] /local timer port state timeout res][
+	timer: event/port
+	port:  timer/parent
+	state: port/state
+	unless all [
+		object? state
+		same? timer state/timer
+		any-function? :port/awake
+	][
+		;; not needed anymore or not in the async mode
+		close timer
+		if all [object? state  same? timer state/timer][state/timer: none]
+		return false
+	]
+	state/idle: state/idle + timer/spec/timeout
+	timeout: port/spec/timeout ;; seconds or time!, NONE or zero when not limited
+	if any [
+		none? timeout
+		0 = timeout: to decimal! timeout
+		state/idle < timeout
+	][
+		open timer ;; restart
+		return false
+	]
+
+	state/awake: :port/awake
+	res: throw-http-error port make error! [
+		type: 'Access
+		id:   'no-connect
+		arg1:  port/spec/ref
+		arg2: 'timeout
+	]
+	try [close port]
+	if res [wake-http-port port]
 	res
 ]
 
@@ -365,10 +442,18 @@ do-request: func [
 			ajoin [spec/host #":" spec/port]
 		]
 	]
+	;; there is no content decoding when it is stored directly to a file
+	if all [
+		spec/output
+		spec/headers/Accept-Encoding == system/schemes/http/headers/Accept-Encoding
+	][	spec/headers/Accept-Encoding: "identity" ]
+
 	port/state/state: 'doing-request
+	port/state/received: 0
 	info/headers: info/response-line: info/status-code: port/data:
 	info/size: info/modified: info/name: none
 
+	if any-function? :port/awake [start-timeout port]
 	write port/state/connection make-http-request :spec
 ]
 parse-write-dialect: func [port block /local spec][
@@ -436,13 +521,76 @@ put system/catalog 'http-status-codes http-status-codes: #[
 	510 "Not Extended"
 	511 "Network Authentication Required"
 ]
+redirect-async: func [
+	"Follows a redirection in the async mode; returns TRUE when a new request was started"
+	port [port!]
+	/local state location
+][
+	state: port/state
+	did all [
+		any-function? :port/awake ;; in the sync mode, it is handled by SYNC-OP
+		port/spec/redirect?
+		state/info/status-code >= 300
+		state/info/status-code < 400
+		location: select state/info/headers 'location
+		(do-redirect port location  none? state/error)
+	]
+]
+
+;- Storing content directly to a file (when there is `output` in the port's spec)
+start-output: func [
+	"Opens the output file"
+	port [port!]
+][
+	;; using a full path, because current directory may be changed before the transfer ends
+	port/state/output: open/new/write clean-path port/spec/output
+]
+write-output: func [
+	"Moves the received data to the output file"
+	port [port!]
+	data [binary!] "Modified (written data are removed)"
+	size [integer!]
+	/local state
+][
+	state: port/state
+	if 0 < size: min size length? data [
+		write state/output take/part data size
+		state/received: state/received + size
+	]
+]
+finish-output: func [
+	"Closes the completed output file"
+	port [port!]
+][
+	if port/state/output [
+		close port/state/output
+		port/state/output: port/data: none
+	]
+]
+cancel-output: func [
+	"Removes the incomplete output file"
+	state [object!]
+	/local file
+][
+	if state/output [
+		file: state/output/spec/ref
+		try [close state/output]
+		state/output: none
+		try [delete file]
+	]
+]
+
 response-done: func [
 	"Notify that the complete response was received"
 	port [port!]
 	/local state
 ][
 	state: port/state
+	if redirect-async port [return false]
+	stop-timeout state
+	finish-output port
 	any [
+		state/error ;; failed redirect is already reported
 		state/awake make event! [type: 'done port: port]
 		all [
 			state/state = 'ready ;; not closed or used for a new request
@@ -535,7 +683,15 @@ check-response: func [port /local conn res headers d1 d2 line info state awake s
 				state/state: 'ready
 				res: response-done port
 			][
-				res: check-data port
+				either all [spec/output code < 300][
+					if error? res: try [
+						unless state/output [start-output port]
+						check-data port
+					][
+						;; the output file cannot be opened or written
+						return throw-http-error port res
+					]
+				][	res: check-data port ]
 				if state/state = 'ready [res: response-done port]
 			]
 		]
@@ -622,7 +778,10 @@ do-redirect: func [port [port!] new-uri [url! string! file!] /local spec state h
 		]
 		spec/path: new-uri: as file! new-uri
 		;; If it's redirection under same url, we can reuse the opened connection
-		if "keep-alive" = select state/info/headers 'Connection [
+		if all [
+			"keep-alive" = select state/info/headers 'Connection
+			open? state/connection
+		][
 			do-request port
 			return true
 		]
@@ -645,6 +804,8 @@ do-redirect: func [port [port!] new-uri [url! string! file!] /local spec state h
 	]
 	new-uri: construct/with new-uri port/scheme/spec
 	new-uri/method:  spec/method
+	new-uri/timeout: spec/timeout
+	new-uri/output:  spec/output
 	new-uri/content: spec/content  ;; 307/308 must resend the body (already none after 303 handling)
 	new-uri/ref: as url! ajoin either find [#(none) 80 443] new-uri/port [
 		[new-uri/scheme "://" new-uri/host new-uri/path]
@@ -673,7 +834,10 @@ do-redirect: func [port [port!] new-uri [url! string! file!] /local spec state h
 		]
 	]
 	; we need to reset tcp connection here before doing a redirect
-	close port/state/connection
+	; (and must not receive any events from it anymore)
+	stop-timeout state
+	state/connection/awake: state/connection/parent: none
+	close state/connection
 	port/spec: new-uri
 	port/state: none
 	open port
@@ -770,12 +934,22 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 					]
 				]
 			]
+			either state/output [
+				write-output port out length? out
+			][	state/received: length? out ]
+
 			unless state/state = 'ready [
 				;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
 				res: true
 			]
 		]
 		integer? headers/content-length [
+			if state/output [
+				write-output port conn/data headers/content-length - state/received
+				if state/received >= headers/content-length [state/state: 'ready]
+				return state/state <> 'ready ;; TRUE when needs more data
+			]
+			state/received: min length? conn/data headers/content-length
 			if headers/content-length <= length? conn/data [
 				state/state: 'ready
 				;; the connection may be reused, so remove the used data from its buffer
@@ -785,8 +959,13 @@ check-data: func [port /local headers res data available out chunk-size pos trai
 			;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
 			res: true
 		]
+		state/output [
+			write-output port conn/data length? conn/data
+			res: true
+		]
 		true [
 			port/data: conn/data
+			state/received: length? conn/data
 			;Awake from the WAIT loop to prevent timeout when reading big data. --Richard
 			;On other response than OK read all data asynchronously (assuming the data are small). --Richard
 			res: state/info/status-code < 300
@@ -871,6 +1050,7 @@ sys/make-scheme [
 		content: none
 		timeout: 15
 		redirect?: on
+		output: none ;; optional file where to store content of a successful response
 	]
 	info: make system/standard/file-info [
 		response-line:
@@ -914,6 +1094,7 @@ sys/make-scheme [
 				unless open? port [cause-error 'Access 'not-open port/spec/ref]
 				if port/state/state <> 'ready [throw-http-error port "Port not ready"]
 				port/state/awake: :port/awake
+				port/state/redirects: 0
 				do-request port
 			][
 				result: sync-op port []
@@ -970,6 +1151,7 @@ sys/make-scheme [
 				unless open? port [cause-error 'Access 'not-open port/spec/ref]
 				if port/state/state <> 'ready [throw-http-error port "Port not ready"]
 				port/state/awake: :port/awake
+				port/state/redirects: 0
 				parse-write-dialect port value
 				do-request port
 			][
@@ -1005,6 +1187,10 @@ sys/make-scheme [
 				awake: :port/awake
 				redirects: 0
 				chunk-size: none
+				timer: none ;; used for a timeout in the async mode
+				idle: 0     ;; seconds without any activity
+				output: none ;; opened output file
+				received: 0  ;; number of received content bytes
 			]
 			spec: port/spec
 			port/state/connection: conn: make port! compose [
@@ -1017,6 +1203,7 @@ sys/make-scheme [
 			conn/awake: :http-awake
 			conn/parent: port
 			log-info 'HTTP ["Opening connection:^[[22m" conn/spec/ref]
+			start-timeout port ;; includes DNS lookup, connecting and TLS handshake
 			open conn
 
 			port
@@ -1031,6 +1218,8 @@ sys/make-scheme [
 		][
 			log-trace 'HTTP "CLOSE"
 			if object? port/state [
+				stop-timeout port/state
+				cancel-output port/state
 				port/state/state: 'closing
 				close port/state/connection
 				port/state/connection/awake: none
@@ -1093,7 +1282,11 @@ sys/make-scheme [
 		length?: func [
 			port [port!]
 		][
-			either port/data [length? port/data][0]
+			case [
+				all [port/data not port/spec/output][length? port/data]
+				object? port/state [port/state/received]
+				'else [0]
+			]
 		]
 	]
 	; default request header values...
