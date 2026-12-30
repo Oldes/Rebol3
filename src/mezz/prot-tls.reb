@@ -1,5 +1,5 @@
 REBOL [
-    version: 0.15.1
+    version: 0.15.2
     title: "TLS Protocol"
     name: tls
     type: module
@@ -1438,10 +1438,22 @@ TLS-client-awake: function [
         read [
             error: try [
                 log-debug ["READ TCP" length? TCP-port/data "bytes proto-state:" ctx/protocol]
+                received: length? ctx/port-data
                 complete?: TLS-read-data ctx TCP-port/data
                 if ctx/critical-error [cause-TLS-error ctx/critical-error]
                 log-debug ["Read complete?" complete? "protocol:" ctx/protocol "state:" ctx/state]
                 unless complete? [
+                    if all [
+                        ctx/state = 'APPLICATION
+                        ctx/protocol = 'APPLICATION
+                        received < length? ctx/port-data
+                    ] [
+                        ctx/rest: copy ctx/in/buffer
+                        binary/init ctx/in none
+                        TLS-port/data: ctx/port-data
+                        dispatch-event 'read TLS-port
+                        return true
+                    ]
                     read TCP-port
                     return false
                 ]
