@@ -84,6 +84,7 @@ dt [ ;- delta time
 		%struct-test.r3
 		%task-test.r3
 		%time-test.r3
+		%transfer-test.r3
 		%tuple-test.r3
 		%typeset-test.r3
 		%unicode-test.r3
